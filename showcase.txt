@@ -13,6 +13,12 @@ create a window called mainWindow
 set its title to "SEPL GUI Showcase"
 set its size to 720 by 560
 
+Note that ---- Status bar ----
+Note that A one-line strip at the bottom of the window.
+
+create a statusbar called statusBar on mainWindow
+set statusBar text to "Ready. Use the File menu (Alt+F) or the buttons below."
+
 Note that ---- Menu bar ----
 Note that `saying` sets the visible label; a leading & marks the
 Note that keyboard mnemonic (Alt+F opens File). `with shortcut`
@@ -22,9 +28,11 @@ create a menu called fileMenu saying "&File"
 add a menu item saying "&Open file..." with shortcut "Ctrl+O" to fileMenu:
     pickedFile = the file to open
     set statusLabel caption to "Opened: " + pickedFile
+    set statusBar text to "Opened " + pickedFile
 add a menu item saying "&Save file..." with shortcut "Ctrl+S" to fileMenu:
     saveFile = the file to save
     set statusLabel caption to "Saved to: " + saveFile
+    set statusBar text to "Saved " + saveFile
 add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
@@ -126,6 +134,7 @@ when greetButton is clicked:
 
 when nameBox is entered:
     set statusLabel caption to "Name entered: " + text in nameBox
+    set statusBar text to "Greeting ready for " + text in nameBox
 
 when agreeBox is changed:
     if value in agreeBox:
@@ -142,6 +151,7 @@ when colorList is changed:
 when volumeSlider is changed:
     set progressBar value to value in volumeSlider
     set statusLabel caption to "Volume: " + value in volumeSlider
+    set statusBar text to "Volume: " + value in volumeSlider + " of 100"
 
 when countSpinner is changed:
     set statusLabel caption to "Count: " + value in countSpinner
@@ -153,6 +163,7 @@ when autoSaveBox is changed:
         set statusLabel caption to "Autosave disabled"
 
 when dialogsButton is clicked:
+    set statusBar text to "Running dialogs demo..."
     pickedFolder = the folder to choose
     set statusLabel caption to "Folder: " + pickedFolder
     pickedColor = the color to choose

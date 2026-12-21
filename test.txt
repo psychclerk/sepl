@@ -631,6 +631,9 @@ if guiAvailable:
     show guiTestWindow
 
 if guiAvailable:
+    create a statusbar called guiStatus on guiTestWindow
+    set guiStatus text to "status ok"
+    check(text in guiStatus == "status ok", "gui statusbar text")
     create a tab layout called guiTestTabs
     create a horizontal layout called guiRow in guiTestWindow
     add a text area called guiArea to guiTestWindow

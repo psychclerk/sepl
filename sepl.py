@@ -657,6 +657,12 @@ class MenuCreate(Node):
 
 
 @dataclass
+class CreateStatusbar(Node):
+    name: str
+    window: Optional[str] = None
+
+
+@dataclass
 class MenuItemDef(Node):
     menu: str
     label: str
@@ -1249,6 +1255,14 @@ class Parser:
                 self.consume_keyword("saying")
                 label = self.expect("STRING").value
             return MenuCreate(line, name, label)
+        if self.match_keyword("a", "statusbar", "called"):
+            self.consume_keyword("a", "statusbar", "called")
+            name = self.expect_name().value
+            win = None
+            if self.match_keyword("on"):
+                self.consume_keyword("on")
+                win = self.expect("IDENT").value
+            return CreateStatusbar(line, name, win)
         if self.match_keyword("a", "vertical", "layout", "called"):
             self.consume_keyword("a", "vertical", "layout", "called")
             name = self.expect("IDENT").value
@@ -2518,6 +2532,8 @@ class Interpreter:
             if node.prop in ("text", "caption", "label"):
                 if wtype in ("textbox", "textarea", "dropdown"):
                     widget.SetValue(str(val))
+                elif wtype == "statusbar":
+                    widget.SetStatusText(str(val))
                 elif wtype in ("label", "button"):
                     widget.SetLabel(str(val))
                 else:
@@ -2678,6 +2694,13 @@ class Interpreter:
             win = self._find_window(win_name)
             win.Show(True)
             app.MainLoop()
+        elif isinstance(node, CreateStatusbar):
+            self._ensure_app(node.line)
+            win_name = node.window or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            statusbar = win.CreateStatusBar()
+            self.widgets[node.name] = statusbar
+            self.widget_types[node.name] = "statusbar"
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
             win = self._find_window(self.current_window_name or "mainWindow")
@@ -2998,6 +3021,8 @@ class Interpreter:
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             wtype = self.widget_types.get(node.control, "")
+            if wtype == "statusbar":
+                return widget.GetStatusText()
             if wtype in ("textbox", "textarea", "dropdown"):
                 return widget.GetValue()
             if wtype in ("label", "button"):
