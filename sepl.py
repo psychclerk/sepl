@@ -663,6 +663,22 @@ class CreateStatusbar(Node):
 
 
 @dataclass
+class CreateToolbar(Node):
+    name: str
+    window: Optional[str] = None
+
+
+@dataclass
+class AddTool(Node):
+    name: str
+    label: Optional[str]
+    icon: Optional[str]
+    shortcut: Optional[str]
+    toolbar: str
+    body: List[Node]
+
+
+@dataclass
 class MenuItemDef(Node):
     menu: str
     label: str
@@ -1263,6 +1279,14 @@ class Parser:
                 self.consume_keyword("on")
                 win = self.expect("IDENT").value
             return CreateStatusbar(line, name, win)
+        if self.match_keyword("a", "toolbar", "called"):
+            self.consume_keyword("a", "toolbar", "called")
+            name = self.expect_name().value
+            win = None
+            if self.match_keyword("on"):
+                self.consume_keyword("on")
+                win = self.expect("IDENT").value
+            return CreateToolbar(line, name, win)
         if self.match_keyword("a", "vertical", "layout", "called"):
             self.consume_keyword("a", "vertical", "layout", "called")
             name = self.expect("IDENT").value
@@ -1446,6 +1470,25 @@ class Parser:
                 self.consume_keyword("to")
                 menu = self.expect_name().value
                 return MenuSeparator(line, menu)
+            if self.match_keyword("a", "tool", "called"):
+                self.consume_keyword("a", "tool", "called")
+                name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
+                icon = None
+                if self.match_keyword("with", "icon"):
+                    self.consume_keyword("with", "icon")
+                    icon = self.expect("STRING").value
+                shortcut = None
+                if self.match_keyword("with", "shortcut"):
+                    self.consume_keyword("with", "shortcut")
+                    shortcut = self.expect("STRING").value
+                self.consume_keyword("to")
+                toolbar = self.expect_name().value
+                body = self.parse_block()
+                return AddTool(line, name, label, icon, shortcut, toolbar, body)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
                 table = self.advance().value
@@ -2446,11 +2489,22 @@ class Interpreter:
                 container = self.layouts[target]["container"]
             elif target in self.windows:
                 container = self.windows[target]
+            elif target in self.widgets and self.widget_types.get(target) == "toolbar":
+                container = self.widgets[target]
             else:
                 raise SEPLRuntimeError(
                     f"No window or layout named '{target}'", node.line,
                     correction="Add the control to a created window or layout"
                 )
+            if self.widget_types.get(target) == "toolbar":
+                if node.control_type == "separator":
+                    container.AddSeparator()
+                else:
+                    raise SEPLRuntimeError(
+                        f"Use 'add a tool' to add items to toolbar '{target}'",
+                        node.line
+                    )
+                return
             sizer = container.GetSizer()
             if sizer is None and node.control_type != "tab":
                 raise SEPLRuntimeError(
@@ -2701,6 +2755,30 @@ class Interpreter:
             statusbar = win.CreateStatusBar()
             self.widgets[node.name] = statusbar
             self.widget_types[node.name] = "statusbar"
+        elif isinstance(node, CreateToolbar):
+            self._ensure_app(node.line)
+            win_name = node.window or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT)
+            self.widgets[node.name] = toolbar
+            self.widget_types[node.name] = "toolbar"
+        elif isinstance(node, AddTool):
+            self._ensure_app(node.line)
+            toolbar = self.widgets.get(node.toolbar)
+            if toolbar is None or self.widget_types.get(node.toolbar) != "toolbar":
+                raise SEPLRuntimeError(f"Toolbar '{node.toolbar}' not found", node.line)
+            label = node.label or node.name
+            if node.shortcut:
+                label = label + "\t" + node.shortcut
+            bitmap = self._resolve_bitmap(node.icon, node.line)
+            tool_item = toolbar.AddTool(-1, label, bitmap, node.label or node.name)
+            def tool_handler(event, node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+            toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
             win = self._find_window(self.current_window_name or "mainWindow")
@@ -2878,6 +2956,48 @@ class Interpreter:
         if self.windows:
             return next(iter(self.windows.values()))
         return None
+
+    def _resolve_bitmap(self, icon: Optional[str], line: int):
+        art_map = {
+            "open": wx.ART_FILE_OPEN,
+            "save": wx.ART_FILE_SAVE,
+            "save-as": wx.ART_FILE_SAVE_AS,
+            "quit": wx.ART_QUIT,
+            "exit": wx.ART_QUIT,
+            "folder": wx.ART_FOLDER,
+            "folder-open": wx.ART_FOLDER_OPEN,
+            "info": wx.ART_INFORMATION,
+            "warning": wx.ART_WARNING,
+            "error": wx.ART_ERROR,
+            "question": wx.ART_QUESTION,
+            "help": wx.ART_HELP,
+            "find": wx.ART_FIND,
+            "delete": wx.ART_DELETE,
+            "copy": wx.ART_COPY,
+            "cut": wx.ART_CUT,
+            "paste": wx.ART_PASTE,
+            "print": wx.ART_PRINT,
+            "home": wx.ART_GO_HOME,
+            "up": wx.ART_GO_DIR_UP,
+            "file": wx.ART_NORMAL_FILE,
+        }
+        if not icon:
+            return wx.ArtProvider.GetBitmap(
+                wx.ART_NORMAL_FILE, wx.ART_TOOLBAR, wx.Size(24, 24)
+            )
+        if icon in art_map:
+            return wx.ArtProvider.GetBitmap(
+                art_map[icon], wx.ART_TOOLBAR, wx.Size(24, 24)
+            )
+        if os.path.exists(icon):
+            bmp = wx.Bitmap(icon)
+            if not bmp.IsOk():
+                raise SEPLRuntimeError(f"Cannot load icon '{icon}'", line)
+            return bmp
+        raise SEPLRuntimeError(
+            f"Icon '{icon}' not found", line,
+            correction="Use a built-in icon name like 'open' or an image file path"
+        )
 
     def _ensure_app(self, line: int = 0):
         if wx is None:

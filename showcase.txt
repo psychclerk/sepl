@@ -51,6 +51,23 @@ Note that ---- Header ----
 
 add a heading saying "SEPL GUI Showcase" to mainWindow
 
+Note that ---- Toolbar ----
+Note that Tools carry a bitmap icon (built-in art name or an image
+Note that file path), a text label and an optional shortcut.
+
+create a toolbar called mainToolbar on mainWindow
+add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O" to mainToolbar:
+    pickedFile = the file to open
+    set statusLabel caption to "Opened: " + pickedFile
+    set statusBar text to "Opened " + pickedFile
+add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
+    saveFile = the file to save
+    set statusLabel caption to "Saved to: " + saveFile
+    set statusBar text to "Saved " + saveFile
+add a separator to mainToolbar
+add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
+    close the window mainWindow
+
 Note that ---- Name row: horizontal box ----
 Note that A horizontal layout arranges its controls left to right.
 
