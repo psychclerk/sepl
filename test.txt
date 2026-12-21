@@ -562,6 +562,10 @@ check(gcd(12, 18) == 6, "python from-import gcd")
 from string import capwords
 check(capwords("hello sepl") == "Hello Sepl", "python from-import string module")
 
+from datetime import datetime
+nowStamp = datetime.now()
+check(length(nowStamp.isoformat()) > 0, "python class call and instance method")
+
 from string import *
 check(capwords("sepl star import") == "Sepl Star Import", "python star import")
 

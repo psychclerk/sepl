@@ -700,13 +700,13 @@ class ListAddRow(Node):
 @dataclass
 class TreeAddBranch(Node):
     name: Optional[str]
-    label: str
+    label: Node
     target: str
 
 
 @dataclass
 class TreeAddLeaf(Node):
-    label: str
+    label: Node
     target: str
 
 
@@ -1568,13 +1568,13 @@ class Parser:
                     self.consume_keyword("called")
                     name = self.expect_name().value
                 self.consume_keyword("saying")
-                label = self.expect("STRING").value
+                label = self.parse_expression()
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return TreeAddBranch(line, name, label, target)
             if self.match_keyword("a", "leaf", "saying"):
                 self.consume_keyword("a", "leaf", "saying")
-                label = self.expect("STRING").value
+                label = self.parse_expression()
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return TreeAddLeaf(line, label, target)
@@ -2921,12 +2921,12 @@ class Interpreter:
                 )
         elif isinstance(node, TreeAddBranch):
             tree, parent_item = self._tree_target(node.target, node.line)
-            item = tree.AppendItem(parent_item, node.label)
+            item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
                 self.tree_items[node.name] = (tree, item)
         elif isinstance(node, TreeAddLeaf):
             tree, parent_item = self._tree_target(node.target, node.line)
-            tree.AppendItem(parent_item, node.label)
+            tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
         elif isinstance(node, SetWidgetFont):
             widget = self.widgets.get(node.widget)
             if widget is None:
@@ -3552,6 +3552,8 @@ class Interpreter:
                     return obj.properties[node.attr]
                 if node.attr in obj.methods:
                     return BoundMethod(obj, obj.methods[node.attr], self)
+            if hasattr(obj, node.attr):
+                return _wrap_py_value(getattr(obj, node.attr))
             raise SEPLRuntimeError(f"Attribute '{node.attr}' not found", node.line)
         if isinstance(node, OpenDatabase):
             path = self.eval(node.path, env)
@@ -3599,6 +3601,12 @@ class Interpreter:
             return attr
         if isinstance(obj, dict) and node.method in obj:
             return obj[node.method]
+        attr = getattr(obj, node.method, None)
+        if attr is not None and callable(attr):
+            fn = _wrap_py_value(attr)
+            if isinstance(fn, PyCallable):
+                return fn.call(pos_args, kw_args)
+            return fn
         raise SEPLRuntimeError(
             f"Cannot call method '{node.method}' on {type(obj).__name__}", node.line
         )
@@ -3746,6 +3754,14 @@ class Interpreter:
         callee = env.get(node.name) if node.name in env else self.globals.get(node.name)
         if isinstance(callee, PyCallable):
             return callee.call(pos_args, kw_args)
+        if callable(callee):
+            try:
+                result = callee(*pos_args, **kw_args)
+            except Exception as e:
+                raise SEPLRuntimeError(
+                    f"Error calling '{node.name}': {e}", node.line
+                )
+            return _wrap_py_value(result)
 
         raise SEPLRuntimeError(
             f"The task `{node.name}` has not been defined.", node.line

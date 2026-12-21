@@ -1,0 +1,185 @@
+Note that ============================================================
+Note that SEPL Complete Feature Demo
+Note that Uses every SEPL language and GUI feature in one program
+Note that Run with: python3 sepl.py example.se
+Note that ============================================================
+
+cls
+say "=== SEPL Complete Feature Demo ===" in brightcyan
+say "Starting up..." in green
+
+Note that ---- Python interop ----
+
+import os
+from datetime import datetime
+from math import sqrt
+
+say "Running from: " + os.getcwd()
+say "Square root of 144: " + sqrt(144)
+startupTime = datetime.now()
+
+Note that ---- Window, statusbar, menus, toolbar ----
+
+create a window called mainWindow
+set its title to "SEPL Complete Demo"
+set its size to 760 by 600
+set its background to "#f5f5f5"
+
+create a statusbar called statusBar on mainWindow
+set statusBar text to "Ready."
+
+create a menu called fileMenu saying "&File"
+add a menu item saying "&Open task file..." with shortcut "Ctrl+O" to fileMenu:
+    pickedFile = the file to open
+    set statusBar text to "Opened: " + pickedFile
+add a menu item saying "&Save task file..." with shortcut "Ctrl+S" to fileMenu:
+    saveFile = the file to save
+    set statusBar text to "Saved: " + saveFile
+add a menu separator to fileMenu
+add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
+    close the window mainWindow
+
+create a menu called helpMenu saying "&Help"
+add a menu item saying "&About" with shortcut "F1" to helpMenu:
+    show an info saying "SEPL Complete Demo - every language and GUI feature in one program"
+
+create a toolbar called mainToolbar on mainWindow
+add a tool called toolAdd saying "Add task" with icon "open" to mainToolbar:
+    addTask()
+add a tool called toolDialogs saying "Dialogs" with icon "find" to mainToolbar:
+    runDialogs()
+add a separator to mainToolbar
+add a tool called toolExit saying "Exit" with icon "quit" to mainToolbar:
+    close the window mainWindow
+
+Note that ---- Tasks ----
+
+define a task called addTask:
+    taskName = text in taskBox
+    if taskName == "":
+        show a warning saying "Type a task name first"
+    otherwise:
+        priority = value in priorityChoice
+        add a row with [taskName, priority, value in hoursSpinner] to taskList
+        if priority == "High":
+            add a leaf saying taskName to highBranch
+        otherwise if priority == "Normal":
+            add a leaf saying taskName to normalBranch
+        otherwise:
+            add a leaf saying taskName to lowBranch
+        set taskBox text to ""
+        set statusBar text to "Added task: " + taskName + " (" + priority + ")"
+
+define a task called runDialogs:
+    set statusBar text to "Running dialogs..."
+    pickedFolder = the folder to choose
+    set statusBar text to "Folder: " + pickedFolder
+    pickedColor = the color to choose
+    set statusBar text to "Color: " + pickedColor
+    taskCount = ask for a number saying "How many tasks do you plan today?"
+    happy = ask a question saying "Show a happy message?"
+    if happy:
+        show an info saying "Have a productive day!"
+    otherwise:
+        show an error saying "Cheer up, tomorrow is another day"
+    set statusBar text to "Dialogs done"
+
+Note that ---- Layout: vertical form with horizontal rows ----
+
+create a vertical layout called formLayout
+
+create a horizontal layout called nameRow in formLayout
+add a label called nameLabel to nameRow
+set nameLabel caption to "Task: "
+add a text box called taskBox to nameRow
+set taskBox text to ""
+
+create a horizontal layout called optionsRow in formLayout
+add a checkbox called urgentBox saying "Urgent" to optionsRow
+add a label called priorityLabel to optionsRow
+set priorityLabel caption to "Priority:"
+add a dropdown called priorityChoice to optionsRow
+set priorityChoice items to ["High", "Normal", "Low"]
+set priorityChoice value to "Normal"
+add a label called hoursLabel to optionsRow
+set hoursLabel caption to "Hours:"
+add a spinner called hoursSpinner to optionsRow
+
+create a horizontal layout called progressRow in formLayout
+add a label called progressLabel to progressRow
+set progressLabel caption to "Progress:"
+add a slider called progressSlider to progressRow
+set progressSlider value to 0
+add a progress bar called progressGauge to progressRow
+set progressGauge value to 0
+
+add a text area called notesArea to formLayout
+set notesArea text to "Notes about the current task appear here."
+
+create a horizontal layout called styleRow in formLayout
+add a label called styleLabel to styleRow
+set styleLabel caption to "SEPL styled text"
+set styleLabel font to "Arial" size 13 bold
+set styleLabel color to "navy"
+set styleLabel background to "#e8f0fe"
+
+create a horizontal layout called buttonRow in formLayout
+add a button called addButton to buttonRow
+set addButton caption to "Add task"
+set addButton color to "#006400"
+add a button called dialogsButton to buttonRow
+set dialogsButton caption to "Dialogs demo..."
+
+Note that ---- Notebook with two pages ----
+
+create a notebook called mainBook
+add a tab called browseTab saying "Task list" to mainBook
+add a list view called taskList to browseTab
+add a column saying "Task" to taskList
+add a column saying "Priority" to taskList
+add a column saying "Hours" to taskList
+add a tab called treeTab saying "By priority" to mainBook
+add a tree called priorityTree to treeTab
+add a branch called highBranch saying "High" to priorityTree
+add a branch called normalBranch saying "Normal" to priorityTree
+add a branch called lowBranch saying "Low" to priorityTree
+
+Note that ---- Events ----
+
+when addButton is clicked:
+    addTask()
+when dialogsButton is clicked:
+    runDialogs()
+when taskBox is entered:
+    addTask()
+
+bind taskBox to focused:
+    set statusBar text to "Type a task name and press Enter, or click Add task"
+bind taskList to changed:
+    set statusBar text to "Selected: " + value in taskList
+bind priorityTree to changed:
+    set statusBar text to "Selected: " + value in priorityTree
+bind urgentBox to changed:
+    if value in urgentBox:
+        set priorityChoice value to "High"
+        set statusBar text to "Priority set to High"
+    otherwise:
+        set statusBar text to "Urgent unchecked"
+bind progressSlider to changed:
+    set progressGauge value to value in progressSlider
+    set statusBar text to "Progress: " + value in progressSlider + "%"
+bind mainWindow to closed:
+    say "Window closing." in yellow
+
+Note that ---- Preloaded demo data ----
+
+add a row with ["Write README", "High", "2"] to taskList
+add a row with ["Test dialogs", "Normal", "1"] to taskList
+add a leaf saying "Write README" to highBranch
+add a leaf saying "Test dialogs" to normalBranch
+set statusBar text to "Demo ready. Started at " + startupTime
+
+say "Window is opening..." in green
+show mainWindow
+run the event loop
+say "Demo finished. Goodbye!" in cyan
