@@ -2634,6 +2634,7 @@ class Interpreter:
             if self.widget_types.get(target) == "toolbar":
                 if node.control_type == "separator":
                     container.AddSeparator()
+                    container.Realize()
                 else:
                     raise SEPLRuntimeError(
                         f"Use 'add a tool' to add items to toolbar '{target}'",
@@ -2875,7 +2876,7 @@ class Interpreter:
             self._ensure_app(node.line)
             win_name = node.window or self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
-            toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT)
+            toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT | wx.TB_TEXT)
             self.widgets[node.name] = toolbar
             self.widget_types[node.name] = "toolbar"
         elif isinstance(node, AddTool):
@@ -2895,6 +2896,7 @@ class Interpreter:
                 except SEPLError as e:
                     wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
             toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
+            toolbar.Realize()
         elif isinstance(node, ListAddColumn):
             widget = self.widgets.get(node.target)
             if widget is None or self.widget_types.get(node.target) != "listview":
