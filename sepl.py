@@ -16,15 +16,9 @@ import shutil
 from dataclasses import dataclass, field
 from typing import Any, Optional, List, Dict, Tuple
 try:
-    import tkinter as tk
-    from tkinter import ttk, messagebox, filedialog, simpledialog, colorchooser
+    import wx
 except ImportError:
-    tk = None
-    ttk = None
-    messagebox = None
-    filedialog = None
-    simpledialog = None
-    colorchooser = None
+    wx = None
 
 
 # ============================================================================
@@ -2093,11 +2087,12 @@ class Interpreter:
         self.modules: Dict[str, 'SEPLModule'] = {}
         self.stdin_fn = input
         self.stdout_fn = print
-        self.windows: Dict[str, tk.Tk] = {}
+        self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
         self.widget_types: Dict[str, str] = {}
         self.layouts: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
+        self.wx_app: Optional[Any] = None
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
@@ -2380,107 +2375,112 @@ class Interpreter:
                 obj.properties[node.attr] = val
             else:
                 raise SEPLRuntimeError("Cannot set attribute on non-object", node.line)
-        # GUI
+        # GUI (wxPython backend, DPI aware)
         elif isinstance(node, CreateWindow):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line,
-                    correction="Install Python with Tk support to use windows"
-                )
-            try:
-                self.windows[node.name] = tk.Tk()
-            except Exception as e:
-                raise SEPLRuntimeError(
-                    f"Cannot create window: {e}", node.line,
-                    correction="A display server must be available for windows"
-                )
-            self.windows[node.name].withdraw()
+            self._ensure_app(node.line)
+            frame = wx.Frame(None, title="SEPL")
+            frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
+            frame.Show(False)
+            self.windows[node.name] = frame
             self.current_window_name = node.name
+        elif isinstance(node, CloseWindow):
+            if node.name not in self.windows:
+                raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
+            self.windows[node.name].Destroy()
+            del self.windows[node.name]
+            if self.current_window_name == node.name:
+                self.current_window_name = None
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
                 win_name = self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
             if node.prop == "title":
-                win.title(str(self.eval(node.value, env)))
+                win.SetTitle(str(self.eval(node.value, env)))
             elif node.prop == "size":
                 w, h = node.value
                 wv = int(self.eval(w, env))
                 hv = int(self.eval(h, env))
-                win.geometry(f"{wv}x{hv}")
+                win.SetClientSize(wv, hv)
         elif isinstance(node, ShowWindow):
-            self._find_window(node.name).deiconify()
+            self._find_window(node.name).Show(True)
         elif isinstance(node, AddControl):
             target = node.window_or_layout
             if target in self.layouts:
-                parent = self.layouts[target]
+                container = self.layouts[target]["container"]
             elif target in self.windows:
-                parent = self.windows[target]
+                container = self.windows[target]
             else:
                 raise SEPLRuntimeError(
                     f"No window or layout named '{target}'", node.line,
                     correction="Add the control to a created window or layout"
                 )
+            sizer = container.GetSizer()
+            if sizer is None and node.control_type != "tab":
+                raise SEPLRuntimeError(
+                    f"Cannot add controls to '{target}'", node.line
+                )
+            plain = wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM
+            expand = wx.EXPAND | plain
             if node.control_type == "heading":
-                w = tk.Label(parent, text=node.text, font=("Arial", 16, "bold"))
-                w.pack(pady=5)
+                w = wx.StaticText(container, label=node.text)
+                f = w.GetFont()
+                f.MakeBold()
+                w.SetFont(f)
+                sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
-                var = tk.StringVar(value="")
-                w = tk.Entry(parent, textvariable=var)
-                w.pack(pady=2)
-                w._sepl_var = var
+                w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "button":
-                w = tk.Button(parent, text=node.name)
-                w.pack(pady=2)
+                w = wx.Button(container, label=node.name)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "label":
-                w = tk.Label(parent, text="")
-                w.pack(pady=2)
+                w = wx.StaticText(container, label="")
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "textarea":
-                w = tk.Text(parent, height=6, width=40)
-                w.pack(pady=2)
+                w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "checkbox":
-                var = tk.BooleanVar(value=False)
-                w = tk.Checkbutton(parent, text=node.text or node.name, variable=var)
-                w.pack(pady=2)
-                w._sepl_var = var
+                w = wx.CheckBox(container, label=node.text or node.name)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "dropdown":
-                var = tk.StringVar(value="")
-                w = ttk.Combobox(parent, textvariable=var, state="readonly")
-                w.pack(pady=2)
-                w._sepl_var = var
+                w = wx.ComboBox(container, style=wx.CB_READONLY)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "listbox":
-                w = tk.Listbox(parent, height=5)
-                w.pack(pady=2)
+                w = wx.ListBox(container, size=(-1, 110))
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "slider":
-                w = tk.Scale(parent, from_=0, to=100, orient="horizontal")
-                w.pack(pady=2, fill="x")
+                w = wx.Slider(container, value=0, minValue=0, maxValue=100,
+                              style=wx.SL_HORIZONTAL)
+                sizer.Add(w, 0, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "spinner":
-                w = tk.Spinbox(parent, from_=0, to=10)
-                w.pack(pady=2)
+                w = wx.SpinCtrl(container, -1, "", min=0, max=10, initial=0)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "progressbar":
-                w = ttk.Progressbar(parent, maximum=100, value=0)
-                w.pack(pady=2, fill="x")
+                w = wx.Gauge(container, range=100)
+                sizer.Add(w, 0, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "separator":
-                w = ttk.Separator(parent, orient="horizontal")
-                w.pack(fill="x", pady=4)
+                w = wx.StaticLine(container)
+                sizer.Add(w, 0, expand, 8)
             elif node.control_type == "tab":
-                if not hasattr(parent, "add"):
+                if not isinstance(container, wx.Notebook):
                     raise SEPLRuntimeError(
                         f"'{node.window_or_layout}' is not a tab layout", node.line
                     )
-                w = tk.Frame(parent)
-                parent.add(w, text=node.text or node.name)
-                self.layouts[node.name] = w
+                page = wx.Panel(container)
+                page.SetSizer(wx.BoxSizer(wx.VERTICAL))
+                container.AddPage(page, node.text or node.name)
+                self.layouts[node.name] = {"container": page, "sizer": page.GetSizer()}
             else:
                 raise SEPLRuntimeError(
                     f"Unknown control type '{node.control_type}'", node.line
@@ -2494,32 +2494,28 @@ class Interpreter:
             wtype = self.widget_types.get(node.control, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
-                if wtype == "textarea":
-                    widget.delete("1.0", "end")
-                    widget.insert("1.0", str(val))
-                elif wtype == "textbox":
-                    widget._sepl_var.set(str(val))
+                if wtype in ("textbox", "textarea", "dropdown"):
+                    widget.SetValue(str(val))
+                elif wtype in ("label", "button"):
+                    widget.SetLabel(str(val))
                 else:
-                    widget.config(text=str(val))
+                    raise SEPLRuntimeError(
+                        f"Cannot set text on '{node.control}'", node.line
+                    )
             elif node.prop == "value":
                 if wtype == "checkbox":
-                    widget._sepl_var.set(bool(val))
-                elif wtype == "slider":
-                    widget.set(val)
-                elif wtype == "spinner":
-                    widget.delete(0, "end")
-                    widget.insert(0, str(val))
-                elif wtype == "progressbar":
-                    widget.config(value=val)
+                    widget.SetValue(bool(val))
+                elif wtype in ("slider", "spinner", "progressbar"):
+                    widget.SetValue(int(val))
                 elif wtype == "dropdown":
-                    widget._sepl_var.set(self._to_text(val))
+                    widget.SetValue(str(val))
                 elif wtype == "listbox":
-                    widget.selection_clear(0, "end")
                     wanted = self._to_text(val)
-                    for i, item in enumerate(widget.get(0, "end")):
-                        if item == wanted:
-                            widget.selection_set(i)
-                            break
+                    items = widget.GetItems()
+                    if wanted in items:
+                        widget.SetSelection(items.index(wanted))
+                    else:
+                        widget.SetSelection(wx.NOT_FOUND)
                 else:
                     raise SEPLRuntimeError(
                         f"Cannot set a value on '{node.control}'", node.line
@@ -2529,12 +2525,8 @@ class Interpreter:
                     items = [self._to_text(v) for v in val]
                 else:
                     items = [self._to_text(val)]
-                if wtype == "dropdown":
-                    widget.config(values=items)
-                elif wtype == "listbox":
-                    widget.delete(0, "end")
-                    for item in items:
-                        widget.insert("end", item)
+                if wtype in ("dropdown", "listbox"):
+                    widget.Set(items)
                 else:
                     raise SEPLRuntimeError(
                         f"Cannot set items on '{node.control}'", node.line
@@ -2547,132 +2539,149 @@ class Interpreter:
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            def handler(node=node, env=env):
+            wtype = self.widget_types.get(node.control, "")
+            if wtype == "button":
+                event = wx.EVT_BUTTON
+            elif wtype == "checkbox":
+                event = wx.EVT_CHECKBOX
+            else:
+                raise SEPLRuntimeError(
+                    f"'{node.control}' does not support clicked events", node.line
+                )
+            def click_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    messagebox.showerror("SEPL Error", e.format())
-            widget.config(command=handler)
+                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+            widget.Bind(event, click_handler)
         elif isinstance(node, WhenEntered):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            def enter_handler(event=None, node=node, env=env):
+            wtype = self.widget_types.get(node.control, "")
+            if wtype != "textbox":
+                raise SEPLRuntimeError(
+                    f"'{node.control}' does not support entered events", node.line
+                )
+            def enter_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    messagebox.showerror("SEPL Error", e.format())
-            widget.bind("<Return>", enter_handler)
+                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+            widget.Bind(wx.EVT_TEXT_ENTER, enter_handler)
         elif isinstance(node, WhenChanged):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             wtype = self.widget_types.get(node.control, "")
-            def change_handler(*_args, node=node, env=env):
+            events = {
+                "checkbox": wx.EVT_CHECKBOX,
+                "dropdown": wx.EVT_COMBOBOX,
+                "listbox": wx.EVT_LISTBOX,
+                "slider": wx.EVT_SLIDER,
+            }
+            if wtype not in events and wtype != "spinner":
+                raise SEPLRuntimeError(
+                    f"'{node.control}' does not support changed events", node.line
+                )
+            def change_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    messagebox.showerror("SEPL Error", e.format())
-            if wtype == "checkbox":
-                widget.config(command=change_handler)
-            elif wtype == "dropdown":
-                widget.bind("<<ComboboxSelected>>", change_handler)
-            elif wtype == "slider":
-                widget.config(command=lambda _v, h=change_handler: h())
-            elif wtype == "spinner":
-                widget.config(command=lambda h=change_handler: h())
-            elif wtype == "listbox":
-                widget.bind("<<ListboxSelect>>", change_handler)
+                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+            if wtype == "spinner":
+                widget.Bind(wx.EVT_SPINCTRL, change_handler)
+                widget.Bind(wx.EVT_TEXT, change_handler)
             else:
-                raise SEPLRuntimeError(
-                    f"'{node.control}' does not support changed events", node.line
-                )
-        elif isinstance(node, MenuCreate):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
+                widget.Bind(events[wtype], change_handler)
+        elif isinstance(node, CreateLayout):
             win = self._find_window(self.current_window_name or "mainWindow")
-            menubar = getattr(win, "_sepl_menubar", None)
+            base = win.GetSizer()
+            if base is None:
+                base = wx.BoxSizer(wx.VERTICAL)
+                win.SetSizer(base)
+            if node.layout_type == "tab":
+                container = wx.Notebook(win)
+                self.layouts[node.name] = {"container": container, "sizer": None}
+            else:
+                if node.layout_type == "scrollable":
+                    container = wx.ScrolledWindow(win)
+                    container.SetScrollRate(10, 10)
+                else:
+                    container = wx.Panel(win)
+                if node.layout_type in ("vertical", "scrollable"):
+                    sizer = wx.BoxSizer(wx.VERTICAL)
+                elif node.layout_type == "horizontal":
+                    sizer = wx.BoxSizer(wx.HORIZONTAL)
+                else:
+                    sizer = wx.GridSizer(0, 2, 4, 4)
+                container.SetSizer(sizer)
+                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                self.layouts[node.name] = {"container": container, "sizer": sizer}
+        elif isinstance(node, AddToLayout):
+            entry = self.layouts.get(node.layout)
+            widget = self.widgets.get(node.item)
+            if entry is None or widget is None:
+                raise SEPLRuntimeError(
+                    f"Cannot add '{node.item}' to layout '{node.layout}'", node.line
+                )
+            widget.Reparent(entry["container"])
+            entry["sizer"].Add(widget, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM, 4)
+        elif isinstance(node, SetWindowLayout):
+            win = self._find_window(node.window)
+            entry = self.layouts.get(node.layout)
+            if entry is not None:
+                container = entry["container"]
+                if container.GetParent() is not win:
+                    container.Reparent(win)
+                win.GetSizer().Add(container, 1, wx.EXPAND | wx.ALL, 4)
+        elif isinstance(node, RunEventLoop):
+            app = self._ensure_app(node.line)
+            win_name = node.name or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            win.Show(True)
+            app.MainLoop()
+        elif isinstance(node, MenuCreate):
+            self._ensure_app(node.line)
+            win = self._find_window(self.current_window_name or "mainWindow")
+            menubar = win.GetMenuBar()
             if menubar is None:
-                menubar = tk.Menu(win)
-                win.config(menu=menubar)
-                win._sepl_menubar = menubar
-            menu = tk.Menu(menubar, tearoff=0)
-            menubar.add_cascade(label=node.name, menu=menu)
+                menubar = wx.MenuBar()
+                win.SetMenuBar(menubar)
+            menu = wx.Menu()
+            menubar.Append(menu, node.name)
             self.menus[node.name] = menu
         elif isinstance(node, MenuItemDef):
             menu = self.menus.get(node.menu)
             if menu is None:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
-            def menu_handler(node=node, env=env):
+            item = menu.Append(-1, node.label)
+            def menu_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    messagebox.showerror("SEPL Error", e.format())
-            menu.add_command(label=node.label, command=menu_handler)
+                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+            menu.Bind(wx.EVT_MENU, menu_handler, item)
         elif isinstance(node, MenuSeparator):
             menu = self.menus.get(node.menu)
             if menu is None:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
-            menu.add_separator()
+            menu.AppendSeparator()
         elif isinstance(node, MsgBox):
-            if messagebox is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
+            self._ensure_app(node.line)
             msg = self._to_text(self.eval(node.message, env))
             parent = self._dialog_parent()
             if node.kind == "info":
-                messagebox.showinfo("SEPL", msg, parent=parent)
+                style = wx.OK | wx.ICON_INFORMATION
             elif node.kind == "warning":
-                messagebox.showwarning("SEPL", msg, parent=parent)
+                style = wx.OK | wx.ICON_WARNING
             else:
-                messagebox.showerror("SEPL", msg, parent=parent)
-        elif isinstance(node, CreateLayout):
-            parent = self._find_window(self.current_window_name or "mainWindow")
-            if node.layout_type == "vertical":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "horizontal":
-                frame = tk.Frame(parent)
-                frame.pack(side="left")
-            elif node.layout_type == "grid":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "scrollable":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "tab":
-                frame = ttk.Notebook(parent)
-                frame.pack()
-            else:
-                frame = tk.Frame(parent)
-                frame.pack()
-            self.layouts[node.name] = frame
-        elif isinstance(node, AddToLayout):
-            frame = self.layouts.get(node.layout)
-            widget = self.widgets.get(node.item)
-            if frame and widget:
-                widget.pack(in_=frame)
-        elif isinstance(node, SetWindowLayout):
-            win = self._find_window(node.window)
-            layout = self.layouts.get(node.layout)
-            if layout is not None:
-                layout.pack(in_=win)
-        elif isinstance(node, RunEventLoop):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
-            win_name = node.name or self.current_window_name or "mainWindow"
-            win = self._find_window(win_name)
-            win.deiconify()
-            win.mainloop()
+                style = wx.OK | wx.ICON_ERROR
+            wx.MessageBox(msg, "SEPL", style, parent)
         # Database
         elif isinstance(node, CreateTable):
             conn = self._get_db(node.database, env)
@@ -2794,7 +2803,7 @@ class Interpreter:
             return env[name]
         raise SEPLRuntimeError(f"Database '{name}' is not open")
 
-    def _find_window(self, name: str) -> tk.Tk:
+    def _find_window(self, name: str):
         if name in self.windows:
             return self.windows[name]
         if "mainWindow" in self.windows:
@@ -2810,6 +2819,26 @@ class Interpreter:
             return next(iter(self.windows.values()))
         return None
 
+    def _ensure_app(self, line: int = 0):
+        if wx is None:
+            raise SEPLRuntimeError(
+                "wxPython is not available in this environment", line,
+                correction="Install wxPython to use the GUI (pip install wxPython)"
+            )
+        if self.wx_app is None:
+            try:
+                self.wx_app = wx.App(False)
+            except SystemExit as e:
+                raise SEPLRuntimeError(
+                    f"Cannot start wxPython: {e}", line,
+                    correction="A display server must be available for the GUI"
+                )
+            if hasattr(self.wx_app, "SetHighDPIAware"):
+                try:
+                    self.wx_app.SetHighDPIAware()
+                except Exception:
+                    pass
+        return self.wx_app
     def _to_text(self, val: Any) -> str:
         if val is None:
             return "nothing"
@@ -2927,88 +2956,81 @@ class Interpreter:
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            if self.widget_types.get(node.control) == "textarea":
-                return widget.get("1.0", "end-1c")
-            try:
-                return widget.get()
-            except AttributeError:
-                return widget.cget("text")
+            wtype = self.widget_types.get(node.control, "")
+            if wtype in ("textbox", "textarea", "dropdown"):
+                return widget.GetValue()
+            if wtype in ("label", "button"):
+                return widget.GetLabel()
+            if wtype == "listbox":
+                sel = widget.GetSelection()
+                if sel == wx.NOT_FOUND:
+                    return None
+                return widget.GetString(sel)
+            return widget.GetLabel()
         if isinstance(node, ReadControlValue):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             wtype = self.widget_types.get(node.control, "")
             if wtype == "checkbox":
-                return bool(widget._sepl_var.get())
-            if wtype == "slider":
-                return widget.get()
-            if wtype == "spinner":
-                raw = widget.get()
-                try:
-                    return int(raw)
-                except (TypeError, ValueError):
-                    try:
-                        return float(raw)
-                    except (TypeError, ValueError):
-                        return raw
-            if wtype == "progressbar":
-                return widget.cget("value")
-            if wtype == "listbox":
-                selected = widget.curselection()
-                if not selected:
-                    return None
-                return widget.get(selected[0])
+                return bool(widget.GetValue())
+            if wtype in ("slider", "spinner", "progressbar"):
+                return widget.GetValue()
             if wtype == "dropdown":
-                return widget.get()
-            try:
-                return widget.get()
-            except AttributeError:
-                return widget.cget("text")
+                return widget.GetValue()
+            if wtype == "listbox":
+                sel = widget.GetSelection()
+                if sel == wx.NOT_FOUND:
+                    return None
+                return widget.GetString(sel)
+            return widget.GetValue()
         if isinstance(node, FileOpenDialog):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
-            return filedialog.askopenfilename(parent=self._dialog_parent())
+            self._ensure_app(node.line)
+            dlg = wx.FileDialog(self._dialog_parent(), "Open file",
+                                style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
         if isinstance(node, FileSaveDialog):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
-            return filedialog.asksaveasfilename(parent=self._dialog_parent())
+            self._ensure_app(node.line)
+            dlg = wx.FileDialog(self._dialog_parent(), "Save file",
+                                style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
         if isinstance(node, FolderDialog):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
-            return filedialog.askdirectory(parent=self._dialog_parent())
+            self._ensure_app(node.line)
+            dlg = wx.DirDialog(self._dialog_parent(), "Choose a folder")
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
         if isinstance(node, ColorDialog):
-            if tk is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
-            result = colorchooser.askcolor(parent=self._dialog_parent())
-            return result[1] if result else None
+            self._ensure_app(node.line)
+            dlg = wx.ColourDialog(self._dialog_parent())
+            if dlg.ShowModal() == wx.ID_OK:
+                c = dlg.GetColourData().GetColour()
+                return "#%02x%02x%02x" % (c.Red(), c.Green(), c.Blue())
+            return None
         if isinstance(node, InputDialog):
-            if simpledialog is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
+            self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
-            parent = self._dialog_parent()
             if node.typed == "number":
-                try:
-                    return simpledialog.askfloat("SEPL", prompt, parent=parent)
-                except (ValueError, TypeError):
-                    raise SEPLRuntimeError("Please enter a valid number", node.line)
-            return simpledialog.askstring("SEPL", prompt, parent=parent)
+                dlg = wx.NumberEntryDialog(self._dialog_parent(), prompt, "",
+                                           "SEPL", 0, -1000000, 1000000)
+                if dlg.ShowModal() == wx.ID_OK:
+                    return dlg.GetValue()
+                return None
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL")
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
         if isinstance(node, QuestionDialog):
-            if messagebox is None:
-                raise SEPLRuntimeError(
-                    "tkinter is not available in this environment", node.line
-                )
+            self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
-            return messagebox.askyesno("SEPL", prompt, parent=self._dialog_parent())
+            result = wx.MessageBox(prompt, "SEPL",
+                                   wx.YES_NO | wx.ICON_QUESTION,
+                                   self._dialog_parent())
+            return result == wx.YES
         if isinstance(node, Convert):
             val = self.eval(node.value, env)
             try:
