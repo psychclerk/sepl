@@ -1,0 +1,10 @@
+Note that mathematics module
+Note that Provides basic math tasks for the SEPL test suite
+
+define a task called square:
+    receive value
+    return value * value
+
+define a task called double:
+    receive value
+    return value + value

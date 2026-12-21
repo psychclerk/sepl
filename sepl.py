@@ -1,0 +1,2716 @@
+"""
+SEPL - Structured English Programming Language
+Interpreter implementation in Python (Version 0.3 — Consolidated)
+"""
+
+from __future__ import annotations
+import re
+import sys
+import os
+import math
+import time
+import datetime
+import sqlite3
+import shutil
+from dataclasses import dataclass, field
+from typing import Any, Optional, List, Dict, Tuple
+try:
+    import tkinter as tk
+    from tkinter import ttk, messagebox
+except ImportError:
+    tk = None
+    ttk = None
+    messagebox = None
+
+
+# ============================================================================
+# ERRORS
+# ============================================================================
+
+class SEPLError(Exception):
+    def __init__(self, message: str, line: Optional[int] = None,
+                 instruction: Optional[str] = None, correction: Optional[str] = None):
+        self.line = line
+        self.instruction = instruction
+        self.correction = correction
+        super().__init__(message)
+
+    def format(self) -> str:
+        parts = [f"SEPL Error: {self}"]
+        if self.line is not None:
+            parts.append(f"  Line: {self.line}")
+        if self.instruction:
+            parts.append(f"  Instruction: {self.instruction}")
+        if self.correction:
+            parts.append(f"  Expected: {self.correction}")
+        return "\n".join(parts)
+
+
+class SEPLParseError(SEPLError):
+    pass
+
+
+class SEPLRuntimeError(SEPLError):
+    pass
+
+
+class SEPLRaisedError(SEPLError):
+    pass
+
+
+# ============================================================================
+# LEXER
+# ============================================================================
+
+KEYWORDS = {
+    # structure
+    "create", "program", "called", "module", "class", "task",
+    "define", "as", "receive", "return", "call",
+    # io
+    "say", "ask", "for", "answer", "number", "text", "boolean",
+    # control
+    "if", "otherwise", "repeat", "times", "while", "until",
+    "each", "in", "skip", "this", "repetition", "stop", "repeating",
+    # logic
+    "and", "or", "not",
+    # values
+    "true", "false", "nothing",
+    # collections
+    "list", "dictionary", "add", "remove", "from", "to", "set",
+    "clear", "sort", "reverse", "first", "last", "of", "items",
+    "contains", "keys", "values", "has", "key",
+    # errors
+    "try", "an", "error", "occurs", "raise", "saying",
+    # files
+    "read", "the", "file", "write", "append", "exists",
+    # modules
+    "use",
+    # types
+    "convert",
+    # oop
+    "give", "it", "property", "new", "constructor", "extends",
+    # gui
+    "window", "button", "label", "box", "heading", "layout",
+    "vertical", "horizontal", "grid", "scrollable", "tab",
+    "its", "title", "size", "by", "show", "caption", "when",
+    "clicked", "entered",
+    # database
+    "open", "database", "table", "column", "find", "all", "whose",
+    "is", "change", "query", "parameters",
+    # common
+    "with", "default", "value", "current", "directory",
+}
+
+
+@dataclass
+class Token:
+    type: str
+    value: Any
+    line: int
+    col: int
+
+
+class Lexer:
+    def __init__(self, source: str):
+        self.source = source
+        self.lines = source.split("\n")
+        self.tokens: List[Token] = []
+        self.indent_stack = [0]
+        self.paren_depth = 0
+
+    def tokenize(self) -> List[Token]:
+        for i, line in enumerate(self.lines, start=1):
+            self._tokenize_line(line, i)
+        while len(self.indent_stack) > 1:
+            self.indent_stack.pop()
+            self.tokens.append(Token("DEDENT", None, len(self.lines), 0))
+        self.tokens.append(Token("EOF", None, len(self.lines), 0))
+        return self.tokens
+
+    def _tokenize_line(self, line: str, line_num: int):
+        stripped = line.strip()
+        if not stripped or stripped.lower().startswith("note that"):
+            return
+
+        indent = len(line) - len(line.lstrip(" "))
+        if indent % 4 != 0:
+            raise SEPLParseError(
+                "Invalid indentation", line_num, line.strip(),
+                "Indentation must be a multiple of 4 spaces"
+            )
+
+        if self.paren_depth == 0:
+            if indent > self.indent_stack[-1]:
+                self.indent_stack.append(indent)
+                self.tokens.append(Token("INDENT", indent, line_num, 0))
+            else:
+                while indent < self.indent_stack[-1]:
+                    self.indent_stack.pop()
+                    self.tokens.append(Token("DEDENT", None, line_num, 0))
+                if indent != self.indent_stack[-1]:
+                    raise SEPLParseError(
+                        "Inconsistent indentation", line_num, line.strip(),
+                        "Indentation must match a previous block level"
+                    )
+
+        pos = indent
+        while pos < len(line):
+            ch = line[pos]
+            if ch in " \t":
+                pos += 1
+                continue
+            if ch == '"':
+                end = pos + 1
+                buf = []
+                while end < len(line) and line[end] != '"':
+                    if line[end] == "\\" and end + 1 < len(line):
+                        buf.append(line[end + 1])
+                        end += 2
+                    else:
+                        buf.append(line[end])
+                        end += 1
+                if end >= len(line):
+                    raise SEPLParseError("Unterminated string", line_num, line.strip(),
+                                         "Add closing quote")
+                self.tokens.append(Token("STRING", "".join(buf), line_num, pos))
+                pos = end + 1
+                continue
+            if ch.isdigit() or (ch == "-" and pos + 1 < len(line) and line[pos+1].isdigit()
+                                and (pos == 0 or line[pos-1] in " (,=<>+-*/%")):
+                start = pos
+                if ch == "-":
+                    pos += 1
+                while pos < len(line) and (line[pos].isdigit() or line[pos] == "."):
+                    pos += 1
+                val = line[start:pos]
+                num = float(val) if "." in val else int(val)
+                self.tokens.append(Token("NUMBER", num, line_num, start))
+                continue
+            if ch.isalpha():
+                start = pos
+                while pos < len(line) and (line[pos].isalnum() or line[pos] == "_"):
+                    pos += 1
+                word = line[start:pos]
+                low = word.lower()
+                if low in KEYWORDS:
+                    self.tokens.append(Token("KEYWORD", low, line_num, start))
+                else:
+                    self.tokens.append(Token("IDENT", word, line_num, start))
+                continue
+            if line[pos:pos+2] in ("==", "!=", ">=", "<=", "->"):
+                self.tokens.append(Token("OP", line[pos:pos+2], line_num, pos))
+                pos += 2
+                continue
+            if ch in "+-*/%^=<>()[],:{}.":
+                if ch == "(":
+                    self.paren_depth += 1
+                elif ch == ")":
+                    self.paren_depth = max(0, self.paren_depth - 1)
+                self.tokens.append(Token("OP" if ch in "+-*/%^=<>!():" else "PUNCT", ch, line_num, pos))
+                pos += 1
+                continue
+            raise SEPLParseError(
+                f"Unexpected character '{ch}'", line_num, line.strip(),
+                "Remove or escape the character"
+            )
+
+
+# ============================================================================
+# AST NODES
+# ============================================================================
+
+@dataclass
+class Node:
+    line: int
+
+
+@dataclass
+class Program(Node):
+    name: Optional[str]
+    body: List[Node]
+
+
+@dataclass
+class Assign(Node):
+    target: Any
+    value: Node
+
+
+@dataclass
+class ConstantDef(Node):
+    value: Node
+    name: str
+
+
+@dataclass
+class Say(Node):
+    value: Node
+
+
+@dataclass
+class Ask(Node):
+    prompt: Node
+    target_var: Optional[str] = None
+    typed: Optional[str] = None
+
+
+@dataclass
+class If(Node):
+    branches: List[Tuple[Node, List[Node]]]
+    otherwise: Optional[List[Node]]
+
+
+@dataclass
+class RepeatTimes(Node):
+    count: Node
+    body: List[Node]
+
+
+@dataclass
+class RepeatWhile(Node):
+    condition: Node
+    body: List[Node]
+
+
+@dataclass
+class RepeatUntil(Node):
+    condition: Node
+    body: List[Node]
+
+
+@dataclass
+class ForEach(Node):
+    var: str
+    collection: Node
+    body: List[Node]
+
+
+@dataclass
+class Skip(Node):
+    pass
+
+
+@dataclass
+class StopLoop(Node):
+    pass
+
+
+@dataclass
+class TaskDef(Node):
+    name: str
+    params: List[Tuple[str, Optional[Node]]]
+    body: List[Node]
+
+
+@dataclass
+class Return(Node):
+    value: Optional[Node]
+
+
+@dataclass
+class CallStatement(Node):
+    call: Node
+
+
+@dataclass
+class CallExpr(Node):
+    name: str
+    args: List[Node]
+    module: Optional[str] = None
+    kwargs: Dict[str, Node] = field(default_factory=dict)
+
+
+@dataclass
+class MethodCall(Node):
+    obj: Node
+    method: str
+    args: List[Node]
+    kwargs: Dict[str, Node] = field(default_factory=dict)
+
+
+@dataclass
+class BinOp(Node):
+    op: str
+    left: Node
+    right: Node
+
+
+@dataclass
+class UnaryOp(Node):
+    op: str
+    operand: Node
+
+
+@dataclass
+class Literal(Node):
+    value: Any
+
+
+@dataclass
+class Identifier(Node):
+    name: str
+
+
+@dataclass
+class ListLiteral(Node):
+    items: List[Node]
+
+
+@dataclass
+class DictLiteral(Node):
+    items: List[Tuple[Node, Node]]
+
+
+@dataclass
+class ListCreate(Node):
+    name: str
+
+
+@dataclass
+class DictCreate(Node):
+    name: str
+
+
+@dataclass
+class ListAdd(Node):
+    value: Node
+    list_var: str
+
+
+@dataclass
+class ListRemove(Node):
+    value: Node
+    list_var: str
+
+
+@dataclass
+class ListClear(Node):
+    list_var: str
+
+
+@dataclass
+class ListSort(Node):
+    list_var: str
+    reverse: bool = False
+
+
+@dataclass
+class ListAccess(Node):
+    target: Node
+    index: Node
+
+
+@dataclass
+class ListFirst(Node):
+    target: Node
+
+
+@dataclass
+class ListLast(Node):
+    target: Node
+
+
+@dataclass
+class ListCount(Node):
+    target: Node
+
+
+@dataclass
+class DictSet(Node):
+    key: Node
+    dict_var: str
+    value: Node
+
+
+@dataclass
+class DictGet(Node):
+    key: Node
+    dict_var: str
+
+
+@dataclass
+class DictRemove(Node):
+    key: Node
+    dict_var: str
+
+
+@dataclass
+class DictContains(Node):
+    key: Node
+    dict_var: str
+
+
+@dataclass
+class DictKeys(Node):
+    dict_var: str
+
+
+@dataclass
+class DictValues(Node):
+    dict_var: str
+
+
+@dataclass
+class DictHasKey(Node):
+    key: Node
+    dict_var: str
+
+
+@dataclass
+class DictAddEntry(Node):
+    key: Node
+    value: Node
+    dict_var: str
+
+
+@dataclass
+class Try(Node):
+    body: List[Node]
+    handler_var: Optional[str]
+    handler: List[Node]
+
+
+@dataclass
+class Raise(Node):
+    message: Node
+
+
+@dataclass
+class Convert(Node):
+    value: Node
+    target_type: str
+
+
+@dataclass
+class FileRead(Node):
+    path: Node
+
+
+@dataclass
+class FileWrite(Node):
+    value: Node
+    path: Node
+
+
+@dataclass
+class FileAppend(Node):
+    value: Node
+    path: Node
+
+
+@dataclass
+class FileExists(Node):
+    path: Node
+
+
+@dataclass
+class UseModule(Node):
+    name: str
+
+
+@dataclass
+class ModuleDef(Node):
+    name: str
+    body: List[Node]
+
+
+@dataclass
+class ClassDef(Node):
+    name: str
+    properties: List[str]
+    methods: List[TaskDef]
+    parent: Optional[str] = None
+    constructor: Optional[TaskDef] = None
+
+
+@dataclass
+class CreateObject(Node):
+    class_name: str
+    var_name: str
+    args: List[Node] = None
+    kwargs: Dict[str, Node] = field(default_factory=dict)
+
+
+@dataclass
+class AttributeAccess(Node):
+    obj: Node
+    attr: str
+
+
+@dataclass
+class AttributeAssign(Node):
+    obj: Node
+    attr: str
+    value: Node
+
+
+@dataclass
+class CreateWindow(Node):
+    name: str
+
+
+@dataclass
+class SetWindowProperty(Node):
+    window: str
+    prop: str
+    value: Any
+
+
+@dataclass
+class ShowWindow(Node):
+    name: str
+
+
+@dataclass
+class AddControl(Node):
+    control_type: str
+    name: str
+    window_or_layout: str
+    text: Optional[str] = None
+
+
+@dataclass
+class SetControlProperty(Node):
+    control: str
+    prop: str
+    value: Node
+
+
+@dataclass
+class WhenClicked(Node):
+    control: str
+    body: List[Node]
+
+
+@dataclass
+class CreateLayout(Node):
+    layout_type: str
+    name: str
+
+
+@dataclass
+class AddToLayout(Node):
+    item: str
+    layout: str
+
+
+@dataclass
+class SetWindowLayout(Node):
+    window: str
+    layout: str
+
+
+@dataclass
+class ReadControlText(Node):
+    control: str
+
+
+@dataclass
+class RunEventLoop(Node):
+    pass
+
+
+@dataclass
+class OpenDatabase(Node):
+    path: Node
+    var_name: str
+
+
+@dataclass
+class CreateTable(Node):
+    name: str
+    database: str
+    columns: List[Tuple[str, str]]
+
+
+@dataclass
+class InsertRow(Node):
+    table: str
+    database: str
+    values: List[Tuple[str, Node]]
+
+
+@dataclass
+class FindAll(Node):
+    table: str
+    database: str
+
+
+@dataclass
+class FindOne(Node):
+    table: str
+    database: str
+    field: str
+    value: Node
+
+
+@dataclass
+class UpdateRow(Node):
+    table: str
+    database: str
+    field: str
+    value: Node
+
+
+@dataclass
+class ParameterisedQuery(Node):
+    database: str
+    sql: Node
+    params: List[Node]
+
+
+@dataclass
+class SafeInsert(Node):
+    table: str
+    database: str
+    fields: List[str]
+    values: List[Node]
+
+
+# ============================================================================
+# PARSER
+# ============================================================================
+
+class Parser:
+    def __init__(self, tokens: List[Token]):
+        self.tokens = tokens
+        self.pos = 0
+
+    def peek(self, offset: int = 0) -> Token:
+        idx = self.pos + offset
+        if idx >= len(self.tokens):
+            return self.tokens[-1]
+        return self.tokens[idx]
+
+    def advance(self) -> Token:
+        tok = self.tokens[self.pos]
+        self.pos += 1
+        return tok
+
+    def expect(self, type_: str, value: Any = None) -> Token:
+        tok = self.peek()
+        if tok.type != type_ or (value is not None and tok.value != value):
+            raise SEPLParseError(
+                f"Expected {type_} {value or ''}, got {tok.type} {tok.value!r}",
+                tok.line,
+                correction=f"Expected '{value}'" if value else f"Expected {type_}"
+            )
+        return self.advance()
+
+    def expect_name(self) -> Token:
+        tok = self.peek()
+        if tok.type not in ("IDENT", "KEYWORD"):
+            raise SEPLParseError(
+                f"Expected a name, got {tok.type} {tok.value!r}",
+                tok.line,
+                correction="Expected an identifier"
+            )
+        return self.advance()
+
+    def match_keyword(self, *words: str) -> bool:
+        for i, w in enumerate(words):
+            tok = self.peek(i)
+            if tok.type not in ("KEYWORD", "IDENT"):
+                return False
+            if str(tok.value).lower() != w.lower():
+                return False
+        return True
+
+    def consume_keyword(self, *words: str) -> None:
+        if not self.match_keyword(*words):
+            raise SEPLParseError(
+                f"Expected keywords {' '.join(words)}",
+                self.peek().line,
+                correction=f"Expected '{' '.join(words)}'"
+            )
+        for _ in words:
+            self.advance()
+
+    def parse(self) -> List[Node]:
+        stmts = []
+        while self.peek().type != "EOF":
+            if self.peek().type in ("INDENT", "DEDENT"):
+                self.advance()
+                continue
+            stmt = self.parse_statement()
+            if stmt is not None:
+                stmts.append(stmt)
+        return stmts
+
+    def parse_block(self) -> List[Node]:
+        self.expect("OP", ":")
+        if self.peek().type == "EOF":
+            raise SEPLParseError("Expected indented block after ':'", self.peek().line)
+        if self.peek().type != "INDENT":
+            raise SEPLParseError(
+                "Expected an indented instruction after ':'",
+                self.peek().line,
+                correction="Indent the block by 4 spaces"
+            )
+        self.advance()
+        stmts = []
+        while self.peek().type not in ("DEDENT", "EOF"):
+            stmt = self.parse_statement()
+            if stmt is not None:
+                stmts.append(stmt)
+        if self.peek().type == "DEDENT":
+            self.advance()
+        return stmts
+
+    def parse_statement(self) -> Optional[Node]:
+        tok = self.peek()
+        line = tok.line
+        if tok.type == "KEYWORD":
+            kw = tok.value
+            if kw == "create" and self.match_keyword("create", "a", "program", "called"):
+                self.consume_keyword("create", "a", "program", "called")
+                name = self.expect("IDENT").value
+                return Program(line, name, [])
+            if kw == "create" and self.match_keyword("create", "a", "module", "called"):
+                self.consume_keyword("create", "a", "module", "called")
+                name = self.expect("IDENT").value
+                return ModuleDef(line, name, [])
+            if kw == "define":
+                return self.parse_define()
+            if kw == "say":
+                self.advance()
+                expr = self.parse_expression()
+                return Say(line, expr)
+            if kw == "ask":
+                return self.parse_ask()
+            if kw == "if":
+                return self.parse_if()
+            if kw == "repeat":
+                return self.parse_repeat()
+            if kw == "for":
+                return self.parse_foreach()
+            if kw == "skip":
+                self.advance()
+                if self.match_keyword("this", "repetition"):
+                    self.consume_keyword("this", "repetition")
+                return Skip(line)
+            if kw == "stop":
+                self.advance()
+                if self.match_keyword("repeating"):
+                    self.consume_keyword("repeating")
+                return StopLoop(line)
+            if kw == "return":
+                self.advance()
+                if self.peek().type in ("DEDENT", "EOF") or self.peek().line != line:
+                    return Return(line, None)
+                expr = self.parse_expression()
+                return Return(line, expr)
+            if kw == "call":
+                self.advance()
+                call = self.parse_call_expr()
+                return CallStatement(line, call)
+            if kw == "create":
+                return self.parse_create()
+            if kw == "add":
+                return self.parse_add()
+            if kw == "remove":
+                return self.parse_remove()
+            if kw == "set":
+                return self.parse_set()
+            if kw == "clear":
+                self.advance()
+                var = self.expect("IDENT").value
+                return ListClear(line, var)
+            if kw == "sort":
+                self.advance()
+                var = self.expect("IDENT").value
+                return ListSort(line, var)
+            if kw == "reverse":
+                self.advance()
+                var = self.expect("IDENT").value
+                return ListSort(line, var, reverse=True)
+            if kw == "try":
+                return self.parse_try()
+            if kw == "raise":
+                return self.parse_raise()
+            if kw == "use":
+                self.advance()
+                self.consume_keyword("the")
+                name = self.expect("IDENT").value
+                self.consume_keyword("module")
+                return UseModule(line, name)
+            if kw == "when":
+                return self.parse_when()
+            if kw == "find":
+                return self.parse_find()
+            if kw == "write":
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("to", "the", "file")
+                path = self.parse_expression()
+                return FileWrite(line, value, path)
+            if kw == "append":
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("to", "the", "file")
+                path = self.parse_expression()
+                return FileAppend(line, value, path)
+            if kw == "change":
+                return self.parse_change()
+            if kw == "give":
+                return self.parse_give_property()
+            if kw == "constructor":
+                return self.parse_constructor()
+            if kw == "query":
+                return self.parse_query_statement()
+            if kw == "write":
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("to", "the", "file")
+                path = self.parse_expression()
+                return FileWrite(line, value, path)
+            if kw == "append":
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("to", "the", "file")
+                path = self.parse_expression()
+                return FileAppend(line, value, path)
+            if kw == "show":
+                self.advance()
+                name = self.expect("IDENT").value
+                return ShowWindow(line, name)
+
+            nxt = self.peek(1)
+            if nxt.type == "OP" and nxt.value == "=":
+                name = self.advance().value
+                self.advance()
+                value = self.parse_expression()
+                return Assign(line, name, value)
+
+        if tok.type == "IDENT":
+            if self.peek(1).type == "OP" and self.peek(1).value == "=":
+                name = self.advance().value
+                self.advance()
+                value = self.parse_expression()
+                return Assign(line, name, value)
+            if (self.peek(1).type == "PUNCT" and self.peek(1).value == "."
+                    and self.peek(2).type == "IDENT"
+                    and self.peek(3).type == "OP" and self.peek(3).value == "="):
+                obj = self.advance().value
+                self.advance()
+                attr = self.advance().value
+                self.advance()
+                value = self.parse_expression()
+                return AttributeAssign(line, Identifier(line, obj), attr, value)
+            expr = self.parse_expression()
+            return expr
+
+        raise SEPLParseError(
+            f"Unexpected token {tok.value!r}", line,
+            correction="Start the statement with a keyword or assignment"
+        )
+
+    def parse_define(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("define")
+        if self.match_keyword("a", "task", "called"):
+            self.consume_keyword("a", "task", "called")
+            name = self.expect("IDENT").value
+            params = []
+            self.expect("OP", ":")
+            if self.peek().type == "INDENT":
+                self.advance()
+                while self.peek().type not in ("DEDENT", "EOF"):
+                    if self.peek().type == "KEYWORD" and self.peek().value == "receive":
+                        self.advance()
+                        while True:
+                            pname = self.expect_name().value
+                            default = None
+                            if self.match_keyword("with", "default", "value"):
+                                self.consume_keyword("with", "default", "value")
+                                default = self.parse_expression()
+                            params.append((pname, default))
+                            if self.peek().type == "PUNCT" and self.peek().value == ",":
+                                self.advance()
+                            else:
+                                break
+                    else:
+                        break
+                body = []
+                while self.peek().type not in ("DEDENT", "EOF"):
+                    body.append(self.parse_statement())
+                if self.peek().type == "DEDENT":
+                    self.advance()
+                return TaskDef(line, name, params, body)
+            else:
+                return TaskDef(line, name, params, [])
+        if self.match_keyword("a", "class", "called"):
+            self.consume_keyword("a", "class", "called")
+            name = self.expect("IDENT").value
+            parent = None
+            if self.match_keyword("extends"):
+                self.consume_keyword("extends")
+                parent = self.expect("IDENT").value
+            self.expect("OP", ":")
+            if self.peek().type == "INDENT":
+                self.advance()
+                properties = []
+                methods = []
+                constructor = None
+                while self.peek().type not in ("DEDENT", "EOF"):
+                    if self.match_keyword("give", "it", "a", "property", "called"):
+                        self.consume_keyword("give", "it", "a", "property", "called")
+                        properties.append(self.expect("IDENT").value)
+                    elif self.match_keyword("define", "a", "task", "called"):
+                        methods.append(self.parse_define())
+                    elif self.match_keyword("constructor"):
+                        constructor = self.parse_constructor()
+                    else:
+                        self.advance()
+                if self.peek().type == "DEDENT":
+                    self.advance()
+                return ClassDef(line, name, properties, methods, parent, constructor)
+        value = self.parse_expression()
+        self.consume_keyword("as")
+        name = self.expect("IDENT").value
+        return ConstantDef(line, value, name)
+
+    def parse_constructor(self) -> TaskDef:
+        line = self.peek().line
+        self.consume_keyword("constructor")
+        params = []
+        self.expect("OP", ":")
+        if self.peek().type == "INDENT":
+            self.advance()
+            while self.peek().type not in ("DEDENT", "EOF"):
+                if self.peek().type == "KEYWORD" and self.peek().value == "receive":
+                    self.advance()
+                    while True:
+                        pname = self.expect_name().value
+                        default = None
+                        if self.match_keyword("with", "default", "value"):
+                            self.consume_keyword("with", "default", "value")
+                            default = self.parse_expression()
+                        params.append((pname, default))
+                        if self.peek().type == "PUNCT" and self.peek().value == ",":
+                            self.advance()
+                        else:
+                            break
+                else:
+                    break
+            body = []
+            while self.peek().type not in ("DEDENT", "EOF"):
+                body.append(self.parse_statement())
+            if self.peek().type == "DEDENT":
+                self.advance()
+            return TaskDef(line, "__constructor__", params, body)
+        return TaskDef(line, "__constructor__", params, [])
+
+    def parse_ask(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("ask")
+        if self.match_keyword("for", "a", "number", "called"):
+            self.consume_keyword("for", "a", "number", "called")
+            name = self.expect("IDENT").value
+            return Ask(line, Literal(line, ""), target_var=name, typed="number")
+        if self.match_keyword("for", "text", "called"):
+            self.consume_keyword("for", "text", "called")
+            name = self.expect("IDENT").value
+            return Ask(line, Literal(line, ""), target_var=name, typed="text")
+        if self.match_keyword("for", "a", "boolean", "called"):
+            self.consume_keyword("for", "a", "boolean", "called")
+            name = self.expect("IDENT").value
+            return Ask(line, Literal(line, ""), target_var=name, typed="boolean")
+        prompt = self.parse_expression()
+        return Ask(line, prompt, target_var=None, typed=None)
+
+    def parse_if(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("if")
+        cond = self.parse_expression()
+        body = self.parse_block()
+        branches = [(cond, body)]
+        otherwise = None
+        while self.match_keyword("otherwise", "if"):
+            self.consume_keyword("otherwise", "if")
+            c = self.parse_expression()
+            b = self.parse_block()
+            branches.append((c, b))
+        if self.match_keyword("otherwise"):
+            self.consume_keyword("otherwise")
+            otherwise = self.parse_block()
+        return If(line, branches, otherwise)
+
+    def parse_repeat(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("repeat")
+        if self.match_keyword("while"):
+            self.consume_keyword("while")
+            cond = self.parse_expression()
+            body = self.parse_block()
+            return RepeatWhile(line, cond, body)
+        if self.match_keyword("until"):
+            self.consume_keyword("until")
+            cond = self.parse_expression()
+            body = self.parse_block()
+            return RepeatUntil(line, cond, body)
+        count = self.parse_expression()
+        self.consume_keyword("times")
+        body = self.parse_block()
+        return RepeatTimes(line, count, body)
+
+    def parse_foreach(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("for", "each")
+        var = self.expect_name().value
+        self.consume_keyword("in")
+        coll = self.parse_expression()
+        body = self.parse_block()
+        return ForEach(line, var, coll, body)
+
+    def parse_create(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("create")
+        if self.match_keyword("a", "list", "called"):
+            self.consume_keyword("a", "list", "called")
+            name = self.expect("IDENT").value
+            return ListCreate(line, name)
+        if self.match_keyword("a", "dictionary", "called"):
+            self.consume_keyword("a", "dictionary", "called")
+            name = self.expect("IDENT").value
+            return DictCreate(line, name)
+        if self.match_keyword("a", "window", "called"):
+            self.consume_keyword("a", "window", "called")
+            name = self.expect("IDENT").value
+            return CreateWindow(line, name)
+        if self.match_keyword("a", "vertical", "layout", "called"):
+            self.consume_keyword("a", "vertical", "layout", "called")
+            name = self.expect("IDENT").value
+            return CreateLayout(line, "vertical", name)
+        if self.match_keyword("a", "horizontal", "layout", "called"):
+            self.consume_keyword("a", "horizontal", "layout", "called")
+            name = self.expect("IDENT").value
+            return CreateLayout(line, "horizontal", name)
+        if self.match_keyword("a", "grid", "layout", "called"):
+            self.consume_keyword("a", "grid", "layout", "called")
+            name = self.expect("IDENT").value
+            return CreateLayout(line, "grid", name)
+        if self.match_keyword("a", "scrollable", "layout", "called"):
+            self.consume_keyword("a", "scrollable", "layout", "called")
+            name = self.expect("IDENT").value
+            return CreateLayout(line, "scrollable", name)
+        if self.match_keyword("a", "tab", "layout", "called"):
+            self.consume_keyword("a", "tab", "layout", "called")
+            name = self.expect("IDENT").value
+            return CreateLayout(line, "tab", name)
+        if self.match_keyword("a", "table", "called"):
+            self.consume_keyword("a", "table", "called")
+            tname = self.expect("IDENT").value
+            self.consume_keyword("in")
+            db = self.expect("IDENT").value
+            self.expect("OP", ":")
+            columns = []
+            if self.peek().type == "INDENT":
+                self.advance()
+                while self.peek().type not in ("DEDENT", "EOF"):
+                    if self.match_keyword("add", "a"):
+                        self.consume_keyword("add", "a")
+                        coltype = self.advance().value
+                        self.consume_keyword("column", "called")
+                        cname = self.expect("IDENT").value
+                        columns.append((coltype, cname))
+                    else:
+                        self.advance()
+                if self.peek().type == "DEDENT":
+                    self.advance()
+            return CreateTable(line, tname, db, columns)
+        save = self.pos
+        if self.match_keyword("a") or self.match_keyword("an"):
+            self.advance()
+        if self.peek().type == "IDENT" and self.peek(1).type == "KEYWORD" and self.peek(1).value == "called":
+            cls = self.advance().value
+            self.consume_keyword("called")
+            var = self.expect("IDENT").value
+            args = []
+            kwargs = {}
+            if self.peek().type == "OP" and self.peek().value == "(":
+                args, kwargs = self._parse_call_arguments()
+            return CreateObject(line, cls, var, args, kwargs)
+        self.pos = save
+        raise SEPLParseError("Unknown 'create' form", line)
+
+    def parse_add(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("add")
+        # add key <k> with value <v> to <dict>
+        if self.match_keyword("key"):
+            self.consume_keyword("key")
+            k = self.parse_expression()
+            self.consume_keyword("with", "value")
+            v = self.parse_expression()
+            self.consume_keyword("to")
+            dvar = self.expect("IDENT").value
+            return DictAddEntry(line, k, v, dvar)
+        if self.peek().type in ("STRING", "NUMBER", "IDENT"):
+            save = self.pos
+            try:
+                val = self.parse_expression()
+                if self.match_keyword("to"):
+                    self.consume_keyword("to")
+                    target = self.expect("IDENT").value
+                    return ListAdd(line, val, target)
+            except SEPLParseError:
+                pass
+            self.pos = save
+            if self.match_keyword("a", "heading", "saying"):
+                self.consume_keyword("a", "heading", "saying")
+                text = self.expect("STRING").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "heading", "", win, text)
+            if self.match_keyword("a", "text", "box", "called"):
+                self.consume_keyword("a", "text", "box", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "textbox", name, win)
+            if self.match_keyword("a", "button", "called"):
+                self.consume_keyword("a", "button", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "button", name, win)
+            if self.match_keyword("a", "label", "called"):
+                self.consume_keyword("a", "label", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "label", name, win)
+            if self.match_keyword("a", "text", "column", "called"):
+                self.consume_keyword("a", "text", "column", "called")
+                name = self.expect("IDENT").value
+                return AddControl(line, "column_text", name, "", None)
+            if self.match_keyword("a", "number", "column", "called"):
+                self.consume_keyword("a", "number", "column", "called")
+                name = self.expect("IDENT").value
+                return AddControl(line, "column_number", name, "", None)
+            if self.match_keyword("a", "new"):
+                self.consume_keyword("a", "new")
+                table = self.advance().value
+                self.consume_keyword("to")
+                db = self.expect("IDENT").value
+                # Inline with-clause: add a new users to db with userName = "...", userAge = 25
+                if self.match_keyword("with"):
+                    self.consume_keyword("with")
+                    fields = []
+                    vals = []
+                    while True:
+                        f = self.expect("IDENT").value
+                        self.expect("OP", "=")
+                        v = self.parse_expression()
+                        fields.append(f)
+                        vals.append(v)
+                        if self.peek().type == "PUNCT" and self.peek().value == ",":
+                            self.advance()
+                        else:
+                            break
+                    return SafeInsert(line, table, db, fields, vals)
+                # Indented set-block: capture following indented `set field to expr` lines
+                values = []
+                if self.peek().type == "INDENT":
+                    self.advance()
+                    while self.peek().type not in ("DEDENT", "EOF"):
+                        if self.match_keyword("set") and self.peek(1).type == "IDENT" \
+                                and self.peek(2).type == "KEYWORD" and self.peek(2).value == "to":
+                            self.advance()
+                            fname = self.advance().value
+                            self.consume_keyword("to")
+                            val_expr = self.parse_expression()
+                            values.append((fname, val_expr))
+                        else:
+                            while self.peek().type not in ("DEDENT", "EOF"):
+                                self.advance()
+                                if self.peek().type in ("DEDENT", "EOF"):
+                                    break
+                    if self.peek().type == "DEDENT":
+                        self.advance()
+                return InsertRow(line, table, db, values)
+            if self.peek().type == "IDENT":
+                name = self.advance().value
+                self.consume_keyword("to")
+                layout = self.expect("IDENT").value
+                return AddToLayout(line, name, layout)
+        raise SEPLParseError("Unknown 'add' form", line)
+
+    def parse_remove(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("remove")
+        # remove key <k> from <dict>
+        if self.match_keyword("key"):
+            self.consume_keyword("key")
+            # Consume STRING/NUMBER directly to avoid STRING+from dict-read ambiguity
+            if self.peek().type in ("STRING", "NUMBER"):
+                tok = self.advance()
+                k = Literal(line, tok.value)
+            else:
+                k = self.parse_expression()
+            self.consume_keyword("from")
+            dvar = self.expect("IDENT").value
+            return DictRemove(line, k, dvar)
+        # remove "val" from <list>
+        if self.peek().type in ("STRING", "NUMBER"):
+            tok = self.advance()
+            val = Literal(line, tok.value)
+            self.consume_keyword("from")
+            target = self.expect("IDENT").value
+            return ListRemove(line, val, target)
+        # remove var from <dict>
+        if self.peek().type == "IDENT":
+            val = self.parse_expression()
+            if self.match_keyword("from"):
+                self.consume_keyword("from")
+                target = self.expect("IDENT").value
+                return DictRemove(line, val, target)
+        raise SEPLParseError("Unknown 'remove' form", line)
+
+    def parse_set(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("set")
+        if self.peek().type in ("STRING", "NUMBER"):
+            key = self.parse_expression()
+            self.consume_keyword("in")
+            dvar = self.expect("IDENT").value
+            self.consume_keyword("to")
+            val = self.parse_expression()
+            return DictSet(line, key, dvar, val)
+        if self.match_keyword("its"):
+            self.consume_keyword("its")
+            prop = self.advance().value
+            if prop == "size":
+                self.consume_keyword("to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return SetWindowProperty(line, "__current__", "size", (w, h))
+            self.consume_keyword("to")
+            val = self.parse_expression()
+            return SetWindowProperty(line, "__current__", prop, val)
+        if self.peek().type == "IDENT":
+            name = self.advance().value
+            if self.match_keyword("text"):
+                self.consume_keyword("text")
+                self.consume_keyword("to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "text", val)
+            if self.match_keyword("layout", "to"):
+                self.consume_keyword("layout", "to")
+                layout = self.expect("IDENT").value
+                return SetWindowLayout(line, name, layout)
+            if self.match_keyword("label", "to"):
+                self.consume_keyword("label", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "label", val)
+            if self.match_keyword("caption", "to"):
+                self.consume_keyword("caption", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "caption", val)
+        if self.peek().type == "IDENT" and self.peek(1).type == "KEYWORD" and self.peek(1).value == "to":
+            fname = self.advance().value
+            self.consume_keyword("to")
+            val = self.parse_expression()
+            return Assign(line, fname, val)
+        raise SEPLParseError("Unknown 'set' form", line)
+
+    def parse_try(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("try")
+        body = self.parse_block()
+        handler_var = None
+        handler = []
+        if self.match_keyword("if", "an", "error", "occurs"):
+            self.consume_keyword("if", "an", "error", "occurs")
+            if self.match_keyword("as"):
+                self.consume_keyword("as")
+                handler_var = self.expect("IDENT").value
+            handler = self.parse_block()
+        return Try(line, body, handler_var, handler)
+
+    def parse_raise(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("raise")
+        self.consume_keyword("an", "error", "saying")
+        msg = self.parse_expression()
+        return Raise(line, msg)
+
+    def parse_when(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("when")
+        control = self.expect("IDENT").value
+        self.consume_keyword("is", "clicked")
+        body = self.parse_block()
+        return WhenClicked(line, control, body)
+
+    def parse_find(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("find")
+        if self.match_keyword("all"):
+            self.consume_keyword("all")
+            table = self.advance().value
+            self.consume_keyword("in")
+            db = self.expect("IDENT").value
+            return FindAll(line, table, db)
+        if self.match_keyword("the"):
+            self.consume_keyword("the")
+            table = self.advance().value
+            self.consume_keyword("whose")
+            fld = self.expect("IDENT").value
+            self.consume_keyword("is")
+            val = self.parse_expression()
+            return FindOne(line, table, "__current_db__", fld, val)
+        raise SEPLParseError("Unknown 'find' form", line)
+
+    def parse_change(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("change")
+        self.consume_keyword("the")
+        table = self.advance().value
+        if self.peek().type == "PUNCT" and self.peek().value == ".":
+            self.advance()
+        fld = self.expect("IDENT").value
+        self.consume_keyword("to")
+        val = self.parse_expression()
+        return UpdateRow(line, table, "__current_db__", fld, val)
+
+    def parse_give_property(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("give", "it", "a", "property", "called")
+        name = self.expect("IDENT").value
+        return Assign(line, "__property__", Literal(line, name))
+
+    def parse_query_statement(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("query")
+        db = self.expect("IDENT").value
+        self.consume_keyword("with")
+        sql = self.parse_expression()
+        params = []
+        if self.match_keyword("parameters"):
+            self.consume_keyword("parameters")
+            self.expect("PUNCT", "[")
+            if not (self.peek().type == "PUNCT" and self.peek().value == "]"):
+                while True:
+                    params.append(self.parse_expression())
+                    if self.peek().type == "PUNCT" and self.peek().value == ",":
+                        self.advance()
+                    else:
+                        break
+            self.expect("PUNCT", "]")
+        return ParameterisedQuery(line, db, sql, params)
+
+    def _parse_call_arguments(self) -> Tuple[List[Node], Dict[str, Node]]:
+        """Parse `(expr, ..., name = expr, ...)` returning (args, kwargs)."""
+        self.expect("OP", "(")
+        args: List[Node] = []
+        kwargs: Dict[str, Node] = {}
+        if not (self.peek().type == "OP" and self.peek().value == ")"):
+            while True:
+                if (self.peek().type == "IDENT"
+                        and self.peek(1).type == "OP" and self.peek(1).value == "="):
+                    kname = self.advance().value
+                    self.advance()
+                    kwargs[kname] = self.parse_expression()
+                else:
+                    args.append(self.parse_expression())
+                if self.peek().type == "PUNCT" and self.peek().value == ",":
+                    self.advance()
+                else:
+                    break
+        self.expect("OP", ")")
+        return args, kwargs
+
+    def parse_call_expr(self) -> Node:
+        line = self.peek().line
+        tok = self.peek()
+        if tok.type != "IDENT":
+            raise SEPLParseError("Expected function name", line)
+        name = self.advance().value
+        if self.peek().type == "PUNCT" and self.peek().value == ".":
+            self.advance()
+            member = self.expect("IDENT").value
+            args, kwargs = self._parse_call_arguments()
+            return CallExpr(line, member, args, module=name, kwargs=kwargs)
+        args, kwargs = self._parse_call_arguments()
+        return CallExpr(line, name, args, kwargs=kwargs)
+
+    # --- expressions ---
+
+    def parse_expression(self) -> Node:
+        return self.parse_or()
+
+    def parse_or(self) -> Node:
+        left = self.parse_and()
+        while self.match_keyword("or"):
+            line = self.peek().line
+            self.advance()
+            right = self.parse_and()
+            left = BinOp(line, "or", left, right)
+        return left
+
+    def parse_and(self) -> Node:
+        left = self.parse_not()
+        while self.match_keyword("and"):
+            line = self.peek().line
+            self.advance()
+            right = self.parse_not()
+            left = BinOp(line, "and", left, right)
+        return left
+
+    def parse_not(self) -> Node:
+        if self.match_keyword("not"):
+            line = self.peek().line
+            self.advance()
+            operand = self.parse_not()
+            return UnaryOp(line, "not", operand)
+        return self.parse_comparison()
+
+    def parse_comparison(self) -> Node:
+        left = self.parse_additive()
+        while True:
+            tok = self.peek()
+            if tok.type == "OP" and tok.value in ("==", "!=", ">", "<", ">=", "<="):
+                self.advance()
+                right = self.parse_additive()
+                left = BinOp(tok.line, tok.value, left, right)
+            elif tok.type == "KEYWORD" and tok.value == "contains":
+                self.advance()
+                right = self.parse_additive()
+                if isinstance(left, Identifier):
+                    left = DictContains(tok.line, right, left.name)
+                else:
+                    left = BinOp(tok.line, "contains", left, right)
+            elif (tok.type == "KEYWORD" and tok.value == "has"
+                  and self.peek(1).type == "KEYWORD" and self.peek(1).value == "key"):
+                self.advance()
+                self.advance()
+                right = self.parse_additive()
+                if isinstance(left, Identifier):
+                    left = DictHasKey(tok.line, right, left.name)
+                else:
+                    left = BinOp(tok.line, "hasKey", left, right)
+            else:
+                break
+        return left
+
+    def parse_additive(self) -> Node:
+        left = self.parse_multiplicative()
+        while self.peek().type == "OP" and self.peek().value in ("+", "-"):
+            tok = self.advance()
+            right = self.parse_multiplicative()
+            left = BinOp(tok.line, tok.value, left, right)
+        return left
+
+    def parse_multiplicative(self) -> Node:
+        left = self.parse_power()
+        while self.peek().type == "OP" and self.peek().value in ("*", "/", "%"):
+            tok = self.advance()
+            right = self.parse_power()
+            left = BinOp(tok.line, tok.value, left, right)
+        return left
+
+    def parse_power(self) -> Node:
+        left = self.parse_unary()
+        if self.peek().type == "OP" and self.peek().value == "^":
+            tok = self.advance()
+            right = self.parse_power()
+            return BinOp(tok.line, "^", left, right)
+        return left
+
+    def parse_unary(self) -> Node:
+        if self.peek().type == "OP" and self.peek().value == "-":
+            tok = self.advance()
+            operand = self.parse_unary()
+            return UnaryOp(tok.line, "-", operand)
+        return self.parse_postfix()
+
+    def parse_postfix(self) -> Node:
+        expr = self.parse_primary()
+        while self.peek().type == "PUNCT" and self.peek().value == ".":
+            self.advance()
+            attr = self.expect("IDENT").value
+            if self.peek().type == "OP" and self.peek().value == "(":
+                args, kwargs = self._parse_call_arguments()
+                expr = MethodCall(expr.line, expr, attr, args, kwargs=kwargs)
+            else:
+                expr = AttributeAccess(expr.line, expr, attr)
+        return expr
+
+    def parse_primary(self) -> Node:
+        tok = self.peek()
+        line = tok.line
+        # Allow keyword-named stdlib functions: contains(...), first(...), last(...)
+        # Only treat as a call if the keyword is immediately followed by `(`.
+        if (tok.type == "KEYWORD"
+                and self.peek(1).type == "OP" and self.peek(1).value == "("):
+            name = self.advance().value
+            args, kwargs = self._parse_call_arguments()
+            return CallExpr(line, name, args, kwargs=kwargs)
+        if tok.type == "NUMBER":
+            self.advance()
+            return Literal(line, tok.value)
+        if tok.type == "STRING":
+            # `"key" from dictName` is dict access — check before bare literal
+            if self.peek(1).type in ("KEYWORD", "IDENT") and str(self.peek(1).value).lower() == "from":
+                key = self.advance().value
+                self.consume_keyword("from")
+                dvar = self.expect("IDENT").value
+                return DictGet(line, Literal(line, key), dvar)
+            self.advance()
+            return Literal(line, tok.value)
+        if tok.type == "KEYWORD" and tok.value in ("true", "false", "nothing"):
+            self.advance()
+            val = True if tok.value == "true" else (False if tok.value == "false" else None)
+            return Literal(line, val)
+        if tok.type == "PUNCT" and tok.value == "[":
+            self.advance()
+            items = []
+            if not (self.peek().type == "PUNCT" and self.peek().value == "]"):
+                while True:
+                    items.append(self.parse_expression())
+                    if self.peek().type == "PUNCT" and self.peek().value == ",":
+                        self.advance()
+                    else:
+                        break
+            self.expect("PUNCT", "]")
+            return ListLiteral(line, items)
+        if tok.type == "PUNCT" and tok.value == "{":
+            self.advance()
+            items = []
+            if not (self.peek().type == "PUNCT" and self.peek().value == "}"):
+                while True:
+                    k = self.parse_expression()
+                    self.expect("OP", ":")
+                    v = self.parse_expression()
+                    items.append((k, v))
+                    if self.peek().type == "PUNCT" and self.peek().value == ",":
+                        self.advance()
+                    else:
+                        break
+            self.expect("PUNCT", "}")
+            return DictLiteral(line, items)
+        if tok.type == "OP" and tok.value == "(":
+            self.advance()
+            expr = self.parse_expression()
+            self.expect("OP", ")")
+            return expr
+        if tok.type == "KEYWORD" and tok.value == "convert":
+            self.advance()
+            val = self.parse_primary()
+            self.consume_keyword("to")
+            ttype = self.advance().value
+            return Convert(line, val, ttype)
+        if tok.type == "KEYWORD" and tok.value == "read":
+            self.advance()
+            self.consume_keyword("the", "file")
+            path = self.parse_expression()
+            return FileRead(line, path)
+        if (tok.type == "KEYWORD" and tok.value == "the"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "file"):
+            self.advance()
+            self.advance()
+            path = self.parse_expression()
+            self.consume_keyword("exists")
+            return FileExists(line, path)
+        if tok.type == "KEYWORD" and tok.value == "text":
+            self.advance()
+            self.consume_keyword("in")
+            cname = self.expect("IDENT").value
+            return ReadControlText(line, cname)
+        if tok.type == "KEYWORD" and tok.value == "first":
+            self.advance()
+            self.consume_keyword("item", "in")
+            target = self.parse_primary()
+            return ListFirst(line, target)
+        if tok.type == "KEYWORD" and tok.value == "last":
+            self.advance()
+            self.consume_keyword("item", "in")
+            target = self.parse_primary()
+            return ListLast(line, target)
+        if tok.type == "IDENT" and str(tok.value).lower() == "item":
+            # Contextual: try to parse `item <expr> in <ident>` as list access.
+            # If that fails, treat `item` as an ordinary identifier reference.
+            save = self.pos
+            self.advance()  # consume `item`
+            try:
+                idx = self.parse_expression()
+                if self.match_keyword("in"):
+                    self.consume_keyword("in")
+                    var = self.expect_name().value
+                    return ListAccess(line, Identifier(line, var), idx)
+            except SEPLParseError:
+                pass
+            self.pos = save
+            self.advance()  # consume `item`
+            return Identifier(line, "item")
+        if tok.type == "KEYWORD" and tok.value == "number":
+            self.advance()
+            self.consume_keyword("of", "items", "in")
+            target = self.parse_primary()
+            return ListCount(line, target)
+        if tok.type == "KEYWORD" and tok.value == "open":
+            self.advance()
+            self.consume_keyword("the", "database")
+            path = self.parse_expression()
+            return OpenDatabase(line, path, "")
+        if tok.type == "KEYWORD" and tok.value == "find":
+            return self.parse_find()
+        if tok.type == "KEYWORD" and tok.value == "keys":
+            self.advance()
+            self.consume_keyword("of")
+            var = self.expect("IDENT").value
+            return DictKeys(line, var)
+        if tok.type == "KEYWORD" and tok.value == "values":
+            self.advance()
+            self.consume_keyword("of")
+            var = self.expect("IDENT").value
+            return DictValues(line, var)
+        if tok.type == "KEYWORD" and tok.value == "current" \
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "directory":
+            self.advance()
+            self.advance()
+            if self.peek().type == "OP" and self.peek().value == "(":
+                self.advance()
+                self.expect("OP", ")")
+            return CallExpr(line, "currentDirectory", [])
+        if tok.type == "IDENT":
+            name = self.advance().value
+            if self.peek().type == "OP" and self.peek().value == "(":
+                args, kwargs = self._parse_call_arguments()
+                return CallExpr(line, name, args, kwargs=kwargs)
+            return Identifier(line, name)
+        if tok.type == "KEYWORD":
+            self.advance()
+            return Identifier(line, tok.value)
+        raise SEPLParseError(
+            f"Unexpected token in expression: {tok.type} {tok.value!r}",
+            line,
+            correction="Expected a literal, identifier, or expression"
+        )
+
+
+# ============================================================================
+# INTERPRETER
+# ============================================================================
+
+class ReturnSignal(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+class SkipSignal(Exception):
+    pass
+
+
+class StopLoopSignal(Exception):
+    pass
+
+
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _safe_ident(name: str, line: int) -> str:
+    if not _IDENT_RE.match(name):
+        raise SEPLRuntimeError(
+            f"Unsafe SQL identifier '{name}'", line,
+            correction="Use only letters, digits and underscores"
+        )
+    return name
+
+
+class SEPLObject:
+    def __init__(self, class_def: ClassDef):
+        self.class_def = class_def
+        self.properties: Dict[str, Any] = {p: None for p in class_def.properties}
+        self.methods = {m.name: m for m in class_def.methods}
+
+    def get_method(self, name: str) -> Optional[TaskDef]:
+        return self.methods.get(name)
+
+
+class Interpreter:
+    def __init__(self):
+        self.globals: Dict[str, Any] = {}
+        self.constants: set = set()
+        self.tasks: Dict[str, TaskDef] = {}
+        self.classes: Dict[str, ClassDef] = {}
+        self.modules: Dict[str, 'SEPLModule'] = {}
+        self.stdin_fn = input
+        self.stdout_fn = print
+        self.windows: Dict[str, tk.Tk] = {}
+        self.widgets: Dict[str, Any] = {}
+        self.layouts: Dict[str, Any] = {}
+        self.databases: Dict[str, sqlite3.Connection] = {}
+        self.last_database: Optional[str] = None
+        self.current_window_name: Optional[str] = None
+
+    def run(self, nodes: List[Node]):
+        for node in nodes:
+            self.execute(node, self.globals)
+
+    def execute(self, node: Node, env: Dict[str, Any]):
+        if isinstance(node, Program):
+            for n in node.body:
+                self.execute(n, env)
+        elif isinstance(node, ModuleDef):
+            mod = SEPLModule(node.name, self)
+            self.modules[node.name] = mod
+            for n in node.body:
+                mod.execute_node(n)
+        elif isinstance(node, UseModule):
+            if node.name not in self.modules:
+                path = node.name + ".se"
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as f:
+                        src = f.read()
+                    lexer = Lexer(src)
+                    tokens = lexer.tokenize()
+                    parser = Parser(tokens)
+                    ast = parser.parse()
+                    before = set(self.tasks.keys())
+                    self.run(ast)
+                    mod = SEPLModule(node.name, self)
+                    for tname, tdef in self.tasks.items():
+                        if tname not in before:
+                            mod.tasks[tname] = tdef
+                    self.modules[node.name] = mod
+                else:
+                    raise SEPLRuntimeError(
+                        f"Module '{node.name}' not found", node.line,
+                        correction="Create a file named " + node.name + ".se"
+                    )
+        elif isinstance(node, Assign):
+            if node.target == "__property__":
+                return
+            if isinstance(node.target, str):
+                if node.target in self.constants:
+                    raise SEPLRuntimeError(
+                        f"Cannot reassign constant '{node.target}'", node.line
+                    )
+                val = self.eval(node.value, env)
+                if node.target in self.globals and node.target not in env:
+                    self.globals[node.target] = val
+                else:
+                    env[node.target] = val
+                # Track database aliases
+                if isinstance(val, sqlite3.Connection):
+                    self.databases[node.target] = val
+                    self.last_database = node.target
+            else:
+                val = self.eval(node.value, env)
+                self.assign_target(node.target, val, env)
+        elif isinstance(node, ConstantDef):
+            val = self.eval(node.value, env)
+            env[node.name] = val
+            self.constants.add(node.name)
+        elif isinstance(node, Say):
+            val = self.eval(node.value, env)
+            self.stdout_fn(self._to_text(val))
+        elif isinstance(node, FileWrite):
+            path = self.eval(node.path, env)
+            value = self.eval(node.value, env)
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(self._to_text(value))
+            except OSError as e:
+                raise SEPLRuntimeError(str(e), node.line)
+        elif isinstance(node, FileAppend):
+            path = self.eval(node.path, env)
+            value = self.eval(node.value, env)
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(self._to_text(value))
+            except OSError as e:
+                raise SEPLRuntimeError(str(e), node.line)
+        elif isinstance(node, Ask):
+            if node.typed:
+                raw = self.stdin_fn()
+                try:
+                    if node.typed == "number":
+                        val = float(raw) if "." in raw else int(raw)
+                    elif node.typed == "boolean":
+                        val = raw.lower() in ("true", "yes", "1")
+                    else:
+                        val = raw
+                except ValueError:
+                    raise SEPLRuntimeError(
+                        f"Cannot convert '{raw}' to {node.typed}", node.line,
+                        correction=f"Enter a valid {node.typed}"
+                    )
+                env[node.target_var] = val
+            else:
+                prompt = self._to_text(self.eval(node.prompt, env))
+                if prompt:
+                    self.stdout_fn(prompt)
+                env["answer"] = self.stdin_fn()
+        elif isinstance(node, If):
+            for cond, body in node.branches:
+                if self._truthy(self.eval(cond, env)):
+                    for n in body:
+                        self.execute(n, env)
+                    return
+            if node.otherwise:
+                for n in node.otherwise:
+                    self.execute(n, env)
+        elif isinstance(node, RepeatTimes):
+            count = int(self.eval(node.count, env))
+            for _ in range(count):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+        elif isinstance(node, RepeatWhile):
+            while self._truthy(self.eval(node.condition, env)):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+        elif isinstance(node, RepeatUntil):
+            while not self._truthy(self.eval(node.condition, env)):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+        elif isinstance(node, ForEach):
+            coll = self.eval(node.collection, env)
+            if isinstance(coll, dict):
+                items = list(coll.keys())
+            else:
+                items = list(coll)
+            for item in items:
+                env[node.var] = item
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+        elif isinstance(node, Skip):
+            raise SkipSignal()
+        elif isinstance(node, StopLoop):
+            raise StopLoopSignal()
+        elif isinstance(node, TaskDef):
+            self.tasks[node.name] = node
+        elif isinstance(node, Return):
+            val = self.eval(node.value, env) if node.value else None
+            raise ReturnSignal(val)
+        elif isinstance(node, CallStatement):
+            self.eval(node.call, env)
+        elif isinstance(node, ListCreate):
+            env[node.name] = []
+        elif isinstance(node, DictCreate):
+            env[node.name] = {}
+        elif isinstance(node, ListAdd):
+            val = self.eval(node.value, env)
+            lst = env[node.list_var]
+            if not isinstance(lst, list):
+                raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
+            lst.append(val)
+        elif isinstance(node, ListRemove):
+            val = self.eval(node.value, env)
+            lst = env[node.list_var]
+            if val in lst:
+                lst.remove(val)
+        elif isinstance(node, ListClear):
+            env[node.list_var].clear()
+        elif isinstance(node, ListSort):
+            lst = env[node.list_var]
+            if isinstance(lst, list):
+                try:
+                    lst.sort(reverse=node.reverse)
+                except TypeError:
+                    lst.sort(key=str, reverse=node.reverse)
+        elif isinstance(node, DictSet):
+            key = self.eval(node.key, env)
+            val = self.eval(node.value, env)
+            d = env[node.dict_var]
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            d[key] = val
+        elif isinstance(node, DictRemove):
+            key = self.eval(node.key, env)
+            d = env[node.dict_var]
+            if isinstance(d, dict) and key in d:
+                del d[key]
+        elif isinstance(node, DictAddEntry):
+            d = env[node.dict_var]
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            d[self.eval(node.key, env)] = self.eval(node.value, env)
+        elif isinstance(node, Try):
+            try:
+                for n in node.body:
+                    self.execute(n, env)
+            except SEPLError as e:
+                if node.handler_var:
+                    env[node.handler_var] = str(e)
+                for n in node.handler:
+                    self.execute(n, env)
+        elif isinstance(node, Raise):
+            msg = self._to_text(self.eval(node.message, env))
+            raise SEPLRaisedError(msg, node.line)
+        elif isinstance(node, ClassDef):
+            self.classes[node.name] = node
+        elif isinstance(node, CreateObject):
+            if node.class_name not in self.classes:
+                raise SEPLRuntimeError(f"Class '{node.class_name}' not defined", node.line)
+            cdef = self.classes[node.class_name]
+            # FIX: inherit from parent if present
+            if cdef.parent:
+                self._resolve_inheritance(cdef)
+            obj = SEPLObject(cdef)
+            env[node.var_name] = obj
+            if cdef.constructor and (node.args or node.kwargs):
+                self._call_constructor(obj, node.args, node.kwargs, env, node.line)
+        elif isinstance(node, AttributeAssign):
+            obj = self.eval(node.obj, env)
+            val = self.eval(node.value, env)
+            if isinstance(obj, SEPLObject):
+                obj.properties[node.attr] = val
+            else:
+                raise SEPLRuntimeError("Cannot set attribute on non-object", node.line)
+        # GUI
+        elif isinstance(node, CreateWindow):
+            self.windows[node.name] = tk.Tk()
+            self.windows[node.name].withdraw()
+            self.current_window_name = node.name
+        elif isinstance(node, SetWindowProperty):
+            win_name = node.window
+            if win_name == "__current__":
+                win_name = self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            if node.prop == "title":
+                win.title(str(self.eval(node.value, env)))
+            elif node.prop == "size":
+                w, h = node.value
+                wv = int(self.eval(w, env))
+                hv = int(self.eval(h, env))
+                win.geometry(f"{wv}x{hv}")
+        elif isinstance(node, ShowWindow):
+            self._find_window(node.name).deiconify()
+        elif isinstance(node, AddControl):
+            win = self._find_window(node.window_or_layout)
+            parent = self.layouts.get(node.window_or_layout, win)
+            if node.control_type == "heading":
+                w = tk.Label(parent, text=node.text, font=("Arial", 16, "bold"))
+                w.pack(pady=5)
+            elif node.control_type == "textbox":
+                w = tk.Entry(parent)
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+            elif node.control_type == "button":
+                w = tk.Button(parent, text=node.name)
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+            elif node.control_type == "label":
+                w = tk.Label(parent, text="")
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+        elif isinstance(node, SetControlProperty):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            val = self.eval(node.value, env)
+            if node.prop == "text":
+                widget.config(text=str(val))
+            elif node.prop == "caption":
+                widget.config(text=str(val))
+            elif node.prop == "label":
+                lbl = tk.Label(widget.master, text=str(val))
+                lbl.pack(pady=1)
+        elif isinstance(node, WhenClicked):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            def handler(node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    messagebox.showerror("SEPL Error", e.format())
+            widget.config(command=handler)
+        elif isinstance(node, CreateLayout):
+            parent = self._find_window(self.current_window_name or "mainWindow")
+            if node.layout_type == "vertical":
+                frame = tk.Frame(parent)
+                frame.pack()
+            elif node.layout_type == "horizontal":
+                frame = tk.Frame(parent)
+                frame.pack(side="left")
+            elif node.layout_type == "grid":
+                frame = tk.Frame(parent)
+                frame.pack()
+            elif node.layout_type == "scrollable":
+                frame = tk.Frame(parent)
+                frame.pack()
+            elif node.layout_type == "tab":
+                frame = ttk.Notebook(parent)
+                frame.pack()
+            else:
+                frame = tk.Frame(parent)
+                frame.pack()
+            self.layouts[node.name] = frame
+        elif isinstance(node, AddToLayout):
+            frame = self.layouts.get(node.layout)
+            widget = self.widgets.get(node.item)
+            if frame and widget:
+                widget.pack(in_=frame)
+        elif isinstance(node, SetWindowLayout):
+            win = self._find_window(node.window)
+            layout = self.layouts.get(node.layout)
+            if layout is not None:
+                layout.pack(in_=win)
+        # Database
+        elif isinstance(node, CreateTable):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.name, node.line)
+            cols_sql = ", ".join(
+                f"{_safe_ident(cname, node.line)} {'INTEGER' if ctype == 'number' else 'TEXT'}"
+                for ctype, cname in node.columns
+            )
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
+            conn.commit()
+        elif isinstance(node, InsertRow):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            fields = [_safe_ident(f, node.line) for f, _ in node.values]
+            vals = [self.eval(v, env) for _, v in node.values]
+            placeholders = ", ".join("?" for _ in vals)
+            conn.execute(
+                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                vals
+            )
+            conn.commit()
+        elif isinstance(node, SafeInsert):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            fields = [_safe_ident(f, node.line) for f in node.fields]
+            vals = [self.eval(v, env) for v in node.values]
+            placeholders = ", ".join("?" for _ in vals)
+            conn.execute(
+                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                vals
+            )
+            conn.commit()
+        elif isinstance(node, ParameterisedQuery):
+            conn = self._get_db(node.database, env)
+            sql = self._to_text(self.eval(node.sql, env))
+            params = [self.eval(p, env) for p in node.params]
+            try:
+                cur = conn.execute(sql, params)
+                conn.commit()
+                if cur.description:
+                    cols = [d[0] for d in cur.description]
+                    env["queryResult"] = [dict(zip(cols, r)) for r in cur.fetchall()]
+                else:
+                    env["queryResult"] = []
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+        elif isinstance(node, FindAll):
+            conn = self._get_db(node.database, env)
+            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+            cols = [d[0] for d in cur.description]
+            env["queryResult"] = [dict(zip(cols, r)) for r in cur.fetchall()]
+        elif isinstance(node, FindOne):
+            conn = self._get_db(node.database, env)
+            val = self.eval(node.value, env)
+            cur = conn.execute(
+                f"SELECT * FROM {_safe_ident(node.table, node.line)} WHERE {_safe_ident(node.field, node.line)} = ?",
+                (val,)
+            )
+            row = cur.fetchone()
+            if row:
+                cols = [d[0] for d in cur.description]
+                env["__last_find_one__"] = dict(zip(cols, row))
+        elif isinstance(node, UpdateRow):
+            conn = self._get_db(node.database, env)
+            val = self.eval(node.value, env)
+            row = env.get("__last_find_one__")
+            if row:
+                pk_field = list(row.keys())[0]
+                pk_val = row[pk_field]
+                conn.execute(
+                    f"UPDATE {_safe_ident(node.table, node.line)} SET {_safe_ident(node.field, node.line)} = ? WHERE {_safe_ident(pk_field, node.line)} = ?",
+                    (val, pk_val)
+                )
+                conn.commit()
+        elif isinstance(node, FileWrite):
+            path = self.eval(node.path, env)
+            value = self.eval(node.value, env)
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(self._to_text(value))
+            except OSError as e:
+                raise SEPLRuntimeError(str(e), node.line)
+        elif isinstance(node, FileAppend):
+            path = self.eval(node.path, env)
+            value = self.eval(node.value, env)
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(self._to_text(value))
+            except OSError as e:
+                raise SEPLRuntimeError(str(e), node.line)
+        else:
+            self.eval(node, env)
+
+    def _resolve_inheritance(self, cdef: ClassDef):
+        if not cdef.parent or cdef.parent not in self.classes:
+            return
+        parent = self.classes[cdef.parent]
+        # Merge parent's properties and methods if not already present
+        for p in parent.properties:
+            if p not in cdef.properties:
+                cdef.properties.append(p)
+        existing = {m.name for m in cdef.methods}
+        for m in parent.methods:
+            if m.name not in existing:
+                cdef.methods.append(m)
+        if cdef.constructor is None and parent.constructor is not None:
+            cdef.constructor = parent.constructor
+
+    def _get_db(self, name: str, env: Dict[str, Any]) -> sqlite3.Connection:
+        if name == "__current_db__":
+            if self.last_database and self.last_database in self.databases:
+                return self.databases[self.last_database]
+            if self.databases:
+                return next(iter(self.databases.values()))
+            raise SEPLRuntimeError("No database is open")
+        if name in self.databases:
+            return self.databases[name]
+        if name in env and isinstance(env[name], sqlite3.Connection):
+            return env[name]
+        raise SEPLRuntimeError(f"Database '{name}' is not open")
+
+    def _find_window(self, name: str) -> tk.Tk:
+        if name in self.windows:
+            return self.windows[name]
+        if "mainWindow" in self.windows:
+            return self.windows["mainWindow"]
+        if self.windows:
+            return next(iter(self.windows.values()))
+        raise SEPLRuntimeError(f"Window '{name}' not found")
+
+    def _to_text(self, val: Any) -> str:
+        if val is None:
+            return "nothing"
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        return str(val)
+
+    def _truthy(self, val: Any) -> bool:
+        return bool(val)
+
+    def assign_target(self, target: Node, val: Any, env: Dict[str, Any]):
+        if isinstance(target, Identifier):
+            env[target.name] = val
+        elif isinstance(target, AttributeAccess):
+            obj = self.eval(target.obj, env)
+            if isinstance(obj, SEPLObject):
+                obj.properties[target.attr] = val
+            else:
+                raise SEPLRuntimeError("Cannot assign attribute on non-object", target.line)
+
+    def _call_constructor(self, obj: SEPLObject, args: List[Node],
+                          kwargs_nodes: Dict[str, Node],
+                          env: Dict[str, Any], line: int):
+        ctor = obj.class_def.constructor
+        if ctor is None:
+            return
+        pos_args = [self.eval(a, env) for a in args]
+        kw_args = {k: self.eval(v, env) for k, v in kwargs_nodes.items()}
+        bound = self._bind_arguments(ctor.params, pos_args, kw_args, env, line)
+        local = dict(obj.properties)
+        local.update(bound)
+        try:
+            for n in ctor.body:
+                self.execute(n, local)
+        except ReturnSignal:
+            pass
+        for k in obj.properties:
+            if k in local:
+                obj.properties[k] = local[k]
+
+    def eval(self, node: Node, env: Dict[str, Any]) -> Any:
+        if isinstance(node, Literal):
+            return node.value
+        if isinstance(node, Identifier):
+            if node.name in env:
+                return env[node.name]
+            if node.name in self.globals:
+                return self.globals[node.name]
+            raise SEPLRuntimeError(
+                f"The name `{node.name}` has not been defined.", node.line,
+                correction="Assign a value to the variable before using it"
+            )
+        if isinstance(node, BinOp):
+            return self.eval_binop(node, env)
+        if isinstance(node, UnaryOp):
+            if node.op == "not":
+                return not self._truthy(self.eval(node.operand, env))
+            if node.op == "-":
+                return -self.eval(node.operand, env)
+        if isinstance(node, ListLiteral):
+            return [self.eval(i, env) for i in node.items]
+        if isinstance(node, DictLiteral):
+            return {self.eval(k, env): self.eval(v, env) for k, v in node.items}
+        if isinstance(node, CallExpr):
+            return self.eval_call(node, env)
+        if isinstance(node, MethodCall):
+            return self.eval_method_call(node, env)
+        if isinstance(node, ListAccess):
+            lst = self.eval(node.target, env)
+            idx = int(self.eval(node.index, env)) - 1
+            if idx < 0 or idx >= len(lst):
+                raise SEPLRuntimeError(
+                    f"Item {idx+1} does not exist in this list.", node.line
+                )
+            return lst[idx]
+        if isinstance(node, ListFirst):
+            lst = self.eval(node.target, env)
+            if not lst:
+                raise SEPLRuntimeError("List is empty", node.line)
+            return lst[0]
+        if isinstance(node, ListLast):
+            lst = self.eval(node.target, env)
+            if not lst:
+                raise SEPLRuntimeError("List is empty", node.line)
+            return lst[-1]
+        if isinstance(node, ListCount):
+            lst = self.eval(node.target, env)
+            return len(lst)
+        if isinstance(node, DictGet):
+            key = self.eval(node.key, env)
+            d = env[node.dict_var]
+            if key not in d:
+                raise SEPLRuntimeError(f"Key '{key}' not found in dictionary", node.line)
+            return d[key]
+        if isinstance(node, DictContains):
+            key = self.eval(node.key, env)
+            d = env[node.dict_var]
+            return key in d
+        if isinstance(node, DictKeys):
+            d = env[node.dict_var]
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            return list(d.keys())
+        if isinstance(node, DictValues):
+            d = env[node.dict_var]
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            return list(d.values())
+        if isinstance(node, DictHasKey):
+            d = env[node.dict_var]
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            return self.eval(node.key, env) in d
+        if isinstance(node, ReadControlText):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            return widget.get()
+        if isinstance(node, Convert):
+            val = self.eval(node.value, env)
+            try:
+                if node.target_type == "number":
+                    if isinstance(val, str):
+                        return float(val) if "." in val else int(val)
+                    return val
+                elif node.target_type == "text":
+                    return self._to_text(val)
+                elif node.target_type == "boolean":
+                    if isinstance(val, str):
+                        if val.lower() in ("true", "yes", "1"):
+                            return True
+                        if val.lower() in ("false", "no", "0"):
+                            return False
+                        raise ValueError()
+                    return bool(val)
+            except (ValueError, TypeError):
+                raise SEPLRuntimeError(
+                    f"Cannot convert '{val}' to {node.target_type}", node.line
+                )
+        if isinstance(node, FileRead):
+            path = self.eval(node.path, env)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    return f.read()
+            except OSError as e:
+                raise SEPLRuntimeError(str(e), node.line)
+        if isinstance(node, FileExists):
+            path = self.eval(node.path, env)
+            return os.path.exists(path)
+        if isinstance(node, AttributeAccess):
+            obj = self.eval(node.obj, env)
+            if isinstance(obj, dict) and node.attr in obj:
+                return obj[node.attr]
+            if isinstance(obj, SEPLObject):
+                if node.attr in obj.properties:
+                    return obj.properties[node.attr]
+                if node.attr in obj.methods:
+                    return BoundMethod(obj, obj.methods[node.attr], self)
+            raise SEPLRuntimeError(f"Attribute '{node.attr}' not found", node.line)
+        if isinstance(node, OpenDatabase):
+            path = self.eval(node.path, env)
+            conn = sqlite3.connect(path)
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.commit()
+            self.databases["__anon__"] = conn
+            self.last_database = "__anon__"
+            return conn
+        if isinstance(node, FindAll):
+            conn = self._get_db(node.database, env)
+            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            return [dict(zip(cols, r)) for r in rows]
+        raise SEPLRuntimeError(
+            f"Cannot evaluate node {type(node).__name__}", node.line
+        )
+
+    def eval_method_call(self, node: MethodCall, env: Dict[str, Any]) -> Any:
+        if isinstance(node.obj, Identifier) and node.obj.name in self.modules:
+            mod = self.modules[node.obj.name]
+            task = mod.tasks.get(node.method)
+            if task is None:
+                raise SEPLRuntimeError(
+                    f"Task '{node.method}' not found in module '{node.obj.name}'", node.line
+                )
+            pos_args = [self.eval(a, env) for a in node.args]
+            kw_args = {k: self.eval(v, env) for k, v in node.kwargs.items()}
+            return self.call_task(task, pos_args, kw_args, env, node.line)
+        obj = self.eval(node.obj, env)
+        pos_args = [self.eval(a, env) for a in node.args]
+        kw_args = {k: self.eval(v, env) for k, v in node.kwargs.items()}
+        if isinstance(obj, SEPLObject):
+            method = obj.get_method(node.method)
+            if method is None:
+                raise SEPLRuntimeError(
+                    f"Method '{node.method}' not found on object", node.line
+                )
+            return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+        if isinstance(obj, dict) and node.method in obj:
+            return obj[node.method]
+        raise SEPLRuntimeError(
+            f"Cannot call method '{node.method}' on {type(obj).__name__}", node.line
+        )
+
+    def _bind_arguments(self, params: List[Tuple[str, Optional[Node]]],
+                        args: List[Any], kwargs: Dict[str, Any],
+                        env: Dict[str, Any], line: int) -> Dict[str, Any]:
+        local = {}
+        param_names = [p for p, _ in params]
+        if len(args) > len(params):
+            raise SEPLRuntimeError(
+                f"Too many arguments: expected at most {len(params)}, got {len(args)}",
+                line
+            )
+        for i, val in enumerate(args):
+            local[param_names[i]] = val
+        for k, v in kwargs.items():
+            if k not in param_names:
+                raise SEPLRuntimeError(
+                    f"Unknown parameter '{k}'", line,
+                    correction=f"Valid parameters: {', '.join(param_names)}"
+                )
+            if k in local:
+                raise SEPLRuntimeError(
+                    f"Parameter '{k}' given both positionally and by name", line
+                )
+            local[k] = v
+        for pname, default in params:
+            if pname not in local:
+                if default is None:
+                    raise SEPLRuntimeError(
+                        f"Missing argument for parameter '{pname}'", line
+                    )
+                local[pname] = self.eval(default, env)
+        return local
+
+    def _run_method(self, obj: SEPLObject, method: TaskDef, args: List[Any],
+                    kwargs: Optional[Dict[str, Any]] = None,
+                    env: Optional[Dict[str, Any]] = None,
+                    line: int = 0) -> Any:
+        kwargs = kwargs or {}
+        env = env or self.globals
+        local = dict(obj.properties)
+        bound = self._bind_arguments(method.params, args, kwargs, env, line)
+        local.update(bound)
+        try:
+            for n in method.body:
+                self.execute(n, local)
+        except ReturnSignal as r:
+            return r.value
+        for k in obj.properties:
+            if k in local:
+                obj.properties[k] = local[k]
+        return None
+
+    def eval_binop(self, node: BinOp, env: Dict[str, Any]) -> Any:
+        op = node.op
+        if op == "and":
+            return self._truthy(self.eval(node.left, env)) and self._truthy(self.eval(node.right, env))
+        if op == "or":
+            return self._truthy(self.eval(node.left, env)) or self._truthy(self.eval(node.right, env))
+        left = self.eval(node.left, env)
+        right = self.eval(node.right, env)
+        try:
+            if op == "+":
+                if isinstance(left, str) or isinstance(right, str):
+                    return self._to_text(left) + self._to_text(right)
+                return left + right
+            if op == "-":
+                return left - right
+            if op == "*":
+                return left * right
+            if op == "/":
+                if right == 0:
+                    raise SEPLRuntimeError("Cannot divide a number by zero.", node.line)
+                if isinstance(left, int) and isinstance(right, int) and left % right == 0:
+                    return left // right
+                return left / right
+            if op == "%":
+                return left % right
+            if op == "^":
+                return left ** right
+            if op == "==":
+                return left == right
+            if op == "!=":
+                return left != right
+            if op == ">":
+                return left > right
+            if op == "<":
+                return left < right
+            if op == ">=":
+                return left >= right
+            if op == "<=":
+                return left <= right
+            if op == "contains":
+                return right in left
+            if op == "hasKey":
+                return isinstance(left, dict) and right in left
+        except TypeError:
+            raise SEPLRuntimeError(
+                "Expected a number but received text.", node.line,
+                correction="Ensure both operands are numbers"
+            )
+        raise SEPLRuntimeError(f"Unknown operator '{op}'", node.line)
+
+    def eval_call(self, node: CallExpr, env: Dict[str, Any]) -> Any:
+        pos_args = [self.eval(a, env) for a in node.args]
+        kw_args = {k: self.eval(v, env) for k, v in node.kwargs.items()}
+
+        if node.module:
+            if node.module in self.modules:
+                mod = self.modules[node.module]
+                task = mod.tasks.get(node.name)
+                if task is None:
+                    raise SEPLRuntimeError(
+                        f"Task '{node.name}' not found in module '{node.module}'", node.line
+                    )
+                return self.call_task(task, pos_args, kw_args, env, node.line)
+            if node.module in env and isinstance(env[node.module], SEPLObject):
+                obj = env[node.module]
+                method = obj.get_method(node.name)
+                if method is None:
+                    raise SEPLRuntimeError(
+                        f"Method '{node.name}' not found on object '{node.module}'", node.line
+                    )
+                return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+            raise SEPLRuntimeError(
+                f"'{node.module}' is neither a loaded module nor an object", node.line
+            )
+
+        if node.name in STDLIB:
+            if kw_args:
+                return STDLIB[node.name](*pos_args, **kw_args)
+            return STDLIB[node.name](*pos_args)
+
+        if node.name in self.tasks:
+            return self.call_task(self.tasks[node.name], pos_args, kw_args, env, node.line)
+
+        raise SEPLRuntimeError(
+            f"The task `{node.name}` has not been defined.", node.line
+        )
+
+    def call_task(self, task: TaskDef, args: List[Any],
+                  kwargs: Optional[Dict[str, Any]] = None,
+                  env: Optional[Dict[str, Any]] = None,
+                  line: int = 0) -> Any:
+        kwargs = kwargs or {}
+        env = env or self.globals
+        local_env = self._bind_arguments(task.params, args, kwargs, env, line)
+        try:
+            for n in task.body:
+                self.execute(n, local_env)
+        except ReturnSignal as r:
+            return r.value
+        return None
+
+
+class BoundMethod:
+    def __init__(self, obj: SEPLObject, task: TaskDef, interp: Interpreter):
+        self.obj = obj
+        self.task = task
+        self.interp = interp
+
+    def __call__(self, *args, **kwargs):
+        return self.interp._run_method(self.obj, self.task, list(args), kwargs)
+
+
+class SEPLModule:
+    def __init__(self, name: str, interp: Interpreter):
+        self.name = name
+        self.interp = interp
+        self.tasks: Dict[str, TaskDef] = {}
+        self.vars: Dict[str, Any] = {}
+
+    def execute_node(self, node: Node):
+        if isinstance(node, TaskDef):
+            self.tasks[node.name] = node
+        elif isinstance(node, Assign):
+            self.vars[node.target] = node.value
+
+    def call(self, task_name: str, args: List[Any],
+             kwargs: Optional[Dict[str, Any]] = None,
+             env: Optional[Dict[str, Any]] = None,
+             line: int = 0) -> Any:
+        if task_name not in self.tasks:
+            raise SEPLRuntimeError(f"Task '{task_name}' not found in module '{self.name}'")
+        task = self.tasks[task_name]
+        return self.interp.call_task(task, args, kwargs or {}, env or {}, line)
+
+
+# ============================================================================
+# STANDARD LIBRARY
+# ============================================================================
+
+def _list_directory(path: str = ".") -> list:
+    return sorted(os.listdir(path))
+
+def _make_directory(path: str) -> None:
+    os.makedirs(path, exist_ok=True)
+
+def _remove_directory(path: str) -> None:
+    shutil.rmtree(path)
+
+def _current_directory() -> str:
+    return os.getcwd()
+
+def _change_directory(path: str) -> None:
+    os.chdir(path)
+
+def _copy_file(src: str, dst: str) -> None:
+    shutil.copy2(src, dst)
+
+def _move_file(src: str, dst: str) -> None:
+    shutil.move(src, dst)
+
+def _delete_file(path: str) -> None:
+    os.remove(path)
+
+def _file_size(path: str) -> int:
+    return os.path.getsize(path)
+
+def _is_directory(path: str) -> bool:
+    return os.path.isdir(path)
+
+def _is_file(path: str) -> bool:
+    return os.path.isfile(path)
+
+STDLIB = {
+    # math
+    "absolute": lambda x: abs(x),
+    "round": lambda x: round(x),
+    "minimum": lambda a, b: min(a, b),
+    "maximum": lambda a, b: max(a, b),
+    "squareRoot": lambda x: math.sqrt(x),
+    # text
+    "length": lambda s: len(s),
+    "uppercase": lambda s: str(s).upper(),
+    "lowercase": lambda s: str(s).lower(),
+    "replace": lambda s, old, new: str(s).replace(old, new),
+    "contains": lambda s, sub: sub in s,
+    # lists
+    "first": lambda lst: lst[0],
+    "last": lambda lst: lst[-1],
+    "count": lambda lst: len(lst),
+    # dates
+    "today": lambda: datetime.date.today().isoformat(),
+    "currentTime": lambda: datetime.datetime.now().isoformat(),
+    "addDays": lambda d, n: (datetime.date.fromisoformat(d) + datetime.timedelta(days=n)).isoformat(),
+    # files
+    "readFile": lambda p: open(p, "r", encoding="utf-8").read(),
+    "writeFile": lambda p, c: (open(p, "w", encoding="utf-8").write(c), None)[1],
+    "fileExists": lambda p: os.path.exists(p),
+    # system
+    "wait": lambda s: time.sleep(s),
+    "exit": lambda code=0: sys.exit(code),
+    "getEnvironment": lambda name: os.environ.get(name, ""),
+    # directory
+    "listDirectory": _list_directory,
+    "makeDirectory": _make_directory,
+    "removeDirectory": _remove_directory,
+    "currentDirectory": _current_directory,
+    "changeDirectory": _change_directory,
+    "copyFile": _copy_file,
+    "moveFile": _move_file,
+    "deleteFile": _delete_file,
+    "fileSize": _file_size,
+    "isDirectory": _is_directory,
+    "isFile": _is_file,
+}
+
+
+# ============================================================================
+# MODULE LOADER
+# ============================================================================
+
+def execute_file(path: str, interpreter: Optional[Interpreter] = None):
+    with open(path, "r", encoding="utf-8") as f:
+        source = f.read()
+    return execute_source(source, interpreter)
+
+
+def execute_source(source: str, interpreter: Optional[Interpreter] = None):
+    if interpreter is None:
+        interpreter = Interpreter()
+    lexer = Lexer(source)
+    tokens = lexer.tokenize()
+    parser = Parser(tokens)
+    ast = parser.parse()
+    interpreter.run(ast)
+    return interpreter
+
+
+# ============================================================================
+# CLI
+# ============================================================================
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: python sepl.py <program.se>")
+        sys.exit(1)
+    path = sys.argv[1]
+    try:
+        execute_file(path)
+    except SEPLError as e:
+        print(e.format(), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

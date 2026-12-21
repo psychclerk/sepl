@@ -1,0 +1,530 @@
+Note that ============================================================
+Note that SEPL Test Suite
+Note that Exercises all major features of sepl.py
+Note that ============================================================
+
+create a program called TestSuite
+
+Note that ---------- counters ----------
+testsPassed = 0
+testsFailed = 0
+
+define a task called check:
+    receive condition
+    receive description
+
+    if condition == true:
+        say "PASS: " + description
+        testsPassed = testsPassed + 1
+    otherwise:
+        say "FAIL: " + description
+        testsFailed = testsFailed + 1
+
+Note that ============================================================
+Note that SECTION 1: Literals, variables, operators
+Note that ============================================================
+
+say "--- Section 1: Literals and operators ---"
+
+a = 10
+b = 3
+check(a + b == 13, "addition")
+check(a - b == 7, "subtraction")
+check(a * b == 30, "multiplication")
+check(a / b == 3.3333333333333335, "division")
+check(a % b == 1, "remainder")
+check(2 ^ 10 == 1024, "power")
+check(a > b, "greater than")
+check(a >= 10, "greater or equal")
+check(b < a, "less than")
+check(b <= 3, "less or equal")
+check(a == 10, "equal")
+check(a != b, "not equal")
+check(not false, "not operator")
+check(true and true, "and operator")
+check(true or false, "or operator")
+
+textOne = "Hello"
+textTwo = "World"
+check(textOne + " " + textTwo == "Hello World", "string concatenation")
+
+isActive = true
+isInactive = false
+check(isActive, "boolean true")
+check(not isInactive, "boolean false via not")
+
+nothingValue = nothing
+check(nothingValue == nothing, "nothing literal")
+
+Note that ============================================================
+Note that SECTION 2: Constants
+Note that ============================================================
+
+say "--- Section 2: Constants ---"
+
+define 3.14159 as piValue
+define 100 as maximumMarks
+
+check(piValue == 3.14159, "constant piValue")
+check(maximumMarks == 100, "constant maximumMarks")
+
+Note that ============================================================
+Note that SECTION 3: Type conversion
+Note that ============================================================
+
+say "--- Section 3: Type conversion ---"
+
+numberText = "42"
+converted = convert numberText to number
+check(converted == 42, "convert text to number")
+
+numberValue = 99
+textValue = convert numberValue to text
+check(textValue == "99", "convert number to text")
+
+boolText = "true"
+boolValue = convert boolText to boolean
+check(boolValue == true, "convert text to boolean")
+
+Note that ============================================================
+Note that SECTION 4: Conditionals
+Note that ============================================================
+
+say "--- Section 4: Conditionals ---"
+
+score = 75
+
+if score >= 90:
+    grade = "A"
+otherwise if score >= 75:
+    grade = "B"
+otherwise if score >= 60:
+    grade = "C"
+otherwise:
+    grade = "F"
+
+check(grade == "B", "otherwise-if chain")
+
+nestedResult = ""
+
+if score > 50:
+    if score > 70:
+        nestedResult = "high"
+    otherwise:
+        nestedResult = "medium"
+otherwise:
+    nestedResult = "low"
+
+check(nestedResult == "high", "nested conditionals")
+
+Note that ============================================================
+Note that SECTION 5: Loops
+Note that ============================================================
+
+say "--- Section 5: Loops ---"
+
+total = 0
+repeat 5 times:
+    total = total + 1
+
+check(total == 5, "repeat N times")
+
+count = 1
+sum = 0
+
+repeat while count <= 5:
+    sum = sum + count
+    count = count + 1
+
+check(sum == 15, "repeat while")
+
+countdown = 3
+whileCounter = 0
+
+repeat until countdown == 0:
+    whileCounter = whileCounter + 1
+    countdown = countdown - 1
+
+check(whileCounter == 3, "repeat until")
+
+listForEach = [10, 20, 30]
+foreachSum = 0
+
+for each item in listForEach:
+    foreachSum = foreachSum + item
+
+check(foreachSum == 60, "for each")
+
+skipCount = 0
+skippedIterations = 0
+
+repeat 5 times:
+    if skipCount == 2:
+        skippedIterations = skippedIterations + 1
+        skip this repetition
+    skipCount = skipCount + 1
+
+check(skipCount == 2 and skippedIterations == 3, "skip this repetition")
+
+stopCount = 0
+
+repeat 10 times:
+    stopCount = stopCount + 1
+    if stopCount == 3:
+        stop repeating
+
+check(stopCount == 3, "stop repeating")
+
+Note that ============================================================
+Note that SECTION 6: Lists
+Note that ============================================================
+
+say "--- Section 6: Lists ---"
+
+studentList = ["Anika", "Rahul", "Meera"]
+check(number of items in studentList == 3, "list literal count")
+
+add "Kiran" to studentList
+check(number of items in studentList == 4, "list add")
+
+remove "Rahul" from studentList
+check(number of items in studentList == 3, "list remove")
+
+firstStudent = first item in studentList
+check(firstStudent == "Anika", "list first item")
+
+secondStudent = item 2 in studentList
+check(secondStudent == "Meera", "list item N")
+
+sort studentList
+check(item 1 in studentList == "Anika", "list sort")
+
+reverse studentList
+check(item 1 in studentList == "Meera", "list reverse")
+
+copyList = [5, 3, 1, 4, 2]
+sort copyList
+check(item 1 in copyList == 1, "numeric sort")
+check(item 5 in copyList == 5, "numeric sort last")
+
+clear copyList
+check(number of items in copyList == 0, "list clear")
+
+Note that ============================================================
+Note that SECTION 7: Dictionaries
+Note that ============================================================
+
+say "--- Section 7: Dictionaries ---"
+
+patientDetails = {"name": "Rahul", "age": 35, "diagnosis": "Depression"}
+
+check("name" from patientDetails == "Rahul", "dict read name")
+check("age" from patientDetails == 35, "dict read age")
+check(patientDetails contains "age", "dict contains")
+check(not patientDetails contains "height", "dict not contains")
+
+set "height" in patientDetails to 175
+check("height" from patientDetails == 175, "dict set new key")
+
+remove key "diagnosis" from patientDetails
+check(not patientDetails contains "diagnosis", "dict remove key")
+
+check(number of items in keys of patientDetails == 3, "dict keys count")
+check(number of items in values of patientDetails == 3, "dict values count")
+
+if patientDetails has key "name":
+    check(true, "dict has key")
+otherwise:
+    check(false, "dict has key")
+
+add key "city" with value "Mumbai" to patientDetails
+check("city" from patientDetails == "Mumbai", "dict add key with value")
+
+Note that ============================================================
+Note that SECTION 8: Tasks and functions
+Note that ============================================================
+
+say "--- Section 8: Tasks and functions ---"
+
+define a task called calculateAverage:
+    receive totalMarks
+    receive numberOfSubjects
+
+    averageMarks = totalMarks / numberOfSubjects
+
+    return averageMarks
+
+avg = calculateAverage(250, 5)
+check(avg == 50, "task with two args")
+
+define a task called greetStudent:
+    receive studentName
+    receive greeting with default value "Hello"
+    receive punctuation with default value "!"
+
+    say greeting + " " + studentName + punctuation
+    return greeting + " " + studentName + punctuation
+
+call greetStudent("Anika")
+check(greetStudent("Rahul") == "Hello Rahul!", "default arguments")
+
+kwResult = greetStudent(studentName = "Meera", greeting = "Welcome", punctuation = "?")
+check(kwResult == "Welcome Meera?", "kwargs")
+
+define a task called addThree:
+    receive a
+    receive b
+    receive c
+
+    return a + b + c
+
+check(addThree(1, 2, 3) == 6, "positional args")
+check(addThree(1, c = 3, b = 2) == 6, "mixed positional and kwargs")
+
+Note that ============================================================
+Note that SECTION 9: Error handling
+Note that ============================================================
+
+say "--- Section 9: Error handling ---"
+
+errorCaught = false
+
+try:
+    result = 10 / 0
+if an error occurs:
+    errorCaught = true
+    say "Caught division by zero"
+
+check(errorCaught, "try/error division by zero")
+
+errorMessageCaught = ""
+
+try:
+    badValue = convert "notanumber" to number
+if an error occurs as errorMessage:
+    errorMessageCaught = errorMessage
+
+check(length(errorMessageCaught) > 0, "error message captured")
+
+raiseCaught = false
+
+try:
+    raise an error saying "custom error"
+if an error occurs as errorMessage:
+    raiseCaught = true
+
+check(raiseCaught, "raise an error")
+
+Note that ============================================================
+Note that SECTION 10: Standard library
+Note that ============================================================
+
+say "--- Section 10: Standard library ---"
+
+check(absolute(-5) == 5, "stdlib absolute")
+check(round(3.7) == 4, "stdlib round")
+check(minimum(3, 7) == 3, "stdlib minimum")
+check(maximum(3, 7) == 7, "stdlib maximum")
+check(squareRoot(16) == 4, "stdlib squareRoot")
+check(length("hello") == 5, "stdlib length")
+check(uppercase("abc") == "ABC", "stdlib uppercase")
+check(lowercase("ABC") == "abc", "stdlib lowercase")
+check(replace("hello world", "world", "sepl") == "hello sepl", "stdlib replace")
+check(contains("hello", "ell"), "stdlib contains")
+check(first([10, 20, 30]) == 10, "stdlib first")
+check(last([10, 20, 30]) == 30, "stdlib last")
+check(count([1, 2, 3, 4]) == 4, "stdlib count")
+
+Note that ============================================================
+Note that SECTION 11: Files
+Note that ============================================================
+
+say "--- Section 11: Files ---"
+
+write "Hello SEPL" to the file "sepl_test_temp.txt"
+check(fileExists("sepl_test_temp.txt"), "file exists")
+
+contents = read the file "sepl_test_temp.txt"
+check(contents == "Hello SEPL", "file read")
+
+append " and goodbye" to the file "sepl_test_temp.txt"
+contents = read the file "sepl_test_temp.txt"
+check(contents == "Hello SEPL and goodbye", "file append")
+
+check(fileExists("sepl_test_temp.txt"), "fileExists builtin")
+
+deleteFile("sepl_test_temp.txt")
+check(not fileExists("sepl_test_temp.txt"), "file delete")
+
+Note that ============================================================
+Note that SECTION 12: Directory builtins
+Note that ============================================================
+
+say "--- Section 12: Directory builtins ---"
+
+originalDir = currentDirectory()
+check(length(originalDir) > 0, "current directory")
+
+makeDirectory("sepl_test_dir")
+check(isDirectory("sepl_test_dir"), "make directory")
+
+write "test content" to the file "sepl_test_dir/data.txt"
+check(isFile("sepl_test_dir/data.txt"), "isFile")
+
+copyFile("sepl_test_dir/data.txt", "sepl_test_dir/data_copy.txt")
+check(isFile("sepl_test_dir/data_copy.txt"), "copy file")
+
+moveFile("sepl_test_dir/data_copy.txt", "sepl_test_dir/data_moved.txt")
+check(isFile("sepl_test_dir/data_moved.txt"), "move file")
+
+sizeValue = fileSize("sepl_test_dir/data.txt")
+check(sizeValue > 0, "file size")
+
+removeDirectory("sepl_test_dir")
+
+Note that ============================================================
+Note that SECTION 13: Classes and objects
+Note that ============================================================
+
+say "--- Section 13: Classes and objects ---"
+
+define a class called Student:
+    give it a property called studentName
+    give it a property called studentAge
+
+    define a task called introduce:
+        say "My name is " + studentName
+
+    define a task called greet:
+        receive prefix with default value "Hi"
+        return prefix + " " + studentName
+
+create a Student called studentOne
+studentOne.studentName = "Anika"
+studentOne.studentAge = 10
+
+check(studentOne.studentName == "Anika", "object property get")
+check(studentOne.studentAge == 10, "object property set")
+
+call studentOne.introduce()
+
+greeting = studentOne.greet()
+check(greeting == "Hi Anika", "object method with default")
+
+greeting2 = studentOne.greet(prefix = "Welcome")
+check(greeting2 == "Welcome Anika", "object method with kwarg")
+
+Note that ============================================================
+Note that SECTION 14: Constructor and inheritance
+Note that ============================================================
+
+say "--- Section 14: Constructors and inheritance ---"
+
+define a class called Person:
+    give it a property called personName
+
+    constructor:
+        receive personName
+        say "Person created: " + personName
+
+    define a task called describePerson:
+        say "Person: " + personName
+        return personName
+
+define a class called Employee extends Person:
+    give it a property called employeeId
+
+    define a task called describeEmployee:
+        say "Employee: " + personName + " (" + employeeId + ")"
+
+create a Person called personOne("Rahul")
+check(personOne.personName == "Rahul", "constructor sets property")
+
+create an Employee called employeeOne("Anika")
+employeeOne.employeeId = "E001"
+check(employeeOne.personName == "Anika", "inherited property")
+
+call employeeOne.describeEmployee()
+call employeeOne.describePerson()
+
+Note that ============================================================
+Note that SECTION 15: Modules
+Note that ============================================================
+
+say "--- Section 15: Modules ---"
+
+Note that Module file 'mathematics.se' must exist in the same folder
+Note that It defines a task called square
+
+define a task called squareHelper:
+    receive value
+    return value * value
+
+check(squareHelper(5) == 25, "helper task for module test")
+
+use the mathematics module
+moduleResult = mathematics.square(6)
+check(moduleResult == 36, "module qualified call")
+
+Note that ============================================================
+Note that SECTION 16: Database - parameterised queries
+Note that ============================================================
+
+say "--- Section 16: Database ---"
+
+schoolDatabase = open the database "sepl_test.db"
+
+create a table called students in schoolDatabase:
+    add a text column called studentName
+    add a number column called studentAge
+
+add a new students to schoolDatabase with studentName = "Anika", studentAge = 10
+add a new students to schoolDatabase with studentName = "Rahul", studentAge = 12
+add a new students to schoolDatabase with studentName = "Meera", studentAge = 11
+
+query schoolDatabase with "SELECT * FROM students WHERE studentAge > ?" parameters [10]
+check(number of items in queryResult == 2, "parameterised query returns 2 rows")
+
+query schoolDatabase with "SELECT * FROM students WHERE studentName = ?" parameters ["Anika"]
+check(number of items in queryResult == 1, "parameterised query returns 1 row")
+
+query schoolDatabase with "SELECT * FROM students" parameters []
+check(number of items in queryResult == 3, "parameterised query returns all rows")
+
+allStudents = find all students in schoolDatabase
+check(number of items in allStudents == 3, "find all rows")
+
+for each student in allStudents:
+    say "  Student: " + student.studentName
+
+Note that ============================================================
+Note that SECTION 17: Reserved keyword compliance
+Note that ============================================================
+
+say "--- Section 17: Language rules ---"
+
+incrementTest = 0
+incrementTest = incrementTest + 1
+incrementTest = incrementTest + 1
+check(incrementTest == 2, "count = count + 1 rule")
+
+lowerCamelCaseVar = "good"
+lowerCamelCaseVar = lowerCamelCaseVar + "!"
+
+check(lowerCamelCaseVar == "good!", "lowerCamelCase identifier")
+
+Note that ============================================================
+Note that SECTION 18: Program result
+Note that ============================================================
+
+say ""
+say "============================================================"
+say "TEST SUMMARY"
+say "============================================================"
+say "Tests passed: " + testsPassed
+say "Tests failed: " + testsFailed
+
+if testsFailed == 0:
+    say "ALL TESTS PASSED"
+otherwise:
+    say "SOME TESTS FAILED"
