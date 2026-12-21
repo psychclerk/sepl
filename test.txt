@@ -630,6 +630,43 @@ if guiAvailable:
         set guiLabel caption to "entered"
     show guiTestWindow
 
+if guiAvailable:
+    create a tab layout called guiTestTabs
+    add a text area called guiArea to guiTestWindow
+    set guiArea text to "area content"
+    check(text in guiArea == "area content", "gui textarea read")
+    add a checkbox called guiCheckbox saying "Agree" to guiTestWindow
+    set guiCheckbox value to true
+    check(value in guiCheckbox == true, "gui checkbox value")
+    add a dropdown called guiDropdown to guiTestWindow
+    set guiDropdown items to ["one", "two", "three"]
+    set guiDropdown value to "two"
+    check(value in guiDropdown == "two", "gui dropdown value")
+    add a list called guiList to guiTestWindow
+    set guiList items to ["red", "green", "blue"]
+    set guiList value to "green"
+    check(value in guiList == "green", "gui list selection")
+    add a slider called guiSlider to guiTestWindow
+    set guiSlider value to 42
+    check(value in guiSlider == 42, "gui slider value")
+    add a spinner called guiSpinner to guiTestWindow
+    set guiSpinner value to 7
+    check(value in guiSpinner == 7, "gui spinner value")
+    add a progress bar called guiProgress to guiTestWindow
+    set guiProgress value to 80
+    check(value in guiProgress == 80, "gui progressbar value")
+    add a separator to guiTestWindow
+    add a tab called guiTab saying "Settings" to guiTestTabs
+    add a button called guiTabButton to guiTab
+    when guiCheckbox is changed:
+        set guiLabel caption to "checkbox changed"
+    when guiDropdown is changed:
+        set guiLabel caption to "dropdown changed"
+    when guiList is changed:
+        set guiLabel caption to "list changed"
+    when guiSlider is changed:
+        set guiLabel caption to "slider changed"
+
 Note that ============================================================
 Note that SECTION 20: Program result
 Note that ============================================================

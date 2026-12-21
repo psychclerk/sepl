@@ -17,11 +17,14 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, List, Dict, Tuple
 try:
     import tkinter as tk
-    from tkinter import ttk, messagebox
+    from tkinter import ttk, messagebox, filedialog, simpledialog, colorchooser
 except ImportError:
     tk = None
     ttk = None
     messagebox = None
+    filedialog = None
+    simpledialog = None
+    colorchooser = None
 
 
 # ============================================================================
@@ -637,6 +640,71 @@ class ReadControlText(Node):
 
 
 @dataclass
+class ReadControlValue(Node):
+    control: str
+
+
+@dataclass
+class WhenChanged(Node):
+    control: str
+    body: List[Node]
+
+
+@dataclass
+class MenuCreate(Node):
+    name: str
+
+
+@dataclass
+class MenuItemDef(Node):
+    menu: str
+    label: str
+    body: List[Node]
+
+
+@dataclass
+class MenuSeparator(Node):
+    menu: str
+
+
+@dataclass
+class MsgBox(Node):
+    kind: str
+    message: Node
+
+
+@dataclass
+class FileOpenDialog(Node):
+    pass
+
+
+@dataclass
+class FileSaveDialog(Node):
+    pass
+
+
+@dataclass
+class FolderDialog(Node):
+    pass
+
+
+@dataclass
+class ColorDialog(Node):
+    pass
+
+
+@dataclass
+class InputDialog(Node):
+    prompt: Node
+    typed: Optional[str] = None
+
+
+@dataclass
+class QuestionDialog(Node):
+    prompt: Node
+
+
+@dataclass
 class RunEventLoop(Node):
     name: Optional[str] = None
 
@@ -922,6 +990,18 @@ class Parser:
                 return FileAppend(line, value, path)
             if kw == "show":
                 self.advance()
+                if self.match_keyword("an", "info", "saying"):
+                    self.consume_keyword("an", "info", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "info", msg)
+                if self.match_keyword("a", "warning", "saying"):
+                    self.consume_keyword("a", "warning", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "warning", msg)
+                if self.match_keyword("an", "error", "saying"):
+                    self.consume_keyword("an", "error", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "error", msg)
                 name = self.expect("IDENT").value
                 return ShowWindow(line, name)
             if kw == "run":
@@ -1062,6 +1142,18 @@ class Parser:
     def parse_ask(self) -> Node:
         line = self.peek().line
         self.consume_keyword("ask")
+        if self.match_keyword("a", "question", "saying"):
+            self.consume_keyword("a", "question", "saying")
+            prompt = self.parse_expression()
+            return QuestionDialog(line, prompt)
+        if self.match_keyword("for", "text", "saying"):
+            self.consume_keyword("for", "text", "saying")
+            prompt = self.parse_expression()
+            return InputDialog(line, prompt, "text")
+        if self.match_keyword("for", "a", "number", "saying"):
+            self.consume_keyword("for", "a", "number", "saying")
+            prompt = self.parse_expression()
+            return InputDialog(line, prompt, "number")
         if self.match_keyword("for", "a", "number", "called"):
             self.consume_keyword("for", "a", "number", "called")
             name = self.expect("IDENT").value
@@ -1136,6 +1228,10 @@ class Parser:
             self.consume_keyword("a", "window", "called")
             name = self.expect("IDENT").value
             return CreateWindow(line, name)
+        if self.match_keyword("a", "menu", "called"):
+            self.consume_keyword("a", "menu", "called")
+            name = self.expect_name().value
+            return MenuCreate(line, name)
         if self.match_keyword("a", "vertical", "layout", "called"):
             self.consume_keyword("a", "vertical", "layout", "called")
             name = self.expect("IDENT").value
@@ -1239,6 +1335,77 @@ class Parser:
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
                 return AddControl(line, "label", name, win)
+            if self.match_keyword("a", "text", "area", "called"):
+                self.consume_keyword("a", "text", "area", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "textarea", name, target)
+            if self.match_keyword("a", "checkbox", "called"):
+                self.consume_keyword("a", "checkbox", "called")
+                name = self.expect_name().value
+                text = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    text = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "checkbox", name, target, text)
+            if self.match_keyword("a", "dropdown", "called"):
+                self.consume_keyword("a", "dropdown", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "dropdown", name, target)
+            if self.match_keyword("a", "list", "called"):
+                self.consume_keyword("a", "list", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "listbox", name, target)
+            if self.match_keyword("a", "slider", "called"):
+                self.consume_keyword("a", "slider", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "slider", name, target)
+            if self.match_keyword("a", "spinner", "called"):
+                self.consume_keyword("a", "spinner", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "spinner", name, target)
+            if self.match_keyword("a", "progress", "bar", "called"):
+                self.consume_keyword("a", "progress", "bar", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "progressbar", name, target)
+            if self.match_keyword("a", "separator"):
+                self.consume_keyword("a", "separator")
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "separator", "", target)
+            if self.match_keyword("a", "tab", "called"):
+                self.consume_keyword("a", "tab", "called")
+                name = self.expect_name().value
+                self.consume_keyword("saying")
+                text = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "tab", name, target, text)
+            if self.match_keyword("a", "menu", "item", "saying"):
+                self.consume_keyword("a", "menu", "item", "saying")
+                text = self.expect("STRING").value
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                body = self.parse_block()
+                return MenuItemDef(line, menu, text, body)
+            if self.match_keyword("a", "menu", "separator"):
+                self.consume_keyword("a", "menu", "separator")
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                return MenuSeparator(line, menu)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
                 table = self.advance().value
@@ -1355,6 +1522,14 @@ class Parser:
                 self.consume_keyword("label", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "label", val)
+            if self.match_keyword("value", "to"):
+                self.consume_keyword("value", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "value", val)
+            if self.match_keyword("items", "to"):
+                self.consume_keyword("items", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "items", val)
             if self.match_keyword("caption", "to"):
                 self.consume_keyword("caption", "to")
                 val = self.parse_expression()
@@ -1428,6 +1603,10 @@ class Parser:
             self.consume_keyword("entered")
             body = self.parse_block()
             return WhenEntered(line, control, body)
+        if self.match_keyword("changed"):
+            self.consume_keyword("changed")
+            body = self.parse_block()
+            return WhenChanged(line, control, body)
         self.consume_keyword("clicked")
         body = self.parse_block()
         return WhenClicked(line, control, body)
@@ -1695,6 +1874,39 @@ class Parser:
             self.consume_keyword("the", "file")
             path = self.parse_expression()
             return FileRead(line, path)
+        if tok.type == "KEYWORD" and tok.value == "ask":
+            if self.match_keyword("a", "question", "saying"):
+                self.consume_keyword("a", "question", "saying")
+                prompt = self.parse_expression()
+                return QuestionDialog(line, prompt)
+            if self.match_keyword("for", "text", "saying"):
+                self.consume_keyword("for", "text", "saying")
+                prompt = self.parse_expression()
+                return InputDialog(line, prompt, "text")
+            if self.match_keyword("for", "a", "number", "saying"):
+                self.consume_keyword("for", "a", "number", "saying")
+                prompt = self.parse_expression()
+                return InputDialog(line, prompt, "number")
+            return self.parse_ask()
+        if tok.type == "KEYWORD" and tok.value == "the" \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() in ("file", "folder", "color") \
+                and self.peek(2).type == "KEYWORD" and self.peek(2).value == "to" \
+                and self.peek(3).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(3).value).lower() in ("open", "save", "choose"):
+            second = str(self.peek(1).value).lower()
+            fourth = str(self.peek(3).value).lower()
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+            if second == "file" and fourth == "open":
+                return FileOpenDialog(line)
+            if second == "file" and fourth == "save":
+                return FileSaveDialog(line)
+            if second == "folder":
+                return FolderDialog(line)
+            return ColorDialog(line)
         if (tok.type == "KEYWORD" and tok.value == "the"
                 and self.peek(1).type in ("KEYWORD", "IDENT")
                 and str(self.peek(1).value).lower() == "file"):
@@ -1708,6 +1920,12 @@ class Parser:
             self.consume_keyword("in")
             cname = self.expect("IDENT").value
             return ReadControlText(line, cname)
+        if tok.type == "KEYWORD" and tok.value == "value" \
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadControlValue(line, cname)
         if tok.type == "KEYWORD" and tok.value == "first":
             self.advance()
             self.consume_keyword("item", "in")
@@ -1867,7 +2085,9 @@ class Interpreter:
         self.stdout_fn = print
         self.windows: Dict[str, tk.Tk] = {}
         self.widgets: Dict[str, Any] = {}
+        self.widget_types: Dict[str, str] = {}
         self.layouts: Dict[str, Any] = {}
+        self.menus: Dict[str, Any] = {}
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
@@ -2199,17 +2419,109 @@ class Interpreter:
                 w = tk.Label(parent, text="")
                 w.pack(pady=2)
                 self.widgets[node.name] = w
+            elif node.control_type == "textarea":
+                w = tk.Text(parent, height=6, width=40)
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+            elif node.control_type == "checkbox":
+                var = tk.BooleanVar(value=False)
+                w = tk.Checkbutton(parent, text=node.text or node.name, variable=var)
+                w.pack(pady=2)
+                w._sepl_var = var
+                self.widgets[node.name] = w
+            elif node.control_type == "dropdown":
+                var = tk.StringVar(value="")
+                w = ttk.Combobox(parent, textvariable=var, state="readonly")
+                w.pack(pady=2)
+                w._sepl_var = var
+                self.widgets[node.name] = w
+            elif node.control_type == "listbox":
+                w = tk.Listbox(parent, height=5)
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+            elif node.control_type == "slider":
+                w = tk.Scale(parent, from_=0, to=100, orient="horizontal")
+                w.pack(pady=2, fill="x")
+                self.widgets[node.name] = w
+            elif node.control_type == "spinner":
+                w = tk.Spinbox(parent, from_=0, to=10)
+                w.pack(pady=2)
+                self.widgets[node.name] = w
+            elif node.control_type == "progressbar":
+                w = ttk.Progressbar(parent, maximum=100, value=0)
+                w.pack(pady=2, fill="x")
+                self.widgets[node.name] = w
+            elif node.control_type == "separator":
+                w = ttk.Separator(parent, orient="horizontal")
+                w.pack(fill="x", pady=4)
+            elif node.control_type == "tab":
+                if not hasattr(parent, "add"):
+                    raise SEPLRuntimeError(
+                        f"'{node.window_or_layout}' is not a tab layout", node.line
+                    )
+                w = tk.Frame(parent)
+                parent.add(w, text=node.text or node.name)
+                self.layouts[node.name] = w
             else:
                 raise SEPLRuntimeError(
                     f"Unknown control type '{node.control_type}'", node.line
                 )
+            if node.name and node.control_type != "tab":
+                self.widget_types[node.name] = node.control_type
         elif isinstance(node, SetControlProperty):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            wtype = self.widget_types.get(node.control, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
-                widget.config(text=str(val))
+                if wtype == "textarea":
+                    widget.delete("1.0", "end")
+                    widget.insert("1.0", str(val))
+                else:
+                    widget.config(text=str(val))
+            elif node.prop == "value":
+                if wtype == "checkbox":
+                    widget._sepl_var.set(bool(val))
+                elif wtype == "slider":
+                    widget.set(val)
+                elif wtype == "spinner":
+                    widget.delete(0, "end")
+                    widget.insert(0, str(val))
+                elif wtype == "progressbar":
+                    widget.config(value=val)
+                elif wtype == "dropdown":
+                    widget._sepl_var.set(self._to_text(val))
+                elif wtype == "listbox":
+                    widget.selection_clear(0, "end")
+                    wanted = self._to_text(val)
+                    for i, item in enumerate(widget.get(0, "end")):
+                        if item == wanted:
+                            widget.selection_set(i)
+                            break
+                else:
+                    raise SEPLRuntimeError(
+                        f"Cannot set a value on '{node.control}'", node.line
+                    )
+            elif node.prop == "items":
+                if isinstance(val, list):
+                    items = [self._to_text(v) for v in val]
+                else:
+                    items = [self._to_text(val)]
+                if wtype == "dropdown":
+                    widget.config(values=items)
+                elif wtype == "listbox":
+                    widget.delete(0, "end")
+                    for item in items:
+                        widget.insert("end", item)
+                else:
+                    raise SEPLRuntimeError(
+                        f"Cannot set items on '{node.control}'", node.line
+                    )
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown property '{node.prop}'", node.line
+                )
         elif isinstance(node, WhenClicked):
             widget = self.widgets.get(node.control)
             if widget is None:
@@ -2232,6 +2544,74 @@ class Interpreter:
                 except SEPLError as e:
                     messagebox.showerror("SEPL Error", e.format())
             widget.bind("<Return>", enter_handler)
+        elif isinstance(node, WhenChanged):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            wtype = self.widget_types.get(node.control, "")
+            def change_handler(*_args, node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    messagebox.showerror("SEPL Error", e.format())
+            if wtype == "checkbox":
+                widget.config(command=change_handler)
+            elif wtype == "dropdown":
+                widget.bind("<<ComboboxSelected>>", change_handler)
+            elif wtype == "slider":
+                widget.config(command=lambda _v, h=change_handler: h())
+            elif wtype == "spinner":
+                widget.config(command=lambda h=change_handler: h())
+            elif wtype == "listbox":
+                widget.bind("<<ListboxSelect>>", change_handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{node.control}' does not support changed events", node.line
+                )
+        elif isinstance(node, MenuCreate):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            win = self._find_window(self.current_window_name or "mainWindow")
+            menubar = getattr(win, "_sepl_menubar", None)
+            if menubar is None:
+                menubar = tk.Menu(win)
+                win.config(menu=menubar)
+                win._sepl_menubar = menubar
+            menu = tk.Menu(menubar, tearoff=0)
+            menubar.add_cascade(label=node.name, menu=menu)
+            self.menus[node.name] = menu
+        elif isinstance(node, MenuItemDef):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            def menu_handler(node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    messagebox.showerror("SEPL Error", e.format())
+            menu.add_command(label=node.label, command=menu_handler)
+        elif isinstance(node, MenuSeparator):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            menu.add_separator()
+        elif isinstance(node, MsgBox):
+            if messagebox is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            msg = self._to_text(self.eval(node.message, env))
+            parent = self._dialog_parent()
+            if node.kind == "info":
+                messagebox.showinfo("SEPL", msg, parent=parent)
+            elif node.kind == "warning":
+                messagebox.showwarning("SEPL", msg, parent=parent)
+            else:
+                messagebox.showerror("SEPL", msg, parent=parent)
         elif isinstance(node, CreateLayout):
             parent = self._find_window(self.current_window_name or "mainWindow")
             if node.layout_type == "vertical":
@@ -2402,6 +2782,13 @@ class Interpreter:
             return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
 
+    def _dialog_parent(self):
+        if self.current_window_name and self.current_window_name in self.windows:
+            return self.windows[self.current_window_name]
+        if self.windows:
+            return next(iter(self.windows.values()))
+        return None
+
     def _to_text(self, val: Any) -> str:
         if val is None:
             return "nothing"
@@ -2519,10 +2906,88 @@ class Interpreter:
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            if self.widget_types.get(node.control) == "textarea":
+                return widget.get("1.0", "end-1c")
             try:
                 return widget.get()
             except AttributeError:
                 return widget.cget("text")
+        if isinstance(node, ReadControlValue):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            wtype = self.widget_types.get(node.control, "")
+            if wtype == "checkbox":
+                return bool(widget._sepl_var.get())
+            if wtype == "slider":
+                return widget.get()
+            if wtype == "spinner":
+                raw = widget.get()
+                try:
+                    return int(raw)
+                except (TypeError, ValueError):
+                    try:
+                        return float(raw)
+                    except (TypeError, ValueError):
+                        return raw
+            if wtype == "progressbar":
+                return widget.cget("value")
+            if wtype == "listbox":
+                selected = widget.curselection()
+                if not selected:
+                    return None
+                return widget.get(selected[0])
+            if wtype == "dropdown":
+                return widget.get()
+            try:
+                return widget.get()
+            except AttributeError:
+                return widget.cget("text")
+        if isinstance(node, FileOpenDialog):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            return filedialog.askopenfilename(parent=self._dialog_parent())
+        if isinstance(node, FileSaveDialog):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            return filedialog.asksaveasfilename(parent=self._dialog_parent())
+        if isinstance(node, FolderDialog):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            return filedialog.askdirectory(parent=self._dialog_parent())
+        if isinstance(node, ColorDialog):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            result = colorchooser.askcolor(parent=self._dialog_parent())
+            return result[1] if result else None
+        if isinstance(node, InputDialog):
+            if simpledialog is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            prompt = self._to_text(self.eval(node.prompt, env))
+            parent = self._dialog_parent()
+            if node.typed == "number":
+                try:
+                    return simpledialog.askfloat("SEPL", prompt, parent=parent)
+                except (ValueError, TypeError):
+                    raise SEPLRuntimeError("Please enter a valid number", node.line)
+            return simpledialog.askstring("SEPL", prompt, parent=parent)
+        if isinstance(node, QuestionDialog):
+            if messagebox is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            prompt = self._to_text(self.eval(node.prompt, env))
+            return messagebox.askyesno("SEPL", prompt, parent=self._dialog_parent())
         if isinstance(node, Convert):
             val = self.eval(node.value, env)
             try:
