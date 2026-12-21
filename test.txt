@@ -640,6 +640,19 @@ if guiAvailable:
     add a tool called guiToolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to guiToolbar:
         say "tool save"
     add a separator to guiToolbar
+    add a list view called guiListView to guiTestWindow
+    add a column saying "Name" to guiListView
+    add a column saying "Value" to guiListView
+    add a row with ["alpha", "1"] to guiListView
+    add a row with ["beta", "2"] to guiListView
+    add a tree called guiTree to guiTestWindow
+    add a branch called guiBranch saying "Group" to guiTree
+    add a leaf saying "Leaf one" to guiBranch
+    add a leaf saying "Leaf two" to guiBranch
+    set guiLabel color to "red"
+    set guiTestWindow background to "#f0f0f0"
+    bind guiBox to focused:
+        set guiStatus text to "guiBox focused"
     create a tab layout called guiTestTabs
     create a horizontal layout called guiRow in guiTestWindow
     add a text area called guiArea to guiTestWindow
@@ -656,6 +669,8 @@ if guiAvailable:
     set guiList items to ["red", "green", "blue"]
     set guiList value to "green"
     check(value in guiList == "green", "gui list selection")
+    set guiList font to "Arial" size 10 bold
+    set guiList color to "blue"
     add a slider called guiSlider to guiTestWindow
     set guiSlider value to 42
     check(value in guiSlider == 42, "gui slider value")

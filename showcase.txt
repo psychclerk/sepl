@@ -102,6 +102,35 @@ add a list called colorList to formLayout
 set colorList items to ["red", "green", "blue", "yellow"]
 set colorList value to "green"
 
+Note that ---- List view ----
+Note that A report-style table with named columns and row values.
+
+add a list view called priceList to formLayout
+add a column saying "Item" to priceList
+add a column saying "Price" to priceList
+add a row with ["Apples", "1.20"] to priceList
+add a row with ["Bananas", "0.90"] to priceList
+add a row with ["Cherries", "3.50"] to priceList
+
+Note that ---- Tree view ----
+Note that Branches can be named so leaves can be added under them.
+
+add a tree called categoryTree to formLayout
+add a branch called fruitsBranch saying "Fruits" to categoryTree
+add a leaf saying "Apple" to fruitsBranch
+add a leaf saying "Banana" to fruitsBranch
+add a branch called vegBranch saying "Vegetables" to categoryTree
+add a leaf saying "Carrot" to vegBranch
+
+Note that ---- Fonts and colors ----
+Note that Any widget can be restyled; colors take names or #rrggbb.
+
+add a label called styleLabel to formLayout
+set styleLabel caption to "Styled text example"
+set styleLabel font to "Arial" size 14 bold italic
+set styleLabel color to "navy"
+set styleLabel background to "#f0f0f0"
+
 Note that ---- Numeric input ----
 Note that The slider drives the progress bar below it via an event.
 
@@ -123,12 +152,13 @@ add a button called greetButton to buttonRow
 set greetButton caption to "Greet me"
 add a button called dialogsButton to buttonRow
 set dialogsButton caption to "Run dialogs demo"
+set greetButton color to "#006400"
 
 Note that ---- Tabs ----
 Note that A tab layout shows one page at a time; each tab is a
 Note that container that other controls can be added to.
 
-create a tab layout called mainTabs
+create a notebook called mainTabs
 add a tab called settingsTab saying "Settings" to mainTabs
 add a checkbox called autoSaveBox saying "Enable autosave" to settingsTab
 add a spinner called autoSaveMinutes to settingsTab
@@ -178,6 +208,18 @@ when autoSaveBox is changed:
         set statusLabel caption to "Autosave enabled"
     otherwise:
         set statusLabel caption to "Autosave disabled"
+
+bind nameBox to focused:
+    set statusBar text to "Name box has focus"
+
+bind categoryTree to changed:
+    set statusBar text to "Selected: " + value in categoryTree
+
+bind priceList to changed:
+    set statusBar text to "Selected: " + value in priceList
+
+bind greetButton to doubleclicked:
+    set statusBar text to "Double-clicked!"
 
 when dialogsButton is clicked:
     set statusBar text to "Running dialogs demo..."

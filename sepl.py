@@ -91,7 +91,7 @@ KEYWORDS = {
     "window", "button", "label", "box", "heading", "layout",
     "vertical", "horizontal", "grid", "scrollable", "tab",
     "its", "title", "size", "by", "show", "caption", "when",
-    "clicked", "entered", "run", "event", "loop",
+    "clicked", "entered", "run", "event", "loop", "bind",
     # database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
@@ -679,6 +679,54 @@ class AddTool(Node):
 
 
 @dataclass
+class BindEvent(Node):
+    widget: str
+    event: str
+    body: List[Node]
+
+
+@dataclass
+class ListAddColumn(Node):
+    label: str
+    target: str
+
+
+@dataclass
+class ListAddRow(Node):
+    values: Node
+    target: str
+
+
+@dataclass
+class TreeAddBranch(Node):
+    name: Optional[str]
+    label: str
+    target: str
+
+
+@dataclass
+class TreeAddLeaf(Node):
+    label: str
+    target: str
+
+
+@dataclass
+class SetWidgetFont(Node):
+    widget: str
+    font_name: str
+    size: Optional[Any]
+    bold: bool
+    italic: bool
+
+
+@dataclass
+class SetWidgetColour(Node):
+    widget: str
+    prop: str
+    colour: Node
+
+
+@dataclass
 class MenuItemDef(Node):
     menu: str
     label: str
@@ -981,6 +1029,13 @@ class Parser:
                 name = self.expect("IDENT").value
                 self.consume_keyword("module")
                 return UseModule(line, name)
+            if kw == "bind":
+                self.advance()
+                widget = self.expect_name().value
+                self.consume_keyword("to")
+                event = self.expect_name().value
+                body = self.parse_block()
+                return BindEvent(line, widget, event, body)
             if kw == "when":
                 return self.parse_when()
             if kw == "find":
@@ -1312,6 +1367,11 @@ class Parser:
             name = self.expect("IDENT").value
             parent = self._parse_layout_parent()
             return CreateLayout(line, "tab", name, parent)
+        if self.match_keyword("a", "notebook", "called"):
+            self.consume_keyword("a", "notebook", "called")
+            name = self.expect_name().value
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "tab", name, parent)
         if self.match_keyword("a", "table", "called"):
             self.consume_keyword("a", "table", "called")
             tname = self.expect("IDENT").value
@@ -1489,6 +1549,47 @@ class Parser:
                 toolbar = self.expect_name().value
                 body = self.parse_block()
                 return AddTool(line, name, label, icon, shortcut, toolbar, body)
+            if self.match_keyword("a", "list", "view", "called"):
+                self.consume_keyword("a", "list", "view", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "listview", name, target)
+            if self.match_keyword("a", "tree", "called"):
+                self.consume_keyword("a", "tree", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return AddControl(line, "tree", name, target)
+            if self.match_keyword("a", "branch"):
+                self.consume_keyword("a", "branch")
+                name = None
+                if self.match_keyword("called"):
+                    self.consume_keyword("called")
+                    name = self.expect_name().value
+                self.consume_keyword("saying")
+                label = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return TreeAddBranch(line, name, label, target)
+            if self.match_keyword("a", "leaf", "saying"):
+                self.consume_keyword("a", "leaf", "saying")
+                label = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return TreeAddLeaf(line, label, target)
+            if self.match_keyword("a", "column", "saying"):
+                self.consume_keyword("a", "column", "saying")
+                label = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return ListAddColumn(line, label, target)
+            if self.match_keyword("a", "row", "with"):
+                self.consume_keyword("a", "row", "with")
+                values = self.parse_expression()
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return ListAddRow(line, values, target)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
                 table = self.advance().value
@@ -1613,6 +1714,39 @@ class Parser:
                 self.consume_keyword("items", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "items", val)
+            if self.match_keyword("font", "to"):
+                self.consume_keyword("font", "to")
+                font_name = self.expect("STRING").value
+                font_size = None
+                bold = False
+                italic = False
+                while True:
+                    if self.match_keyword("size"):
+                        self.consume_keyword("size")
+                        tok = self.peek()
+                        if tok.type != "NUMBER":
+                            raise SEPLParseError(
+                                "Expected a number after 'size'", tok.line,
+                                correction="set myLabel font to \"Arial\" size 14 bold"
+                            )
+                        font_size = Literal(line, self.advance().value)
+                    elif self.match_keyword("bold"):
+                        self.consume_keyword("bold")
+                        bold = True
+                    elif self.match_keyword("italic"):
+                        self.consume_keyword("italic")
+                        italic = True
+                    else:
+                        break
+                return SetWidgetFont(line, name, font_name, font_size, bold, italic)
+            if self.match_keyword("color", "to"):
+                self.consume_keyword("color", "to")
+                val = self.parse_expression()
+                return SetWidgetColour(line, name, "color", val)
+            if self.match_keyword("background", "to"):
+                self.consume_keyword("background", "to")
+                val = self.parse_expression()
+                return SetWidgetColour(line, name, "background", val)
             if self.match_keyword("caption", "to"):
                 self.consume_keyword("caption", "to")
                 val = self.parse_expression()
@@ -2171,6 +2305,7 @@ class Interpreter:
         self.widget_types: Dict[str, str] = {}
         self.layouts: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
+        self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
@@ -2559,6 +2694,17 @@ class Interpreter:
                 w = wx.Gauge(container, range=100)
                 sizer.Add(w, 0, expand, 4)
                 self.widgets[node.name] = w
+            elif node.control_type == "listview":
+                w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[node.name] = w
+            elif node.control_type == "tree":
+                w = wx.TreeCtrl(container,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                size=(-1, 130))
+                w.AddRoot("root")
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[node.name] = w
             elif node.control_type == "separator":
                 w = wx.StaticLine(container)
                 sizer.Add(w, 0, expand, 8)
@@ -2601,6 +2747,8 @@ class Interpreter:
                     widget.SetValue(int(val))
                 elif wtype == "dropdown":
                     widget.SetValue(str(val))
+                elif wtype == "notebook":
+                    widget.SetSelection(int(val) - 1)
                 elif wtype == "listbox":
                     wanted = self._to_text(val)
                     items = widget.GetItems()
@@ -2631,64 +2779,30 @@ class Interpreter:
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
-            if wtype == "button":
-                event = wx.EVT_BUTTON
-            elif wtype == "checkbox":
-                event = wx.EVT_CHECKBOX
-            else:
-                raise SEPLRuntimeError(
-                    f"'{node.control}' does not support clicked events", node.line
-                )
-            def click_handler(event, node=node, env=env):
-                try:
-                    for n in node.body:
-                        self.execute(n, env)
-                except SEPLError as e:
-                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
-            widget.Bind(event, click_handler)
+            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+                                     "clicked", node, env, node.line, node.control)
         elif isinstance(node, WhenEntered):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
-            if wtype != "textbox":
-                raise SEPLRuntimeError(
-                    f"'{node.control}' does not support entered events", node.line
-                )
-            def enter_handler(event, node=node, env=env):
-                try:
-                    for n in node.body:
-                        self.execute(n, env)
-                except SEPLError as e:
-                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
-            widget.Bind(wx.EVT_TEXT_ENTER, enter_handler)
+            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+                                     "entered", node, env, node.line, node.control)
         elif isinstance(node, WhenChanged):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
-            events = {
-                "checkbox": wx.EVT_CHECKBOX,
-                "dropdown": wx.EVT_COMBOBOX,
-                "listbox": wx.EVT_LISTBOX,
-                "slider": wx.EVT_SLIDER,
-            }
-            if wtype not in events and wtype != "spinner":
-                raise SEPLRuntimeError(
-                    f"'{node.control}' does not support changed events", node.line
-                )
-            def change_handler(event, node=node, env=env):
-                try:
-                    for n in node.body:
-                        self.execute(n, env)
-                except SEPLError as e:
-                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
-            if wtype == "spinner":
-                widget.Bind(wx.EVT_SPINCTRL, change_handler)
-                widget.Bind(wx.EVT_TEXT, change_handler)
-            else:
-                widget.Bind(events[wtype], change_handler)
+            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+                                     "changed", node, env, node.line, node.control)
+        elif isinstance(node, BindEvent):
+            widget = self.widgets.get(node.widget)
+            wtype = self.widget_types.get(node.widget, "")
+            if widget is None and node.widget in self.windows:
+                widget = self.windows[node.widget]
+                wtype = "window"
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            self._bind_control_event(widget, wtype, node.event, node, env, node.line,
+                                     node.widget)
         elif isinstance(node, CreateLayout):
             if node.parent and node.parent in self.layouts:
                 parent_entry = self.layouts[node.parent]
@@ -2707,6 +2821,8 @@ class Interpreter:
                     owner.SetSizer(base)
             if node.layout_type == "tab":
                 container = wx.Notebook(owner)
+                self.widgets[node.name] = container
+                self.widget_types[node.name] = "notebook"
                 self.layouts[node.name] = {"container": container, "sizer": None}
             else:
                 if node.layout_type == "scrollable":
@@ -2779,6 +2895,78 @@ class Interpreter:
                 except SEPLError as e:
                     wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
             toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
+        elif isinstance(node, ListAddColumn):
+            widget = self.widgets.get(node.target)
+            if widget is None or self.widget_types.get(node.target) != "listview":
+                raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
+            widget.InsertColumn(widget.GetColumnCount(), node.label, width=140)
+        elif isinstance(node, ListAddRow):
+            widget = self.widgets.get(node.target)
+            wtype = self.widget_types.get(node.target, "")
+            values = self.eval(node.values, env)
+            if not isinstance(values, list):
+                values = [values]
+            texts = [self._to_text(v) for v in values]
+            if wtype == "listview":
+                row = widget.InsertItem(widget.GetItemCount(), texts[0])
+                for col in range(1, len(texts)):
+                    widget.SetItem(row, col, texts[col])
+            elif wtype == "listbox":
+                widget.Append(texts[0])
+            elif wtype == "tree":
+                widget.AppendItem(widget.GetRootItem(), texts[0])
+            else:
+                raise SEPLRuntimeError(
+                    f"Cannot add a row to '{node.target}'", node.line
+                )
+        elif isinstance(node, TreeAddBranch):
+            tree, parent_item = self._tree_target(node.target, node.line)
+            item = tree.AppendItem(parent_item, node.label)
+            if node.name:
+                self.tree_items[node.name] = (tree, item)
+        elif isinstance(node, TreeAddLeaf):
+            tree, parent_item = self._tree_target(node.target, node.line)
+            tree.AppendItem(parent_item, node.label)
+        elif isinstance(node, SetWidgetFont):
+            widget = self.widgets.get(node.widget)
+            if widget is None:
+                widget = self.windows.get(node.widget)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            if node.size is not None:
+                font = wx.Font(
+                    int(self.eval(node.size, env)),
+                    wx.FONTFAMILY_DEFAULT,
+                    wx.FONTSTYLE_ITALIC if node.italic else wx.FONTSTYLE_NORMAL,
+                    wx.FONTWEIGHT_BOLD if node.bold else wx.FONTWEIGHT_NORMAL,
+                    faceName=node.font_name
+                )
+                widget.SetFont(font)
+            else:
+                font = widget.GetFont()
+                font.SetFaceName(node.font_name)
+                if node.bold:
+                    font.SetWeight(wx.FONTWEIGHT_BOLD)
+                if node.italic:
+                    font.SetStyle(wx.FONTSTYLE_ITALIC)
+                widget.SetFont(font)
+        elif isinstance(node, SetWidgetColour):
+            widget = self.widgets.get(node.widget)
+            if widget is None:
+                widget = self.windows.get(node.widget)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            colour_text = str(self.eval(node.colour, env))
+            colour = wx.Colour(colour_text)
+            if not colour.IsOk():
+                raise SEPLRuntimeError(
+                    f"Unknown color '{colour_text}'", node.line,
+                    correction='Use a color name like "red" or a #rrggbb value'
+                )
+            if node.prop == "background":
+                widget.SetBackgroundColour(colour)
+            else:
+                widget.SetForegroundColour(colour)
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
             win = self._find_window(self.current_window_name or "mainWindow")
@@ -2956,6 +3144,87 @@ class Interpreter:
         if self.windows:
             return next(iter(self.windows.values()))
         return None
+
+    def _tree_target(self, name: str, line: int):
+        if name in self.widgets and self.widget_types.get(name) == "tree":
+            tree = self.widgets[name]
+            return tree, tree.GetRootItem()
+        if name in self.tree_items:
+            return self.tree_items[name]
+        raise SEPLRuntimeError(
+            f"No tree or branch named '{name}'", line,
+            correction="Add a tree first, or a branch with a name"
+        )
+
+    def _bind_control_event(self, widget: Any, wtype: str, event_word: str,
+                            node: Node, env: Dict[str, Any], line: int,
+                            name: str):
+        def handler(event, node=node, env=env):
+            try:
+                for n in node.body:
+                    self.execute(n, env)
+            except SEPLError as e:
+                wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+        if event_word == "clicked":
+            if wtype == "button":
+                widget.Bind(wx.EVT_BUTTON, handler)
+            elif wtype == "checkbox":
+                widget.Bind(wx.EVT_CHECKBOX, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support clicked events", line
+                )
+        elif event_word == "entered":
+            if wtype == "textbox":
+                widget.Bind(wx.EVT_TEXT_ENTER, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support entered events", line
+                )
+        elif event_word == "changed":
+            if wtype == "spinner":
+                widget.Bind(wx.EVT_SPINCTRL, handler)
+                widget.Bind(wx.EVT_TEXT, handler)
+            elif wtype == "checkbox":
+                widget.Bind(wx.EVT_CHECKBOX, handler)
+            elif wtype == "dropdown":
+                widget.Bind(wx.EVT_COMBOBOX, handler)
+            elif wtype == "listbox":
+                widget.Bind(wx.EVT_LISTBOX, handler)
+            elif wtype == "slider":
+                widget.Bind(wx.EVT_SLIDER, handler)
+            elif wtype == "listview":
+                widget.Bind(wx.EVT_LIST_ITEM_SELECTED, handler)
+            elif wtype == "tree":
+                widget.Bind(wx.EVT_TREE_SEL_CHANGED, handler)
+            elif wtype == "notebook":
+                widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support changed events", line
+                )
+        else:
+            generic = {
+                "focused": wx.EVT_SET_FOCUS,
+                "unfocused": wx.EVT_KILL_FOCUS,
+                "doubleclicked": wx.EVT_LEFT_DCLICK,
+                "keypressed": wx.EVT_KEY_DOWN,
+                "textchanged": wx.EVT_TEXT,
+                "hover": wx.EVT_ENTER_WINDOW,
+                "unhovered": wx.EVT_LEAVE_WINDOW,
+                "resized": wx.EVT_SIZE,
+                "closed": wx.EVT_CLOSE,
+            }
+            if event_word in generic:
+                widget.Bind(generic[event_word], handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown event '{event_word}'", line,
+                    correction=("Use clicked, entered, changed, focused, "
+                                "unfocused, doubleclicked, keypressed, "
+                                "textchanged, hover, unhovered, resized "
+                                "or closed")
+                )
 
     def _resolve_bitmap(self, icon: Optional[str], line: int):
         art_map = {
@@ -3143,6 +3412,18 @@ class Interpreter:
             wtype = self.widget_types.get(node.control, "")
             if wtype == "statusbar":
                 return widget.GetStatusText()
+            if wtype == "notebook":
+                return widget.GetPageText(widget.GetSelection())
+            if wtype == "listview":
+                selected = widget.GetFirstSelected()
+                if selected == -1:
+                    return None
+                return widget.GetItemText(selected, 0)
+            if wtype == "tree":
+                selected = widget.GetSelection()
+                if not selected.IsOk() or selected == widget.GetRootItem():
+                    return None
+                return widget.GetItemText(selected)
             if wtype in ("textbox", "textarea", "dropdown"):
                 return widget.GetValue()
             if wtype in ("label", "button"):
@@ -3160,6 +3441,18 @@ class Interpreter:
             wtype = self.widget_types.get(node.control, "")
             if wtype == "checkbox":
                 return bool(widget.GetValue())
+            if wtype == "notebook":
+                return widget.GetSelection() + 1
+            if wtype == "listview":
+                selected = widget.GetFirstSelected()
+                if selected == -1:
+                    return None
+                return widget.GetItemText(selected, 0)
+            if wtype == "tree":
+                selected = widget.GetSelection()
+                if not selected.IsOk() or selected == widget.GetRootItem():
+                    return None
+                return widget.GetItemText(selected)
             if wtype in ("slider", "spinner", "progressbar"):
                 return widget.GetValue()
             if wtype == "dropdown":
