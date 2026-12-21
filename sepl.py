@@ -777,6 +777,41 @@ class QuestionDialog(Node):
 
 
 @dataclass
+class OkCancelDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class YesNoCancelDialog(Node):
+    prompt: Node
+
+@dataclass
+class StyledMessageBox(Node):
+    kind: str
+    prompt: Node
+
+@dataclass
+class RetryCancelDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class PasswordDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class MultiLineDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class ChoiceDialog(Node):
+    choices: Node
+    prompt: Node
+
+
+@dataclass
 class RunEventLoop(Node):
     name: Optional[str] = None
 
@@ -1230,6 +1265,46 @@ class Parser:
             self.consume_keyword("a", "question", "saying")
             prompt = self.parse_expression()
             return QuestionDialog(line, prompt)
+        if self.match_keyword("ok", "cancel", "saying"):
+            self.consume_keyword("ok", "cancel", "saying")
+            prompt = self.parse_expression()
+            return OkCancelDialog(line, prompt)
+        if self.match_keyword("yes", "no", "cancel", "saying"):
+            self.consume_keyword("yes", "no", "cancel", "saying")
+            prompt = self.parse_expression()
+            return YesNoCancelDialog(line, prompt)
+        if self.match_keyword("retry", "cancel", "saying"):
+            self.consume_keyword("retry", "cancel", "saying")
+            prompt = self.parse_expression()
+            return RetryCancelDialog(line, prompt)
+        if self.match_keyword("warning", "saying"):
+            self.consume_keyword("warning", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "warning", prompt)
+        if self.match_keyword("error", "saying"):
+            self.consume_keyword("error", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "error", prompt)
+        if self.match_keyword("information", "saying"):
+            self.consume_keyword("information", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "information", prompt)
+        if self.match_keyword("for", "password", "saying"):
+            self.consume_keyword("for", "password", "saying")
+            prompt = self.parse_expression()
+            return PasswordDialog(line, prompt)
+        if self.match_keyword("for", "long", "text", "saying"):
+            self.consume_keyword("for", "long", "text", "saying")
+            prompt = self.parse_expression()
+            return MultiLineDialog(line, prompt)
+        if self.match_keyword("from", "choices"):
+            self.consume_keyword("from", "choices")
+            choices = self.parse_expression()
+            prompt = Literal(line, "Choose one:")
+            if self.match_keyword("saying"):
+                self.consume_keyword("saying")
+                prompt = self.parse_expression()
+            return ChoiceDialog(line, choices, prompt)
         if self.match_keyword("for", "text", "saying"):
             self.consume_keyword("for", "text", "saying")
             prompt = self.parse_expression()
@@ -2894,7 +2969,9 @@ class Interpreter:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+                except RuntimeError:
+                    pass
             toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
             toolbar.Realize()
         elif isinstance(node, ListAddColumn):
@@ -2992,7 +3069,9 @@ class Interpreter:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+                except RuntimeError:
+                    pass
             menu.Bind(wx.EVT_MENU, menu_handler, item)
         elif isinstance(node, MenuSeparator):
             menu = self.menus.get(node.menu)
@@ -3009,7 +3088,7 @@ class Interpreter:
                 style = wx.OK | wx.ICON_WARNING
             else:
                 style = wx.OK | wx.ICON_ERROR
-            wx.MessageBox(msg, "SEPL", style, parent)
+            wx.MessageDialog(parent, msg, "SEPL", style).ShowModal()
         # Database
         elif isinstance(node, CreateTable):
             conn = self._get_db(node.database, env)
@@ -3166,7 +3245,9 @@ class Interpreter:
                 for n in node.body:
                     self.execute(n, env)
             except SEPLError as e:
-                wx.MessageBox(e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR)
+                wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+            except RuntimeError:
+                pass
         if event_word == "clicked":
             if wtype == "button":
                 widget.Bind(wx.EVT_BUTTON, handler)
@@ -3222,8 +3303,10 @@ class Interpreter:
                         for n in node.body:
                             self.execute(n, env)
                     except SEPLError as e:
-                        wx.MessageBox(e.format(), "SEPL Error",
-                                      wx.OK | wx.ICON_ERROR)
+                        wx.MessageDialog(None, e.format(), "SEPL Error",
+                                      wx.OK | wx.ICON_ERROR).ShowModal()
+                    except RuntimeError:
+                        pass
                     event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif event_word in generic:
@@ -3517,10 +3600,76 @@ class Interpreter:
         if isinstance(node, QuestionDialog):
             self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
-            result = wx.MessageBox(prompt, "SEPL",
-                                   wx.YES_NO | wx.ICON_QUESTION,
-                                   self._dialog_parent())
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.YES_NO | wx.ICON_QUESTION).ShowModal()
             return result == wx.YES
+        if isinstance(node, OkCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.OK | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
+            return result == wx.OK
+        if isinstance(node, YesNoCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.YES_NO | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
+            if result == wx.YES:
+                return "yes"
+            if result == wx.NO:
+                return "no"
+            return "cancel"
+        if isinstance(node, RetryCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.OK | wx.CANCEL | wx.ICON_WARNING).ShowModal()
+            if result == wx.OK:
+                return "retry"
+            return "cancel"
+        if isinstance(node, StyledMessageBox):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            icons = {"warning": wx.ICON_WARNING,
+                     "error": wx.ICON_ERROR,
+                     "information": wx.ICON_INFORMATION}
+            style = wx.OK | wx.CANCEL | icons.get(node.kind, wx.ICON_INFORMATION)
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      style).ShowModal()
+            return result == wx.OK
+        if isinstance(node, PasswordDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL",
+                                     style=wx.TE_PASSWORD)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
+        if isinstance(node, MultiLineDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL",
+                                     style=wx.TE_MULTILINE)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
+        if isinstance(node, ChoiceDialog):
+            self._ensure_app(node.line)
+            choices = self.eval(node.choices, env)
+            if not isinstance(choices, list):
+                choices = [choices]
+            choices = [self._to_text(c) for c in choices]
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.SingleChoiceDialog(self._dialog_parent(), prompt, "SEPL",
+                                        choices)
+            if dlg.ShowModal() == wx.ID_OK:
+                sel = dlg.GetStringSelection()
+                if not sel:
+                    idx = dlg.GetSelection()
+                    if idx is not None and 0 <= idx < len(choices):
+                        return choices[idx]
+                return sel
+            return None
         if isinstance(node, Convert):
             val = self.eval(node.value, env)
             try:

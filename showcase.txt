@@ -229,11 +229,28 @@ when dialogsButton is clicked:
     set statusLabel caption to "Color: " + pickedColor
     userAge = ask for a number saying "Your age?"
     set statusLabel caption to "Age: " + userAge
-    sure = ask a question saying "Show a success message?"
-    if sure:
-        show an info saying "Enjoy the SEPL GUI API!"
+    secret = ask for password saying "Type a secret"
+    if secret == nothing:
+        set statusLabel caption to "Secret cancelled"
     otherwise:
-        show an error saying "Okay, maybe next time"
+        set statusLabel caption to "Secret length: " + length(secret)
+    notes = ask for long text saying "Any comments?"
+    set statusLabel caption to "Comments: " + notes
+    picked = ask from choices ["red", "green", "blue"] saying "Pick a color"
+    set statusLabel caption to "Picked: " + picked
+    sure = ask ok cancel saying "Show a success message?"
+    if sure:
+        confirmed = ask warning saying "Are you really sure?"
+        if confirmed:
+            show an info saying "Enjoy the SEPL GUI API!"
+        otherwise:
+            show an error saying "Okay, maybe next time"
+    otherwise:
+        verdict = ask yes no cancel saying "Save the showcase settings?"
+        set statusLabel caption to "Verdict: " + verdict
+    again = ask retry cancel saying "Run the dialogs demo again?"
+    if again:
+        set statusLabel caption to "Run it again!"
 
 say "Showcase window is opening..." in green
 show mainWindow
