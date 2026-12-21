@@ -2619,8 +2619,8 @@ class Interpreter:
                 else:
                     sizer = wx.GridSizer(0, 2, 4, 4)
                 container.SetSizer(sizer)
-                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
+            base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
             entry = self.layouts.get(node.layout)
             widget = self.widgets.get(node.item)
@@ -2826,6 +2826,15 @@ class Interpreter:
                 correction="Install wxPython to use the GUI (pip install wxPython)"
             )
         if self.wx_app is None:
+            if sys.platform == "win32":
+                try:
+                    import ctypes
+                    try:
+                        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+                    except Exception:
+                        ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
             try:
                 self.wx_app = wx.App(False)
             except SystemExit as e:
@@ -2833,11 +2842,6 @@ class Interpreter:
                     f"Cannot start wxPython: {e}", line,
                     correction="A display server must be available for the GUI"
                 )
-            if hasattr(self.wx_app, "SetHighDPIAware"):
-                try:
-                    self.wx_app.SetHighDPIAware()
-                except Exception:
-                    pass
         return self.wx_app
     def _to_text(self, val: Any) -> str:
         if val is None:
