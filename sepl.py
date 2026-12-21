@@ -104,7 +104,7 @@ KEYWORDS = {
     # common
     "with", "default", "value", "current", "directory",
     # output colors and screen
-    "cls", "red", "green", "blue", "yellow", "magenta", "cyan",
+    "cls", "close", "red", "green", "blue", "yellow", "magenta", "cyan",
     "white", "black", "gray", "brightred", "brightgreen", "brightblue",
     "brightyellow", "brightmagenta", "brightcyan", "brightwhite",
 }
@@ -279,6 +279,11 @@ class FromImport(Node):
 @dataclass
 class Cls(Node):
     pass
+
+
+@dataclass
+class CloseWindow(Node):
+    name: str
 
 
 @dataclass
@@ -894,6 +899,11 @@ class Parser:
             if kw == "cls":
                 self.advance()
                 return Cls(line)
+            if kw == "close":
+                self.advance()
+                self.consume_keyword("the", "window")
+                name = self.expect("IDENT").value
+                return CloseWindow(line, name)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -2161,6 +2171,13 @@ class Interpreter:
             self.stdout_fn(text)
         elif isinstance(node, Cls):
             self.stdout_fn("\033[2J\033[H", end="", flush=True)
+        elif isinstance(node, CloseWindow):
+            if node.name not in self.windows:
+                raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
+            self.windows[node.name].destroy()
+            del self.windows[node.name]
+            if self.current_window_name == node.name:
+                self.current_window_name = None
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -2408,8 +2425,10 @@ class Interpreter:
                 w = tk.Label(parent, text=node.text, font=("Arial", 16, "bold"))
                 w.pack(pady=5)
             elif node.control_type == "textbox":
-                w = tk.Entry(parent)
+                var = tk.StringVar(value="")
+                w = tk.Entry(parent, textvariable=var)
                 w.pack(pady=2)
+                w._sepl_var = var
                 self.widgets[node.name] = w
             elif node.control_type == "button":
                 w = tk.Button(parent, text=node.name)
@@ -2478,6 +2497,8 @@ class Interpreter:
                 if wtype == "textarea":
                     widget.delete("1.0", "end")
                     widget.insert("1.0", str(val))
+                elif wtype == "textbox":
+                    widget._sepl_var.set(str(val))
                 else:
                     widget.config(text=str(val))
             elif node.prop == "value":

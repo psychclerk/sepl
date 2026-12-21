@@ -1,0 +1,163 @@
+Note that ============================================================
+Note that SEPL GUI Showcase
+Note that A complete tour of the SEPL GUI API
+Note that Run with: python3 sepl.py showcase.txt
+Note that ============================================================
+
+say "Starting the SEPL GUI showcase..." in cyan
+
+Note that ---- Window ----
+Note that A window starts hidden; use `show` when it is ready.
+
+create a window called mainWindow
+set its title to "SEPL GUI Showcase"
+set its size to 720 by 560
+
+Note that ---- Menu bar ----
+Note that Each menu is a top-level cascade; menu items take an
+Note that indented block that runs when the item is chosen.
+
+create a menu called fileMenu
+add a menu item saying "Open file" to fileMenu:
+    pickedFile = the file to open
+    set statusLabel caption to "Opened: " + pickedFile
+add a menu item saying "Save file" to fileMenu:
+    saveFile = the file to save
+    set statusLabel caption to "Saved to: " + saveFile
+add a menu separator to fileMenu
+add a menu item saying "Exit" to fileMenu:
+    close the window mainWindow
+
+create a menu called dialogsMenu
+add a menu item saying "Pick a folder" to dialogsMenu:
+    pickedFolder = the folder to choose
+    set statusLabel caption to "Folder: " + pickedFolder
+add a menu item saying "Pick a color" to dialogsMenu:
+    pickedColor = the color to choose
+    set statusLabel caption to "Color: " + pickedColor
+add a menu item saying "About" to dialogsMenu:
+    show an info saying "SEPL GUI Showcase - Structured English Programming Language"
+
+Note that ---- Header ----
+
+add a heading saying "SEPL GUI Showcase" to mainWindow
+
+Note that ---- Text input ----
+Note that Text boxes hold one line; text areas hold many.
+
+create a vertical layout called formLayout
+add a label called nameLabel to formLayout
+set nameLabel caption to "Your name:"
+add a text box called nameBox to formLayout
+set nameBox text to "Ada"
+add a label called greetingLabel to formLayout
+add a text area called notesArea to formLayout
+set notesArea text to "Multi-line text area. Everything you set here can be read back with: text in notesArea"
+
+Note that ---- Choices ----
+Note that Checkboxes hold true/false, dropdowns pick one of many,
+Note that lists show all options with a selectable highlight.
+
+add a checkbox called agreeBox saying "I agree to the terms" to formLayout
+set agreeBox value to true
+add a label called fruitLabel to formLayout
+set fruitLabel caption to "Favorite fruit:"
+add a dropdown called fruitChoice to formLayout
+set fruitChoice items to ["apple", "banana", "cherry", "date"]
+set fruitChoice value to "banana"
+add a label called colorLabel to formLayout
+set colorLabel caption to "Pick a color from the list:"
+add a list called colorList to formLayout
+set colorList items to ["red", "green", "blue", "yellow"]
+set colorList value to "green"
+
+Note that ---- Numeric input ----
+Note that The slider drives the progress bar below it via an event.
+
+add a slider called volumeSlider to formLayout
+set volumeSlider value to 40
+add a spinner called countSpinner to formLayout
+set countSpinner value to 3
+add a progress bar called progressBar to formLayout
+set progressBar value to 40
+add a separator to formLayout
+
+Note that ---- Status and buttons ----
+
+add a label called statusLabel to formLayout
+set statusLabel caption to "Ready. Interact with the controls above."
+add a button called greetButton to formLayout
+set greetButton caption to "Greet me"
+add a button called dialogsButton to formLayout
+set dialogsButton caption to "Run dialogs demo"
+
+Note that ---- Tabs ----
+Note that A tab layout shows one page at a time; each tab is a
+Note that container that other controls can be added to.
+
+create a tab layout called mainTabs
+add a tab called settingsTab saying "Settings" to mainTabs
+add a checkbox called autoSaveBox saying "Enable autosave" to settingsTab
+add a spinner called autoSaveMinutes to settingsTab
+add a tab called aboutTab saying "About" to mainTabs
+add a label called aboutLabel to aboutTab
+set aboutLabel caption to "SEPL - Structured English Programming Language"
+
+Note that ---- Events ----
+Note that clicked fires on buttons, entered fires on Enter in a
+Note that text box, changed fires when a choice or number moves.
+
+when greetButton is clicked:
+    greeting = "Hello, " + text in nameBox + "!"
+    set greetingLabel caption to greeting
+    set progressBar value to value in volumeSlider
+    if value in agreeBox:
+        show an info saying greeting
+    otherwise:
+        show a warning saying "Please agree to the terms first"
+
+when nameBox is entered:
+    set statusLabel caption to "Name entered: " + text in nameBox
+
+when agreeBox is changed:
+    if value in agreeBox:
+        set statusLabel caption to "Terms accepted"
+    otherwise:
+        set statusLabel caption to "Terms declined"
+
+when fruitChoice is changed:
+    set statusLabel caption to "Fruit: " + value in fruitChoice
+
+when colorList is changed:
+    set statusLabel caption to "Color: " + value in colorList
+
+when volumeSlider is changed:
+    set progressBar value to value in volumeSlider
+    set statusLabel caption to "Volume: " + value in volumeSlider
+
+when countSpinner is changed:
+    set statusLabel caption to "Count: " + value in countSpinner
+
+when autoSaveBox is changed:
+    if value in autoSaveBox:
+        set statusLabel caption to "Autosave enabled"
+    otherwise:
+        set statusLabel caption to "Autosave disabled"
+
+when dialogsButton is clicked:
+    pickedFolder = the folder to choose
+    set statusLabel caption to "Folder: " + pickedFolder
+    pickedColor = the color to choose
+    set statusLabel caption to "Color: " + pickedColor
+    userAge = ask for a number saying "Your age?"
+    set statusLabel caption to "Age: " + userAge
+    sure = ask a question saying "Show a success message?"
+    if sure:
+        show an info saying "Enjoy the SEPL GUI API!"
+    otherwise:
+        show an error saying "Okay, maybe next time"
+
+say "Showcase window is opening..." in green
+show mainWindow
+run the event loop
+say "Showcase closed." in cyan
