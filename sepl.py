@@ -2600,7 +2600,7 @@ class Interpreter:
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
-            self.windows[node.name].Destroy()
+            self.windows[node.name].Close()
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
@@ -3213,9 +3213,18 @@ class Interpreter:
                 "hover": wx.EVT_ENTER_WINDOW,
                 "unhovered": wx.EVT_LEAVE_WINDOW,
                 "resized": wx.EVT_SIZE,
-                "closed": wx.EVT_CLOSE,
             }
-            if event_word in generic:
+            if event_word == "closed":
+                def close_handler(event, node=node, env=env):
+                    try:
+                        for n in node.body:
+                            self.execute(n, env)
+                    except SEPLError as e:
+                        wx.MessageBox(e.format(), "SEPL Error",
+                                      wx.OK | wx.ICON_ERROR)
+                    event.Skip()
+                widget.Bind(wx.EVT_CLOSE, close_handler)
+            elif event_word in generic:
                 widget.Bind(generic[event_word], handler)
             else:
                 raise SEPLRuntimeError(
@@ -3931,6 +3940,9 @@ def main():
     except SEPLError as e:
         print(e.format(), file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        sys.exit(130)
 
 
 if __name__ == "__main__":
