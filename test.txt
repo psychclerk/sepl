@@ -521,8 +521,21 @@ say "--- Section 18: Colors, cls, Python imports ---"
 
 say "This line is red" in red
 say "This line is green" in green
+say "This line is blue" in blue
+say "This line is yellow" in yellow
+say "This line is magenta" in magenta
 say "This line is cyan" in cyan
-say "This line is bright yellow" in brightyellow
+say "This line is white" in white
+say "This line is black" in black
+say "This line is gray" in gray
+say "This line is brightred" in brightred
+say "This line is brightgreen" in brightgreen
+say "This line is brightblue" in brightblue
+say "This line is brightyellow" in brightyellow
+say "This line is brightmagenta" in brightmagenta
+say "This line is brightcyan" in brightcyan
+say "This line is brightwhite" in brightwhite
+say "Colored output uses ANSI escape codes"
 cls
 
 import math
@@ -542,8 +555,47 @@ from math import sqrt as root, floor as floorFn
 check(root(81) == 9, "python from-import with alias")
 check(floorFn(9.2) == 9, "python from-import multiple names")
 
+from math import factorial, gcd
+check(factorial(5) == 120, "python from-import factorial")
+check(gcd(12, 18) == 6, "python from-import gcd")
+
 from string import capwords
 check(capwords("hello sepl") == "Hello Sepl", "python from-import string module")
+
+from string import *
+check(capwords("sepl star import") == "Sepl Star Import", "python star import")
+
+importErrorCaught = false
+try:
+    import nonexistentmodule
+if an error occurs:
+    importErrorCaught = true
+
+check(importErrorCaught, "import of missing module caught")
+
+fromImportErrorCaught = false
+try:
+    from nonexistentmodule import thing
+if an error occurs:
+    fromImportErrorCaught = true
+
+check(fromImportErrorCaught, "from-import of missing module caught")
+
+badAttributeCaught = false
+try:
+    from math import notARealFunction
+if an error occurs:
+    badAttributeCaught = true
+
+check(badAttributeCaught, "missing module attribute caught")
+
+missingMember = false
+try:
+    math.notARealFunction(1)
+if an error occurs:
+    missingMember = true
+
+check(missingMember, "missing module member on call caught")
 
 Note that ============================================================
 Note that SECTION 19: Program result
