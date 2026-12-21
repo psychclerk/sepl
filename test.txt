@@ -598,7 +598,40 @@ if an error occurs:
 check(missingMember, "missing module member on call caught")
 
 Note that ============================================================
-Note that SECTION 19: Program result
+Note that SECTION 19: GUI
+Note that Skipped automatically when tkinter or a display is unavailable
+Note that ============================================================
+
+say "--- Section 19: GUI ---"
+
+guiAvailable = false
+
+try:
+    create a window called guiTestWindow
+    guiAvailable = true
+if an error occurs:
+    guiAvailable = false
+
+if guiAvailable:
+    set its title to "SEPL GUI Test"
+    set its size to 400 by 300
+    add a heading saying "SEPL GUI heading" to guiTestWindow
+    add a text box called guiBox to guiTestWindow
+    add a label called guiLabel to guiTestWindow
+    add a button called guiButton to guiTestWindow
+    set guiBox text to "sample text"
+    set guiLabel caption to "label caption"
+    set guiButton caption to "Click me"
+    check(text in guiBox == "sample text", "gui textbox read")
+    check(text in guiLabel == "label caption", "gui label read")
+    when guiButton is clicked:
+        set guiLabel caption to "clicked"
+    when guiBox is entered:
+        set guiLabel caption to "entered"
+    show guiTestWindow
+
+Note that ============================================================
+Note that SECTION 20: Program result
 Note that ============================================================
 
 say ""

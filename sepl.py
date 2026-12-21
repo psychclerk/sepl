@@ -94,7 +94,7 @@ KEYWORDS = {
     "window", "button", "label", "box", "heading", "layout",
     "vertical", "horizontal", "grid", "scrollable", "tab",
     "its", "title", "size", "by", "show", "caption", "when",
-    "clicked", "entered",
+    "clicked", "entered", "run", "event", "loop",
     # database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
@@ -638,7 +638,13 @@ class ReadControlText(Node):
 
 @dataclass
 class RunEventLoop(Node):
-    pass
+    name: Optional[str] = None
+
+
+@dataclass
+class WhenEntered(Node):
+    control: str
+    body: List[Node]
 
 
 @dataclass
@@ -918,6 +924,14 @@ class Parser:
                 self.advance()
                 name = self.expect("IDENT").value
                 return ShowWindow(line, name)
+            if kw == "run":
+                self.advance()
+                self.consume_keyword("the", "event", "loop")
+                name = None
+                if self.match_keyword("for"):
+                    self.consume_keyword("for")
+                    name = self.expect("IDENT").value
+                return RunEventLoop(line, name)
 
             nxt = self.peek(1)
             if nxt.type == "OP" and nxt.value == "=":
@@ -1225,14 +1239,6 @@ class Parser:
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
                 return AddControl(line, "label", name, win)
-            if self.match_keyword("a", "text", "column", "called"):
-                self.consume_keyword("a", "text", "column", "called")
-                name = self.expect("IDENT").value
-                return AddControl(line, "column_text", name, "", None)
-            if self.match_keyword("a", "number", "column", "called"):
-                self.consume_keyword("a", "number", "column", "called")
-                name = self.expect("IDENT").value
-                return AddControl(line, "column_number", name, "", None)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
                 table = self.advance().value
@@ -1416,8 +1422,13 @@ class Parser:
     def parse_when(self) -> Node:
         line = self.peek().line
         self.consume_keyword("when")
-        control = self.expect("IDENT").value
-        self.consume_keyword("is", "clicked")
+        control = self.expect_name().value
+        self.consume_keyword("is")
+        if self.match_keyword("entered"):
+            self.consume_keyword("entered")
+            body = self.parse_block()
+            return WhenEntered(line, control, body)
+        self.consume_keyword("clicked")
         body = self.parse_block()
         return WhenClicked(line, control, body)
 
@@ -2134,7 +2145,18 @@ class Interpreter:
                 raise SEPLRuntimeError("Cannot set attribute on non-object", node.line)
         # GUI
         elif isinstance(node, CreateWindow):
-            self.windows[node.name] = tk.Tk()
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line,
+                    correction="Install Python with Tk support to use windows"
+                )
+            try:
+                self.windows[node.name] = tk.Tk()
+            except Exception as e:
+                raise SEPLRuntimeError(
+                    f"Cannot create window: {e}", node.line,
+                    correction="A display server must be available for windows"
+                )
             self.windows[node.name].withdraw()
             self.current_window_name = node.name
         elif isinstance(node, SetWindowProperty):
@@ -2152,8 +2174,16 @@ class Interpreter:
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).deiconify()
         elif isinstance(node, AddControl):
-            win = self._find_window(node.window_or_layout)
-            parent = self.layouts.get(node.window_or_layout, win)
+            target = node.window_or_layout
+            if target in self.layouts:
+                parent = self.layouts[target]
+            elif target in self.windows:
+                parent = self.windows[target]
+            else:
+                raise SEPLRuntimeError(
+                    f"No window or layout named '{target}'", node.line,
+                    correction="Add the control to a created window or layout"
+                )
             if node.control_type == "heading":
                 w = tk.Label(parent, text=node.text, font=("Arial", 16, "bold"))
                 w.pack(pady=5)
@@ -2169,18 +2199,17 @@ class Interpreter:
                 w = tk.Label(parent, text="")
                 w.pack(pady=2)
                 self.widgets[node.name] = w
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown control type '{node.control_type}'", node.line
+                )
         elif isinstance(node, SetControlProperty):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             val = self.eval(node.value, env)
-            if node.prop == "text":
+            if node.prop in ("text", "caption", "label"):
                 widget.config(text=str(val))
-            elif node.prop == "caption":
-                widget.config(text=str(val))
-            elif node.prop == "label":
-                lbl = tk.Label(widget.master, text=str(val))
-                lbl.pack(pady=1)
         elif isinstance(node, WhenClicked):
             widget = self.widgets.get(node.control)
             if widget is None:
@@ -2192,6 +2221,17 @@ class Interpreter:
                 except SEPLError as e:
                     messagebox.showerror("SEPL Error", e.format())
             widget.config(command=handler)
+        elif isinstance(node, WhenEntered):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            def enter_handler(event=None, node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    messagebox.showerror("SEPL Error", e.format())
+            widget.bind("<Return>", enter_handler)
         elif isinstance(node, CreateLayout):
             parent = self._find_window(self.current_window_name or "mainWindow")
             if node.layout_type == "vertical":
@@ -2223,6 +2263,15 @@ class Interpreter:
             layout = self.layouts.get(node.layout)
             if layout is not None:
                 layout.pack(in_=win)
+        elif isinstance(node, RunEventLoop):
+            if tk is None:
+                raise SEPLRuntimeError(
+                    "tkinter is not available in this environment", node.line
+                )
+            win_name = node.name or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            win.deiconify()
+            win.mainloop()
         # Database
         elif isinstance(node, CreateTable):
             conn = self._get_db(node.database, env)
@@ -2470,7 +2519,10 @@ class Interpreter:
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            return widget.get()
+            try:
+                return widget.get()
+            except AttributeError:
+                return widget.cget("text")
         if isinstance(node, Convert):
             val = self.eval(node.value, env)
             try:
