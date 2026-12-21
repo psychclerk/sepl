@@ -10,6 +10,7 @@ import os
 import math
 import time
 import datetime
+import importlib
 import sqlite3
 import shutil
 from dataclasses import dataclass, field
@@ -84,7 +85,7 @@ KEYWORDS = {
     # files
     "read", "the", "file", "write", "append", "exists",
     # modules
-    "use",
+    "use", "import",
     # types
     "convert",
     # oop
@@ -99,6 +100,18 @@ KEYWORDS = {
     "is", "change", "query", "parameters",
     # common
     "with", "default", "value", "current", "directory",
+    # output colors and screen
+    "cls", "red", "green", "blue", "yellow", "magenta", "cyan",
+    "white", "black", "gray", "brightred", "brightgreen", "brightblue",
+    "brightyellow", "brightmagenta", "brightcyan", "brightwhite",
+}
+
+ANSI_COLORS = {
+    "black": 30, "red": 31, "green": 32, "yellow": 33,
+    "blue": 34, "magenta": 35, "cyan": 36, "white": 37,
+    "gray": 90, "brightblack": 90, "brightred": 91, "brightgreen": 92,
+    "brightyellow": 93, "brightblue": 94, "brightmagenta": 95,
+    "brightcyan": 96, "brightwhite": 97,
 }
 
 
@@ -245,6 +258,24 @@ class ConstantDef(Node):
 @dataclass
 class Say(Node):
     value: Node
+    color: Optional[str] = None
+
+
+@dataclass
+class ImportModule(Node):
+    name: str
+    alias: Optional[str] = None
+
+
+@dataclass
+class FromImport(Node):
+    module: str
+    names: List[Tuple[str, Optional[str]]]
+
+
+@dataclass
+class Cls(Node):
+    pass
 
 
 @dataclass
@@ -775,7 +806,20 @@ class Parser:
             if kw == "say":
                 self.advance()
                 expr = self.parse_expression()
-                return Say(line, expr)
+                color = None
+                if (self.match_keyword("in")
+                        and self.peek(1).type == "KEYWORD"
+                        and str(self.peek(1).value).lower() in ANSI_COLORS):
+                    self.advance()
+                    color = self.advance().value
+                return Say(line, expr, color)
+            if kw == "import":
+                return self.parse_import()
+            if kw == "from":
+                return self.parse_from_import()
+            if kw == "cls":
+                self.advance()
+                return Cls(line)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -1337,6 +1381,38 @@ class Parser:
         msg = self.parse_expression()
         return Raise(line, msg)
 
+    def parse_import(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("import")
+        name = self.expect_name().value
+        alias = None
+        if self.match_keyword("as"):
+            self.consume_keyword("as")
+            alias = self.expect_name().value
+        return ImportModule(line, name, alias)
+
+    def parse_from_import(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("from")
+        module = self.expect_name().value
+        self.consume_keyword("import")
+        if self.peek().type == "OP" and self.peek().value == "*":
+            self.advance()
+            return FromImport(line, module, [("*", None)])
+        names = []
+        while True:
+            name = self.expect_name().value
+            alias = None
+            if self.match_keyword("as"):
+                self.consume_keyword("as")
+                alias = self.expect_name().value
+            names.append((name, alias))
+            if self.peek().type == "PUNCT" and self.peek().value == ",":
+                self.advance()
+            else:
+                break
+        return FromImport(line, module, names)
+
     def parse_when(self) -> Node:
         line = self.peek().line
         self.consume_keyword("when")
@@ -1732,6 +1808,43 @@ class SEPLObject:
         return self.methods.get(name)
 
 
+def _wrap_py_value(value: Any) -> Any:
+    if callable(value) and not isinstance(value, type):
+        return PyCallable(value, getattr(value, "__name__", "callable"))
+    return value
+
+
+class PyCallable:
+    def __init__(self, fn: Any, name: str):
+        self.fn = fn
+        self.name = name
+
+    def call(self, args: List[Any], kwargs: Dict[str, Any]) -> Any:
+        try:
+            result = self.fn(*args, **kwargs)
+        except (TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+            raise SEPLRuntimeError(
+                f"Error calling Python function '{self.name}': {e}"
+            )
+        return _wrap_py_value(result)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self.call(list(args), kwargs)
+
+
+class PyModule:
+    def __init__(self, module: Any, name: str):
+        self.module = module
+        self.name = name
+
+    def get_attr(self, attr: str) -> Any:
+        if not hasattr(self.module, attr):
+            raise SEPLRuntimeError(
+                f"Python module '{self.name}' has no attribute '{attr}'"
+            )
+        return _wrap_py_value(getattr(self.module, attr))
+
+
 class Interpreter:
     def __init__(self):
         self.globals: Dict[str, Any] = {}
@@ -1809,7 +1922,43 @@ class Interpreter:
             self.constants.add(node.name)
         elif isinstance(node, Say):
             val = self.eval(node.value, env)
-            self.stdout_fn(self._to_text(val))
+            text = self._to_text(val)
+            if node.color:
+                code = ANSI_COLORS.get(node.color)
+                if code is not None:
+                    text = f"\033[{code}m{text}\033[0m"
+            self.stdout_fn(text)
+        elif isinstance(node, Cls):
+            self.stdout_fn("\033[2J\033[H", end="", flush=True)
+        elif isinstance(node, ImportModule):
+            try:
+                mod = importlib.import_module(node.name)
+            except ImportError as e:
+                raise SEPLRuntimeError(
+                    f"Cannot import Python module '{node.name}': {e}", node.line,
+                    correction="Check the module name or install it first"
+                )
+            env[node.alias or node.name] = PyModule(mod, node.name)
+        elif isinstance(node, FromImport):
+            try:
+                mod = importlib.import_module(node.module)
+            except ImportError as e:
+                raise SEPLRuntimeError(
+                    f"Cannot import Python module '{node.module}': {e}", node.line,
+                    correction="Check the module name or install it first"
+                )
+            if node.names and node.names[0][0] == "*":
+                for attr in dir(mod):
+                    if not attr.startswith("_"):
+                        env[attr] = _wrap_py_value(getattr(mod, attr))
+            else:
+                for name, alias in node.names:
+                    if not hasattr(mod, name):
+                        raise SEPLRuntimeError(
+                            f"Python module '{node.module}' has no attribute '{name}'",
+                            node.line
+                        )
+                    env[alias or name] = _wrap_py_value(getattr(mod, name))
         elif isinstance(node, FileWrite):
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
@@ -2355,6 +2504,8 @@ class Interpreter:
             return os.path.exists(path)
         if isinstance(node, AttributeAccess):
             obj = self.eval(node.obj, env)
+            if isinstance(obj, PyModule):
+                return obj.get_attr(node.attr)
             if isinstance(obj, dict) and node.attr in obj:
                 return obj[node.attr]
             if isinstance(obj, SEPLObject):
@@ -2402,6 +2553,11 @@ class Interpreter:
                     f"Method '{node.method}' not found on object", node.line
                 )
             return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+        if isinstance(obj, PyModule):
+            attr = obj.get_attr(node.method)
+            if isinstance(attr, PyCallable):
+                return attr.call(pos_args, kw_args)
+            return attr
         if isinstance(obj, dict) and node.method in obj:
             return obj[node.method]
         raise SEPLRuntimeError(
@@ -2530,6 +2686,12 @@ class Interpreter:
                         f"Method '{node.name}' not found on object '{node.module}'", node.line
                     )
                 return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+            py = env.get(node.module) if node.module in env else self.globals.get(node.module)
+            if isinstance(py, PyModule):
+                attr = py.get_attr(node.name)
+                if isinstance(attr, PyCallable):
+                    return attr.call(pos_args, kw_args)
+                return attr
             raise SEPLRuntimeError(
                 f"'{node.module}' is neither a loaded module nor an object", node.line
             )
@@ -2541,6 +2703,10 @@ class Interpreter:
 
         if node.name in self.tasks:
             return self.call_task(self.tasks[node.name], pos_args, kw_args, env, node.line)
+
+        callee = env.get(node.name) if node.name in env else self.globals.get(node.name)
+        if isinstance(callee, PyCallable):
+            return callee.call(pos_args, kw_args)
 
         raise SEPLRuntimeError(
             f"The task `{node.name}` has not been defined.", node.line

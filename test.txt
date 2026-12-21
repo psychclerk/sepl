@@ -514,7 +514,39 @@ lowerCamelCaseVar = lowerCamelCaseVar + "!"
 check(lowerCamelCaseVar == "good!", "lowerCamelCase identifier")
 
 Note that ============================================================
-Note that SECTION 18: Program result
+Note that SECTION 18: Colors, cls and Python imports
+Note that ============================================================
+
+say "--- Section 18: Colors, cls, Python imports ---"
+
+say "This line is red" in red
+say "This line is green" in green
+say "This line is cyan" in cyan
+say "This line is bright yellow" in brightyellow
+cls
+
+import math
+check(math.sqrt(16) == 4, "python module qualified call")
+check(math.floor(3.7) == 3, "python module second call")
+
+piCheck = math.pi
+check(piCheck > 3.14 and piCheck < 3.15, "python module attribute")
+
+import os as operatingSystem
+check(length(operatingSystem.getcwd()) > 0, "python import with alias")
+
+from math import sqrt
+check(sqrt(25) == 5, "python from-import")
+
+from math import sqrt as root, floor as floorFn
+check(root(81) == 9, "python from-import with alias")
+check(floorFn(9.2) == 9, "python from-import multiple names")
+
+from string import capwords
+check(capwords("hello sepl") == "Hello Sepl", "python from-import string module")
+
+Note that ============================================================
+Note that SECTION 19: Program result
 Note that ============================================================
 
 say ""
