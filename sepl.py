@@ -619,6 +619,7 @@ class WhenClicked(Node):
 class CreateLayout(Node):
     layout_type: str
     name: str
+    parent: Optional[str] = None
 
 
 @dataclass
@@ -652,6 +653,7 @@ class WhenChanged(Node):
 @dataclass
 class MenuCreate(Node):
     name: str
+    label: Optional[str] = None
 
 
 @dataclass
@@ -659,6 +661,7 @@ class MenuItemDef(Node):
     menu: str
     label: str
     body: List[Node]
+    shortcut: Optional[str] = None
 
 
 @dataclass
@@ -1217,6 +1220,12 @@ class Parser:
         body = self.parse_block()
         return ForEach(line, var, coll, body)
 
+    def _parse_layout_parent(self) -> Optional[str]:
+        if self.match_keyword("in") and self.peek(1).type in ("IDENT", "KEYWORD"):
+            self.consume_keyword("in")
+            return self.expect_name().value
+        return None
+
     def parse_create(self) -> Node:
         line = self.peek().line
         self.consume_keyword("create")
@@ -1235,27 +1244,36 @@ class Parser:
         if self.match_keyword("a", "menu", "called"):
             self.consume_keyword("a", "menu", "called")
             name = self.expect_name().value
-            return MenuCreate(line, name)
+            label = None
+            if self.match_keyword("saying"):
+                self.consume_keyword("saying")
+                label = self.expect("STRING").value
+            return MenuCreate(line, name, label)
         if self.match_keyword("a", "vertical", "layout", "called"):
             self.consume_keyword("a", "vertical", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "vertical", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "vertical", name, parent)
         if self.match_keyword("a", "horizontal", "layout", "called"):
             self.consume_keyword("a", "horizontal", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "horizontal", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "horizontal", name, parent)
         if self.match_keyword("a", "grid", "layout", "called"):
             self.consume_keyword("a", "grid", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "grid", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "grid", name, parent)
         if self.match_keyword("a", "scrollable", "layout", "called"):
             self.consume_keyword("a", "scrollable", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "scrollable", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "scrollable", name, parent)
         if self.match_keyword("a", "tab", "layout", "called"):
             self.consume_keyword("a", "tab", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "tab", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "tab", name, parent)
         if self.match_keyword("a", "table", "called"):
             self.consume_keyword("a", "table", "called")
             tname = self.expect("IDENT").value
@@ -1401,10 +1419,14 @@ class Parser:
             if self.match_keyword("a", "menu", "item", "saying"):
                 self.consume_keyword("a", "menu", "item", "saying")
                 text = self.expect("STRING").value
+                shortcut = None
+                if self.match_keyword("with", "shortcut"):
+                    self.consume_keyword("with", "shortcut")
+                    shortcut = self.expect("STRING").value
                 self.consume_keyword("to")
                 menu = self.expect_name().value
                 body = self.parse_block()
-                return MenuItemDef(line, menu, text, body)
+                return MenuItemDef(line, menu, text, body, shortcut)
             if self.match_keyword("a", "menu", "separator"):
                 self.consume_keyword("a", "menu", "separator")
                 self.consume_keyword("to")
@@ -2598,20 +2620,30 @@ class Interpreter:
             else:
                 widget.Bind(events[wtype], change_handler)
         elif isinstance(node, CreateLayout):
-            win = self._find_window(self.current_window_name or "mainWindow")
-            base = win.GetSizer()
-            if base is None:
-                base = wx.BoxSizer(wx.VERTICAL)
-                win.SetSizer(base)
+            if node.parent and node.parent in self.layouts:
+                parent_entry = self.layouts[node.parent]
+                if parent_entry["sizer"] is None:
+                    raise SEPLRuntimeError(
+                        f"Cannot nest a layout in tab layout '{node.parent}'; add a tab first",
+                        node.line
+                    )
+                owner = parent_entry["container"]
+                base = parent_entry["sizer"]
+            else:
+                owner = self._find_window(self.current_window_name or "mainWindow")
+                base = owner.GetSizer()
+                if base is None:
+                    base = wx.BoxSizer(wx.VERTICAL)
+                    owner.SetSizer(base)
             if node.layout_type == "tab":
-                container = wx.Notebook(win)
+                container = wx.Notebook(owner)
                 self.layouts[node.name] = {"container": container, "sizer": None}
             else:
                 if node.layout_type == "scrollable":
-                    container = wx.ScrolledWindow(win)
+                    container = wx.ScrolledWindow(owner)
                     container.SetScrollRate(10, 10)
                 else:
-                    container = wx.Panel(win)
+                    container = wx.Panel(owner)
                 if node.layout_type in ("vertical", "scrollable"):
                     sizer = wx.BoxSizer(wx.VERTICAL)
                 elif node.layout_type == "horizontal":
@@ -2620,7 +2652,9 @@ class Interpreter:
                     sizer = wx.GridSizer(0, 2, 4, 4)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
-            base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+            if node.layout_type == "tab":
+                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
             entry = self.layouts.get(node.layout)
             widget = self.widgets.get(node.item)
@@ -2652,13 +2686,16 @@ class Interpreter:
                 menubar = wx.MenuBar()
                 win.SetMenuBar(menubar)
             menu = wx.Menu()
-            menubar.Append(menu, node.name)
+            menubar.Append(menu, node.label or node.name)
             self.menus[node.name] = menu
         elif isinstance(node, MenuItemDef):
             menu = self.menus.get(node.menu)
             if menu is None:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
-            item = menu.Append(-1, node.label)
+            label = node.label
+            if node.shortcut:
+                label = label + "\t" + node.shortcut
+            item = menu.Append(-1, label)
             def menu_handler(event, node=node, env=env):
                 try:
                     for n in node.body:

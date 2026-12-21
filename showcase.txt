@@ -14,45 +14,51 @@ set its title to "SEPL GUI Showcase"
 set its size to 720 by 560
 
 Note that ---- Menu bar ----
-Note that Each menu is a top-level cascade; menu items take an
-Note that indented block that runs when the item is chosen.
+Note that `saying` sets the visible label; a leading & marks the
+Note that keyboard mnemonic (Alt+F opens File). `with shortcut`
+Note that attaches a keyboard accelerator like Ctrl+O.
 
-create a menu called fileMenu
-add a menu item saying "Open file" to fileMenu:
+create a menu called fileMenu saying "&File"
+add a menu item saying "&Open file..." with shortcut "Ctrl+O" to fileMenu:
     pickedFile = the file to open
     set statusLabel caption to "Opened: " + pickedFile
-add a menu item saying "Save file" to fileMenu:
+add a menu item saying "&Save file..." with shortcut "Ctrl+S" to fileMenu:
     saveFile = the file to save
     set statusLabel caption to "Saved to: " + saveFile
 add a menu separator to fileMenu
-add a menu item saying "Exit" to fileMenu:
+add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
 
-create a menu called dialogsMenu
-add a menu item saying "Pick a folder" to dialogsMenu:
+create a menu called dialogsMenu saying "&Dialogs"
+add a menu item saying "Pick a &folder..." to dialogsMenu:
     pickedFolder = the folder to choose
     set statusLabel caption to "Folder: " + pickedFolder
-add a menu item saying "Pick a color" to dialogsMenu:
+add a menu item saying "Pick a &color..." to dialogsMenu:
     pickedColor = the color to choose
     set statusLabel caption to "Color: " + pickedColor
-add a menu item saying "About" to dialogsMenu:
+add a menu item saying "&About" to dialogsMenu:
     show an info saying "SEPL GUI Showcase - Structured English Programming Language"
 
 Note that ---- Header ----
 
 add a heading saying "SEPL GUI Showcase" to mainWindow
 
-Note that ---- Text input ----
-Note that Text boxes hold one line; text areas hold many.
+Note that ---- Name row: horizontal box ----
+Note that A horizontal layout arranges its controls left to right.
 
 create a vertical layout called formLayout
-add a label called nameLabel to formLayout
-set nameLabel caption to "Your name:"
-add a text box called nameBox to formLayout
+create a horizontal layout called nameRow in formLayout
+add a label called nameLabel to nameRow
+set nameLabel caption to "Your name: "
+add a text box called nameBox to nameRow
 set nameBox text to "Ada"
-add a label called greetingLabel to formLayout
+add a label called greetingLabel to nameRow
+set greetingLabel caption to ""
+
+Note that ---- Multi-line text ----
+
 add a text area called notesArea to formLayout
-set notesArea text to "Multi-line text area. Everything you set here can be read back with: text in notesArea"
+set notesArea text to "Multi-line text area. Everything set here can be read back with: text in notesArea"
 
 Note that ---- Choices ----
 Note that Checkboxes hold true/false, dropdowns pick one of many,
@@ -82,13 +88,15 @@ add a progress bar called progressBar to formLayout
 set progressBar value to 40
 add a separator to formLayout
 
-Note that ---- Status and buttons ----
+Note that ---- Status and button row: horizontal box ----
+Note that Both buttons sit side by side inside a horizontal layout.
 
-add a label called statusLabel to formLayout
+create a horizontal layout called buttonRow in formLayout
+add a label called statusLabel to buttonRow
 set statusLabel caption to "Ready. Interact with the controls above."
-add a button called greetButton to formLayout
+add a button called greetButton to buttonRow
 set greetButton caption to "Greet me"
-add a button called dialogsButton to formLayout
+add a button called dialogsButton to buttonRow
 set dialogsButton caption to "Run dialogs demo"
 
 Note that ---- Tabs ----

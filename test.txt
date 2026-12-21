@@ -632,6 +632,7 @@ if guiAvailable:
 
 if guiAvailable:
     create a tab layout called guiTestTabs
+    create a horizontal layout called guiRow in guiTestWindow
     add a text area called guiArea to guiTestWindow
     set guiArea text to "area content"
     check(text in guiArea == "area content", "gui textarea read")
@@ -656,6 +657,15 @@ if guiAvailable:
     set guiProgress value to 80
     check(value in guiProgress == 80, "gui progressbar value")
     add a separator to guiTestWindow
+    add a button called guiRowButton to guiRow
+    add a label called guiRowLabel to guiRow
+    set guiRowLabel caption to "in a row"
+    create a menu called guiMenu saying "&File"
+    add a menu item saying "&New" with shortcut "Ctrl+N" to guiMenu:
+        say "new chosen"
+    add a menu separator to guiMenu
+    add a menu item saying "E&xit" with shortcut "Ctrl+Q" to guiMenu:
+        close the window guiTestWindow
     add a tab called guiTab saying "Settings" to guiTestTabs
     add a button called guiTabButton to guiTab
     when guiCheckbox is changed:
