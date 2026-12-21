@@ -2696,14 +2696,14 @@ class Interpreter:
                 self.widgets[node.name] = w
             elif node.control_type == "listview":
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
-                sizer.Add(w, 0, plain, 4)
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
                                 style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
                                 size=(-1, 130))
                 w.AddRoot("root")
-                sizer.Add(w, 0, plain, 4)
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "separator":
                 w = wx.StaticLine(container)
