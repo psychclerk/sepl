@@ -1,0 +1,678 @@
+# SEPL — the Simple English Programming Language
+
+SEPL is a small programming language that reads like plain English.
+It is made for beginners, hobbyists and anyone who wants to write a
+program — including full windowed (GUI) programs — without learning
+complex symbols first.
+
+SEPL is one single Python file (`sepl.py`). If you have Python 3.11
+or newer, you can run SEPL programs today.
+
+---
+
+## 1. Quick start
+
+```
+python sepl.py hello.se
+```
+
+A hello world looks like this:
+
+```
+say "Hello, world!"
+```
+
+That is it. Save the line in a file ending in `.se` (or `.txt`) and run it.
+
+Want a window with a button?
+
+```
+create a window called mainWin
+add a button called helloBtn to mainWin
+set helloBtn caption to "Say hello"
+when helloBtn is clicked:
+    say "Hello from the button!"
+show mainWin
+run the event loop
+```
+
+---
+
+## 2. The rules of the language
+
+These few rules explain almost everything:
+
+- **One instruction per line.** Blocks use **indentation** (4 spaces), like Python.
+- **Comments** start with `#`. A line that begins with `Note that ...` is also a comment.
+- **Text (strings)** are written in `"double quotes"`. Special characters like
+  `\n` are **not** processed inside strings — write `newline()` instead:
+  ```
+  say "Line one" + newline() + "Line two"
+  ```
+- **Lists start counting at 1.** `item 1 in myList` is the first item.
+- **Variables** are created by assignment: `age = 10`. There is no `set x to y`
+  for plain variables — just use `x = y`.
+- **Constants** never change once defined:
+  ```
+  define 3.14159 as piValue
+  ```
+
+---
+
+## 3. Showing output and asking input
+
+```
+say "Hello"                        # print a line
+say "Important!" in red            # print in color (also: green, blue, yellow,
+                                   # cyan, magenta, white, black, gray, and
+                                   # bright... versions of each)
+cls                                # clear the console screen
+```
+
+In a console program you can ask a question and read the answer:
+
+```
+ask "What is your name?"
+say "Nice to meet you, " + answer
+
+ask for a number called age
+say age + 1
+```
+
+The typed answer lands in the variable `answer` (or in the variable you
+named with `ask for a number called ...`).
+
+---
+
+## 4. Making decisions
+
+```
+if age >= 18:
+    say "You are an adult"
+otherwise:
+    say "You are a child"
+```
+
+You can chain conditions:
+
+```
+if score > 90:
+    say "Grade A"
+otherwise if score > 50:
+    say "Grade B"
+otherwise:
+    say "Try again"
+```
+
+Comparisons: `==` (equal), `!=` (not equal), `>`, `<`, `>=`, `<=`.
+Logic words: `and`, `or`, `not`.
+
+---
+
+## 5. Repeating things
+
+```
+repeat 5 times:
+    say "Hello"
+
+count = 1
+repeat while count <= 3:
+    say count
+    count = count + 1
+
+repeat until count == 10:
+    count = count + 1
+```
+
+Loop through a list or dictionary:
+
+```
+for each fruit in fruitList:
+    say fruit
+
+for each key in ageByName:
+    say key + " is " + ageByName[key] + " years old"
+```
+
+Inside any loop:
+
+- `skip this repetition` — jump to the next turn
+- `stop repeating` — leave the loop
+
+---
+
+## 6. Tasks (functions)
+
+```
+define a task called addNumbers:
+    receive firstNumber
+    receive secondNumber with default value 0
+    return firstNumber + secondNumber
+
+total = addNumbers(3, 4)         # returns 7
+total = addNumbers(3, secondNumber = 4)   # named arguments work too
+```
+
+Call a task without using its result:
+
+```
+call addNumbers(3, 4)
+```
+
+---
+
+## 7. Lists and dictionaries
+
+Lists:
+
+```
+fruitList = ["apple", "banana", "cherry"]
+add "orange" to fruitList
+remove "banana" from fruitList
+say item 1 in fruitList            # apple
+say count(fruitList)               # 3
+say first(fruitList)               # apple
+say last(fruitList)                # cherry (last item)
+say indexOf(fruitList, "cherry")   # 2 (0 means "not found")
+```
+
+Dictionaries (key → value pairs):
+
+```
+ageByName = {"Anika": 10, "Rahul": 12}
+add key "Meera" with value 11 to ageByName
+remove key "Anika" from ageByName
+say "Anika" from ageByName         # read a value (gives nothing if missing)
+say ageByName["Rahul"]             # also reads a value
+```
+
+---
+
+## 8. Text helpers
+
+```
+length("hello")           # 5
+uppercase("hi")           # "HI"
+lowercase("HI")           # "hi"
+trim("  hi  ")            # "hi"
+split("a,b,c", ",")       # ["a", "b", "c"]
+replace("hi all", "all", "world")   # "hi world"
+contains("hello", "ell")  # true
+startsWith("hello", "he") # true
+endsWith("hello", "lo")   # true
+position("hello", "l")    # 3 (first match, 0 if absent)
+substring("hello", 2, 3)  # "ell" (start, how many)
+```
+
+---
+
+## 9. Numbers, dates and time
+
+```
+absolute(-5)        # 5
+round(3.7)          # 4
+minimum(3, 9)       # 3
+maximum(3, 9)       # 9
+squareRoot(144)     # 12.0
+
+today()             # "2026-12-22"
+currentTime()       # "2026-12-22T16:20:33.123456"
+addDays(today(), 7) # one week later
+
+startTime = clock()
+... do work ...
+say clock() - startTime + " seconds"    # measure time
+```
+
+Conversions:
+
+```
+convert "42" to number      # 42
+convert 99 to text          # "99"
+convert "true" to boolean   # true
+```
+
+`wait 2` pauses the program for 2 seconds. `exit` stops the program.
+
+---
+
+## 10. Files and folders
+
+```
+write "hello" to the file "note.txt"
+append "more" to the file "note.txt"
+noteText = read the file "note.txt"
+if the file "note.txt" exists:
+    say "It is there"
+
+copyFile("a.txt", "b.txt")
+moveFile("a.txt", "b.txt")
+deleteFile("b.txt")
+fileSize("a.txt")
+isFile("a.txt")
+isDirectory("docs")
+listDirectory(".")            # list a folder
+makeDirectory("docs")
+removeDirectory("docs")
+currentDirectory()
+changeDirectory("docs")
+baseName("/home/me/note.txt")   # "note.txt"
+```
+
+---
+
+## 11. Databases (SQLite)
+
+```
+schoolDatabase = open the database "school.db"
+
+create a table called students in schoolDatabase:
+    add a text column called studentName
+    add a number column called studentAge
+
+add a new students to schoolDatabase with studentName = "Anika", studentAge = 10
+add a new students to schoolDatabase with studentName = "Rahul", studentAge = 12
+
+query schoolDatabase with "SELECT * FROM students WHERE studentAge > ?" parameters [10]
+say number of items in queryResult
+
+allStudents = find all students in schoolDatabase
+for each student in allStudents:
+    say student.studentName
+
+change the students.studentAge to 11      # updates the current database
+```
+
+Queries use `?` placeholders and a `parameters [...]` list — this keeps
+your database safe from SQL injection.
+
+---
+
+## 12. Classes and objects
+
+```
+define a class called Student:
+    give it a property called studentName
+    give it a property called studentAge
+
+    define a task called greet:
+        receive prefix with default value "Hi"
+        return prefix + " " + studentName
+```
+
+Use it:
+
+```
+create a Student called studentOne
+studentOne.studentName = "Anika"
+say studentOne.greet()               # Hi Anika
+```
+
+Constructors and inheritance:
+
+```
+define a class called Person:
+    give it a property called personName
+
+    constructor:
+        receive personName
+        say "Person created: " + personName
+
+define a class called Employee extends Person:
+    give it a property called employeeId
+
+create an Employee called employeeOne("Anika")
+employeeOne.employeeId = "E001"
+```
+
+---
+
+## 13. Modules and importing
+
+Split your program into files, or use Python modules:
+
+SEPL module files (a file called `mathematics.se` in the same folder):
+
+```
+define a task called square:
+    receive value
+    return value * value
+```
+
+Use it:
+
+```
+use the mathematics module
+say mathematics.square(6)      # 36
+```
+
+Python modules:
+
+```
+import math
+say math.sqrt(144)
+
+from datetime import datetime
+say datetime.now()
+
+from math import *             # import everything
+```
+
+---
+
+## 14. Errors: try, raise, and error codes
+
+```
+try:
+    result = 10 / 0
+if an error occurs:
+    say "Something went wrong"
+
+try:
+    badValue = convert "notanumber" to number
+if an error occurs as errorMessage:
+    say "That failed: " + errorMessage
+
+raise an error saying "custom error"
+```
+
+When something goes wrong, SEPL prints a clear report and also writes it
+to a file called **`errors.log`** next to your program:
+
+```
+[E2000] SEPL Error: The name `undefinedVariable` has not been defined.
+  Line: 2
+  Column: 8
+  Expected: Assign a value to the variable before using it
+  Source:
+    1 | define a task called innerTask:
+  > 2 |     x = undefinedVariable + 1
+    3 |
+       |        ^
+  Call stack:
+    in task 'innerTask' (line 5)
+    in task 'outerTask' (line 7)
+```
+
+- The **`[Exxxx]` code** tells you the kind of problem:
+  - `E1xxx` — the program text could not be understood (syntax)
+  - `E2000` — a name was not defined; `E2001` — a task was not found
+  - `E2010` — divided by zero; `E2020` — wrong type (number expected)
+  - `E2100` — other runtime problem; `E3000` — GUI element problem
+  - `E5000` — the error was raised by the program itself
+- The **source block** shows the lines around the problem with `>` and a caret `^`.
+- The **call stack** shows which task called which task.
+- In GUI programs the same report appears in a dialog with a **Copy** button,
+  and it is printed to the console and saved to `errors.log`.
+
+---
+
+## 15. GUI programs
+
+SEPL ships with a full desktop GUI (wxPython). Run GUI programs the same
+way: `python sepl.py myapp.se`. A window opens when you call
+`run the event loop`.
+
+### The three golden rules
+
+1. **`create`** is used **only** for windows and layouts.
+2. **`add`** is used for **every other GUI element** — controls, tabs,
+   menus, toolbars, statusbars.
+3. **`when`** is used for **every event binding** — buttons, boxes,
+   lists, and windows too.
+
+### Windows
+
+```
+create a window called mainWin
+set its title to "My App"
+set its size to 800 by 600
+center the window mainWin
+set mainWin position to 100 by 50      # move it (left, top)
+autofit the window mainWin             # resize to fit the contents
+show mainWin                            # windows start hidden
+run the event loop                      # keeps the app open
+```
+
+### Layouts (arranging things)
+
+Layouts stack things vertically, lay them out horizontally, use a grid,
+scroll, or make notebook tabs:
+
+```
+create a vertical layout called mainCol in mainWin
+create a horizontal layout called buttonRow in mainCol
+create a grid layout called formGrid in mainCol
+create a scrollable layout called scrollArea in mainCol
+create a tab layout called sections in mainCol
+add a tab called tab1 saying "Details" to sections
+```
+
+Everything added to a vertical layout stacks top to bottom; a horizontal
+layout places things side by side. Elements can be aligned:
+
+```
+add a button called okBtn to buttonRow aligned right
+```
+
+(`aligned left`, `aligned right`, `aligned center`, `aligned top`,
+`aligned bottom`.)
+
+### Widgets
+
+```
+add a label called greeting to mainCol
+set greeting caption to "Welcome!"
+add a heading saying "Big title" to mainCol
+add a text box called nameBox to mainCol
+add a text area called notesBox to mainCol
+add a button called okBtn to mainCol
+add a checkbox called agreeBox to mainCol
+add a dropdown called fruitChoice to mainCol
+set fruitChoice items to ["Apple", "Banana", "Cherry"]
+add a slider called volumeSlider to mainCol
+add a spinner called countSpinner to mainCol
+add a progress bar called downloadBar to mainCol
+set downloadBar value to 40
+add a list called colorList to mainCol
+set colorList items to ["Red", "Green", "Blue"]
+add a list view called priceList to mainCol
+add a column saying "Item" to priceList
+add a column saying "Price" to priceList
+add a row with ["Apples", "1.20"] to priceList
+add a tree called categoryTree to mainCol
+add a branch called fruitsBranch saying "Fruits" to categoryTree
+add a leaf saying "Apple" to fruitsBranch
+add a separator to mainCol
+```
+
+Reading and changing widgets:
+
+```
+say text in nameBox                # what the user typed
+say value in agreeBox              # true/false for a checkbox
+say value in volumeSlider          # number for slider/spinner/progressbar
+say value in fruitChoice           # the chosen item
+say selection in colorList         # the selected item in a list
+
+set nameBox text to "type here"
+set okBtn caption to "Go"
+set downloadBar value to 80
+set colorList items to ["Cyan", "Magenta"]
+set greeting font to "Arial" size 14 bold italic
+set greeting background to "yellow"
+show greeting
+```
+
+### Menus, toolbar, statusbar
+
+```
+add a menu called fileMenu saying "&File"
+add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
+    say "Open clicked!"
+add a submenu called recentsMenu saying "&Recent files" to fileMenu
+add a menu separator to fileMenu
+
+add a toolbar called mainToolbar on mainWin
+add a tool called saveTool saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
+    call doSave()
+add a separator to mainToolbar
+
+add a statusbar called statusBar on mainWin with 2 fields
+set statusBar text to "Ready"
+set statusBar text to "Saved!" in field 2
+```
+
+The `&` marks the Alt-shortcut letter (`&File` shows as "File" with Alt+F).
+Toolbar icons are built in: `"file"`, `"open"`, `"save"`, `"save-as"`,
+`"quit"`, `"run"`, `"delete"` and more.
+
+### Events — `when`
+
+Use `when ... is ...:` with any event word:
+
+```
+when okBtn is clicked:
+    say "Clicked!"
+
+when nameBox is entered:            # user pressed Enter in the box
+    say "You typed: " + text in nameBox
+
+when agreeBox is changed:
+    say value in agreeBox
+
+when nameBox is focused:
+when nameBox is unfocused:
+when okBtn is doubleclicked:
+when nameBox is keypressed:
+when mainWin is resized:
+when mainWin is closed:             # runs before the window closes
+```
+
+For code editors there are also `textchanged` (fires after the user stops
+typing) and `caretmoved` (fires when the cursor moves):
+
+```
+when myEditor is caretmoved:
+    say caret line in myEditor
+    say caret column in myEditor
+```
+
+The **Tab key** moves the keyboard focus between the controls of a window,
+like in any professional application.
+
+### Dialogs and message boxes
+
+```
+name = ask a question saying "What is your name?"
+answer = ask ok cancel saying "Continue?"
+answer = ask yes no cancel saying "Save changes?"
+answer = ask retry cancel saying "Retry?"
+answer = ask for text saying "Enter a value"
+answer = ask for a number saying "How many?"
+answer = ask for password saying "Password:"
+answer = ask for long text saying "Describe the issue:"
+answer = ask from choices ["Red", "Green", "Blue"] saying "Pick one:"
+pickedFile = the file to open
+saveFile = the file to save
+
+show an info saying "All done!"
+show a warning saying "Careful!"
+show an error saying "That went wrong"
+```
+
+The `ask yes no cancel` dialogs return `"yes"`, `"no"` or `"cancel"`.
+
+### The code editor widget
+
+A full programming editor (Scintilla) with line numbers, code folding,
+and syntax highlighting:
+
+```
+add a code editor called codeBox to mainCol
+set codeBox theme to "monokai"        # light, dark, monokai, qbasic
+set codeBox language to "python"      # sepl, python, plaintext, markdown
+set codeBox font to "Courier New" size 12
+say caret line in codeBox
+say caret column in codeBox
+go to line 10 in codeBox
+undo in codeBox
+redo in codeBox
+cut in codeBox
+copy in codeBox
+paste in codeBox
+select all in codeBox
+```
+
+### The markdown viewer and web view
+
+```
+add a markdown viewer called docView to mainCol
+set docView text to "# Hello — this **renders**."
+add a web view called webView to mainCol
+set webView text to "<html><body><h1>Embedded HTML</h1></body></html>"
+set webView text to "https://mistral.ai"      # loads a web page
+```
+
+---
+
+## 16. Running programs and the JIT compiler
+
+```
+python sepl.py program.se          # run normally
+python sepl.py --jit program.se    # compile to Python first, then run
+python sepl.py --debug program.se  # show full Python tracebacks on errors
+```
+
+`--jit` translates the SEPL program into a real Python file
+(`program_jit.py`) and runs it — typically 8 to 9 times faster for heavy
+loops. Statements the compiler does not know simply fall back to the
+interpreter, so everything works the same.
+
+You can also run other programs from your code:
+
+```
+call runProgram("tools/helper.se")    # run another SEPL file
+call runJIT("bench.se")               # run another file with the JIT
+```
+
+A program's working folder is the folder the program file lives in, so
+files and databases are created beside it.
+
+---
+
+## 17. The programs in this repository
+
+| File | What it is |
+|---|---|
+| `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
+| `test.txt` | The regression suite (114 checks); run it after any change |
+| `showcase.txt` | A windowed tour of the whole GUI API |
+| `editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
+| `bench.se` | A speed benchmark; prints the total time |
+
+Try the editor — it is a real application built with SEPL:
+
+```
+python sepl.py editor.se
+```
+
+It has multiple tabs, themes, syntax highlighting, a function navigator,
+find & replace, recents, and can run your programs (with or without the
+JIT) from its toolbar.
+
+---
+
+## 18. Good to know (small print)
+
+- Reserved words that cannot be variable names include `items`, `text`
+  and `query`.
+- List and dictionary counting starts at **1**, and `indexOf` gives `0`
+  when something is not found.
+- Strings do not process `\n` — use `newline()`.
+- After running a GUI program you can close the app normally (window X
+  or an Exit menu item); SEPL cleans up all its windows.
+- Errors are never silent: they appear on screen, on the console, and in
+  `errors.log`.
+
+Happy coding!

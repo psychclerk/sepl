@@ -3925,6 +3925,9 @@ class Interpreter:
             if wtype == "listview":
                 if widget.GetColumnCount() == 0:
                     widget.AppendColumn("Items")
+                ncols = widget.GetColumnCount()
+                if len(texts) > ncols:
+                    texts = texts[:ncols]
                 row = widget.InsertItem(widget.GetItemCount(), texts[0])
                 for col in range(1, len(texts)):
                     widget.SetItem(row, col, texts[col])
