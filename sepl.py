@@ -3121,12 +3121,20 @@ class Interpreter:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(0)
+                w.SetTabWidth(4)
+                w.SetUseTabs(False)
                 self.editor_state[new_name] = {"theme": "light", "language": "sepl"}
                 self._apply_editor_theme(w, "light", "sepl")
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
-                def _syntax_pass_range(first_line, last_line, w=w):
-                    import re as _re
+                import re as _re_mod
+                _re_def = _re_mod.compile(
+                    r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)")
+                _re_call = _re_mod.compile(
+                    r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()")
+
+                def _syntax_pass_range(first_line, last_line, w=w,
+                                       re_def=_re_def, re_call=_re_call):
                     if last_line < first_line:
                         return
                     last_line = min(last_line, w.GetLineCount() - 1)
@@ -3139,14 +3147,11 @@ class Interpreter:
                     for ln in range(first_line, last_line + 1):
                         line_start = w.PositionFromLine(ln)
                         text = w.GetLine(ln)
-                        for m in _re.finditer(
-                                r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)",
-                                text):
+                        for m in re_def.finditer(text):
                             w.SetIndicatorCurrent(0)
                             w.IndicatorFillRange(line_start + m.start(2),
                                                  len(m.group(2)))
-                        for m in _re.finditer(
-                                r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()", text):
+                        for m in re_call.finditer(text):
                             w.SetIndicatorCurrent(1)
                             w.IndicatorFillRange(line_start + m.start(1),
                                                  len(m.group(1)))
@@ -3378,7 +3383,10 @@ class Interpreter:
                     )
                 state = self.editor_state.setdefault(tname, {})
                 state["theme"] = name_l
-                self._apply_editor_theme(widget, name_l, state.get("language"))
+                self._apply_editor_theme(widget, name_l,
+                                         state.get("language"),
+                                         state.get("font_name"),
+                                         state.get("font_size"))
             elif node.prop == "language":
                 lname = self._resolve_widget_name(node.control, env)
                 import wx.stc as stc
@@ -3399,7 +3407,9 @@ class Interpreter:
                 state["language"] = lang_l
                 widget.SetProperty("fold", "1")
                 widget.SetProperty("fold.compact", "0")
-                self._apply_editor_theme(widget, state.get("theme", "light"), lang_l)
+                self._apply_editor_theme(widget, state.get("theme", "light"), lang_l,
+                                         state.get("font_name"),
+                                         state.get("font_size"))
             elif node.prop == "title" and wtype == "notebook":
                 widget.SetPageText(widget.GetSelection(), str(val))
             elif node.prop == "items":
@@ -3647,19 +3657,16 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
             wtype = self.widget_types.get(wname, "")
             if wtype in ("codeeditor", "markdowneditor"):
-                import wx.stc as stc
+                state = self.editor_state.setdefault(wname, {})
                 if node.font_name:
-                    widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, node.font_name)
+                    state["font_name"] = node.font_name
                 if node.size is not None:
-                    widget.StyleSetSize(stc.STC_STYLE_DEFAULT,
-                                        int(self.eval(node.size, env)))
-                if node.bold:
-                    widget.StyleSetBold(stc.STC_STYLE_DEFAULT, True)
-                if node.italic:
-                    widget.StyleSetItalic(stc.STC_STYLE_DEFAULT, True)
-                widget.StyleClearAll()
-                widget.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
-                widget.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour("#8fbe8f"))
+                    state["font_size"] = int(self.eval(node.size, env))
+                self._apply_editor_theme(widget,
+                                         state.get("theme", "light"),
+                                         state.get("language", "sepl"),
+                                         state.get("font_name"),
+                                         state.get("font_size"))
                 return
             if node.size is not None:
                 font = wx.Font(
@@ -4142,13 +4149,16 @@ class Interpreter:
             out.append("</ul>")
         return "<html><body>" + "".join(out) + "</body></html>"
 
-    def _apply_editor_theme(self, widget: Any, theme: str, language: Optional[str]):
+    def _apply_editor_theme(self, widget: Any, theme: str,
+                            language: Optional[str],
+                            font_name: Optional[str] = None,
+                            font_size: Optional[int] = None):
         import wx.stc as stc
         preset = EDITOR_THEMES.get(theme, EDITOR_THEMES["light"])
         widget.StyleSetBackground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["bg"]))
         widget.StyleSetForeground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["fg"]))
-        widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, "Courier New")
-        widget.StyleSetSize(stc.STC_STYLE_DEFAULT, 12)
+        widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, font_name or "Courier New")
+        widget.StyleSetSize(stc.STC_STYLE_DEFAULT, font_size or 12)
         widget.StyleClearAll()
         widget.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_bg"]))
         widget.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_fg"]))
@@ -4173,6 +4183,25 @@ class Interpreter:
         else:
             widget.SetLexer(stc.STC_LEX_NULL)
             widget.SetKeyWords(0, "")
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEROPEN,
+                            stc.STC_MARK_BOXMINUS,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDER, stc.STC_MARK_BOXPLUS,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERSUB, stc.STC_MARK_VLINE,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERTAIL,
+                            stc.STC_MARK_LCORNER,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEREND,
+                            stc.STC_MARK_BOXPLUSCONNECTED,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEROPENMID,
+                            stc.STC_MARK_BOXMINUSCONNECTED,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERMIDTAIL,
+                            stc.STC_MARK_TCORNER,
+                            preset["gutter_fg"], preset["gutter_bg"])
         if preset["bg"].lower() in ("#ffffff", "white"):
             widget.SetCaretForeground(wx.Colour("black"))
         else:
@@ -4260,33 +4289,25 @@ class Interpreter:
                 obj.properties[k] = local[k]
 
     def eval(self, node: Node, env: Dict[str, Any]) -> Any:
-        if isinstance(node, Literal):
-            return node.value
-        if isinstance(node, Identifier):
-            if node.name in env:
-                return env[node.name]
-            if node.name in self.globals:
-                return self.globals[node.name]
+        t = type(node)
+        if t is Identifier:
+            name = node.name
+            if name in env:
+                return env[name]
+            g = self.globals
+            if name in g:
+                return g[name]
             raise SEPLRuntimeError(
-                f"The name `{node.name}` has not been defined.", node.line,
+                f"The name `{name}` has not been defined.", node.line,
                 correction="Assign a value to the variable before using it"
             )
-        if isinstance(node, BinOp):
+        if t is Literal:
+            return node.value
+        if t is BinOp:
             return self.eval_binop(node, env)
-        if isinstance(node, UnaryOp):
-            if node.op == "not":
-                return not self._truthy(self.eval(node.operand, env))
-            if node.op == "-":
-                return -self.eval(node.operand, env)
-        if isinstance(node, ListLiteral):
-            return [self.eval(i, env) for i in node.items]
-        if isinstance(node, DictLiteral):
-            return {self.eval(k, env): self.eval(v, env) for k, v in node.items}
-        if isinstance(node, CallExpr):
+        if t is CallExpr:
             return self.eval_call(node, env)
-        if isinstance(node, MethodCall):
-            return self.eval_method_call(node, env)
-        if isinstance(node, ListAccess):
+        if t is ListAccess:
             lst = self.eval(node.target, env)
             idx = int(self.eval(node.index, env)) - 1
             if idx < 0 or idx >= len(lst):
@@ -4294,6 +4315,21 @@ class Interpreter:
                     f"Item {idx+1} does not exist in this list.", node.line
                 )
             return lst[idx]
+        if t is UnaryOp:
+            if node.op == "not":
+                return not self._truthy(self.eval(node.operand, env))
+            if node.op == "-":
+                return -self.eval(node.operand, env)
+        if t is ListLiteral:
+            ev = self.eval
+            return [ev(i, env) for i in node.items]
+        if t is DictLiteral:
+            ev = self.eval
+            return {ev(k, env): ev(v, env) for k, v in node.items}
+        if t is MethodCall:
+            return self.eval_method_call(node, env)
+        if isinstance(node, Literal):
+            return node.value
         if isinstance(node, ListFirst):
             lst = self.eval(node.target, env)
             if not lst:
@@ -4701,8 +4737,9 @@ class Interpreter:
             return self._truthy(self.eval(node.left, env)) and self._truthy(self.eval(node.right, env))
         if op == "or":
             return self._truthy(self.eval(node.left, env)) or self._truthy(self.eval(node.right, env))
-        left = self.eval(node.left, env)
-        right = self.eval(node.right, env)
+        ev = self.eval
+        left = ev(node.left, env)
+        right = ev(node.right, env)
         try:
             if op == "+":
                 if isinstance(left, str) or isinstance(right, str):
@@ -4919,6 +4956,7 @@ STDLIB = {
     "minimum": lambda a, b: min(a, b),
     "maximum": lambda a, b: max(a, b),
     "squareRoot": lambda x: math.sqrt(x),
+    "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
     "uppercase": lambda s: str(s).upper(),
@@ -5092,6 +5130,15 @@ class JITCompiler:
             return self.expr_call(node)
         return self.fallback_e(node)
 
+    def cond_expr(self, node):
+        if isinstance(node, BinOp) and node.op in (
+                "==", "!=", "<", ">", "<=", ">=", "contains",
+                "hasKey", "and", "or"):
+            return self.expr(node)
+        if isinstance(node, UnaryOp) and node.op == "not":
+            return self.expr(node)
+        return "_jit_truthy(%s)" % self.expr(node)
+
     def expr_call(self, node):
         if node.module:
             return self.fallback_e(node)
@@ -5123,8 +5170,8 @@ class JITCompiler:
         elif isinstance(node, If):
             first = True
             for cond, body in node.branches:
-                self.line("%s _jit_truthy(%s):" %
-                          ("if" if first else "elif", self.expr(cond)))
+                self.line("%s %s:" %
+                          ("if" if first else "elif", self.cond_expr(cond)))
                 first = False
                 self.depth += 1
                 if body:
@@ -5157,7 +5204,7 @@ class JITCompiler:
                 self.line("pass")
             self.depth -= 1
         elif isinstance(node, RepeatWhile):
-            self.line("while _jit_truthy(%s):" % self.expr(node.condition))
+            self.line("while %s:" % self.cond_expr(node.condition))
             self.depth += 1
             if node.body:
                 for n in node.body:
@@ -5166,7 +5213,7 @@ class JITCompiler:
                 self.line("pass")
             self.depth -= 1
         elif isinstance(node, RepeatUntil):
-            self.line("while not _jit_truthy(%s):" % self.expr(node.condition))
+            self.line("while not %s:" % self.cond_expr(node.condition))
             self.depth += 1
             if node.body:
                 for n in node.body:
