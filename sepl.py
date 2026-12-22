@@ -4452,8 +4452,10 @@ class Interpreter:
         t = type(node)
         if t is Identifier:
             name = node.name
-            if name in env:
+            try:
                 return env[name]
+            except KeyError:
+                pass
             g = self.globals
             if name in g:
                 return g[name]
@@ -4846,6 +4848,26 @@ class Interpreter:
                         args: List[Any], kwargs: Dict[str, Any],
                         env: Dict[str, Any], line: int) -> Dict[str, Any]:
         local = {}
+        if not kwargs:
+            nparams = len(params)
+            if len(args) > nparams:
+                raise SEPLRuntimeError(
+                    f"Too many arguments: expected at most {len(params)}, got {len(args)}",
+                    line
+                )
+            i = 0
+            nargs = len(args)
+            for pname, default in params:
+                if i < nargs:
+                    local[pname] = args[i]
+                    i += 1
+                elif default is None:
+                    raise SEPLRuntimeError(
+                        f"Missing argument for parameter '{pname}'", line
+                    )
+                else:
+                    local[pname] = self.eval(default, env)
+            return local
         param_names = [p for p, _ in params]
         if len(args) > len(params):
             raise SEPLRuntimeError(
@@ -4884,8 +4906,9 @@ class Interpreter:
         bound = self._bind_arguments(method.params, args, kwargs, env, line)
         local.update(bound)
         try:
+            exec_ = self.execute
             for n in method.body:
-                self.execute(n, local)
+                exec_(n, local)
         except ReturnSignal as r:
             return r.value
         for k in obj.properties:
@@ -4896,12 +4919,41 @@ class Interpreter:
     def eval_binop(self, node: BinOp, env: Dict[str, Any]) -> Any:
         op = node.op
         if op == "and":
-            return self._truthy(self.eval(node.left, env)) and self._truthy(self.eval(node.right, env))
+            return bool(self.eval(node.left, env)) and bool(self.eval(node.right, env))
         if op == "or":
-            return self._truthy(self.eval(node.left, env)) or self._truthy(self.eval(node.right, env))
+            return bool(self.eval(node.left, env)) or bool(self.eval(node.right, env))
         ev = self.eval
-        left = ev(node.left, env)
-        right = ev(node.right, env)
+        gl = self.globals
+        ln = node.left
+        if type(ln) is Identifier:
+            name = ln.name
+            try:
+                left = env[name]
+            except KeyError:
+                if name in gl:
+                    left = gl[name]
+                else:
+                    raise SEPLRuntimeError(
+                        f"The name `{name}` has not been defined.", ln.line,
+                        correction="Assign a value to the variable before using it"
+                    )
+        else:
+            left = ev(ln, env)
+        rn = node.right
+        if type(rn) is Identifier:
+            name = rn.name
+            try:
+                right = env[name]
+            except KeyError:
+                if name in gl:
+                    right = gl[name]
+                else:
+                    raise SEPLRuntimeError(
+                        f"The name `{name}` has not been defined.", rn.line,
+                        correction="Assign a value to the variable before using it"
+                    )
+        else:
+            right = ev(rn, env)
         try:
             if op == "+":
                 if isinstance(left, str) or isinstance(right, str):
@@ -5007,8 +5059,9 @@ class Interpreter:
         env = env or self.globals
         local_env = self._bind_arguments(task.params, args, kwargs, env, line)
         try:
+            exec_ = self.execute
             for n in task.body:
-                self.execute(n, local_env)
+                exec_(n, local_env)
         except ReturnSignal as r:
             return r.value
         return None
