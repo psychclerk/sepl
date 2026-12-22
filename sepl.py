@@ -3221,13 +3221,15 @@ class Interpreter:
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
         elif isinstance(node, RemoveTab):
-            nb_entry = self.layouts.get(node.notebook)
+            tab_name = self._resolve_new_name(node.name, env)
+            nb_name = self._resolve_target_name(node.notebook, env)
+            nb_entry = self.layouts.get(nb_name)
             nb = nb_entry["container"] if nb_entry else None
             if not isinstance(nb, wx.Notebook):
                 raise SEPLRuntimeError(
-                    f"'{node.notebook}' is not a tab layout", node.line
+                    f"'{nb_name}' is not a tab layout", node.line
                 )
-            page = self.layouts.get(node.name, {}).get("container")
+            page = self.layouts.get(tab_name, {}).get("container")
             idx = None
             for i in range(nb.GetPageCount()):
                 if nb.GetPage(i) is page:
@@ -3235,7 +3237,7 @@ class Interpreter:
                     break
             if idx is None:
                 raise SEPLRuntimeError(
-                    f"No tab called '{node.name}' in '{node.notebook}'", node.line
+                    f"No tab called '{tab_name}' in '{nb_name}'", node.line
                 )
             for wname, w in list(self.widgets.items()):
                 if isinstance(w, wx.Window):
