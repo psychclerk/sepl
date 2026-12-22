@@ -89,6 +89,7 @@ KEYWORDS = {
     "use", "import",
     # editing
     "undo", "redo", "cut", "copy", "paste", "select",
+    "aligned", "center",
     # types
     "convert",
     # oop
@@ -640,6 +641,12 @@ class AddControl(Node):
     name: str
     window_or_layout: str
     text: Optional[str] = None
+    align: Optional[str] = None
+
+
+@dataclass
+class CenterWindow(Node):
+    name: str
 
 
 @dataclass
@@ -1142,6 +1149,12 @@ class Parser:
                 self.advance()
                 var = self.expect("IDENT").value
                 return ListSort(line, var, reverse=True)
+            if kw == "center":
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                wname = self.expect_name().value
+                return CenterWindow(line, wname)
             if kw in ("undo", "redo", "cut", "copy", "paste"):
                 self.advance()
                 self.consume_keyword("in")
@@ -1605,6 +1618,15 @@ class Parser:
         self.pos = save
         raise SEPLParseError("Unknown 'create' form", line)
 
+    def _with_align(self, node):
+        if self.match_keyword("aligned"):
+            self.consume_keyword("aligned")
+            word = str(self.advance().value).lower()
+            if word in ("centered", "centred", "centre"):
+                word = "center"
+            node.align = word
+        return node
+
     def parse_add(self) -> Node:
         line = self.peek().line
         self.consume_keyword("add")
@@ -1633,52 +1655,52 @@ class Parser:
                 text = self.expect("STRING").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "heading", "", win, text)
+                return self._with_align(AddControl(line, "heading", "", win, text))
             if (self.match_keyword("a", "code", "editor", "called")
                     or self.match_keyword("a", "scintilla", "editor", "called")):
                 self.consume_keyword("a", "code", "editor", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "codeeditor", name, win)
+                return self._with_align(AddControl(line, "codeeditor", name, win))
             if (self.match_keyword("a", "markdown", "viewer", "called")
                     or self.match_keyword("a", "markdown", "view", "called")):
                 self.consume_keyword("a", "markdown", "viewer", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "markdownviewer", name, win)
+                return self._with_align(AddControl(line, "markdownviewer", name, win))
             if (self.match_keyword("a", "web", "view", "called")
                     or self.match_keyword("a", "webview", "called")):
                 self.consume_keyword("a", "web", "view", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "webview", name, win)
+                return self._with_align(AddControl(line, "webview", name, win))
             if self.match_keyword("a", "text", "box", "called"):
                 self.consume_keyword("a", "text", "box", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "textbox", name, win)
+                return self._with_align(AddControl(line, "textbox", name, win))
             if self.match_keyword("a", "button", "called"):
                 self.consume_keyword("a", "button", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "button", name, win)
+                return self._with_align(AddControl(line, "button", name, win))
             if self.match_keyword("a", "label", "called"):
                 self.consume_keyword("a", "label", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "label", name, win)
+                return self._with_align(AddControl(line, "label", name, win))
             if self.match_keyword("a", "text", "area", "called"):
                 self.consume_keyword("a", "text", "area", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "textarea", name, target)
+                return self._with_align(AddControl(line, "textarea", name, target))
             if self.match_keyword("a", "checkbox", "called"):
                 self.consume_keyword("a", "checkbox", "called")
                 name = self.expect_name().value
@@ -1688,42 +1710,42 @@ class Parser:
                     text = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "checkbox", name, target, text)
+                return self._with_align(AddControl(line, "checkbox", name, target, text))
             if self.match_keyword("a", "dropdown", "called"):
                 self.consume_keyword("a", "dropdown", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "dropdown", name, target)
+                return self._with_align(AddControl(line, "dropdown", name, target))
             if self.match_keyword("a", "list", "called"):
                 self.consume_keyword("a", "list", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "listbox", name, target)
+                return self._with_align(AddControl(line, "listbox", name, target))
             if self.match_keyword("a", "slider", "called"):
                 self.consume_keyword("a", "slider", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "slider", name, target)
+                return self._with_align(AddControl(line, "slider", name, target))
             if self.match_keyword("a", "spinner", "called"):
                 self.consume_keyword("a", "spinner", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "spinner", name, target)
+                return self._with_align(AddControl(line, "spinner", name, target))
             if self.match_keyword("a", "progress", "bar", "called"):
                 self.consume_keyword("a", "progress", "bar", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "progressbar", name, target)
+                return self._with_align(AddControl(line, "progressbar", name, target))
             if self.match_keyword("a", "separator"):
                 self.consume_keyword("a", "separator")
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "separator", "", target)
+                return self._with_align(AddControl(line, "separator", "", target))
             if self.match_keyword("a", "tab", "called"):
                 self.consume_keyword("a", "tab", "called")
                 name = self.expect_name().value
@@ -1731,7 +1753,7 @@ class Parser:
                 text = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "tab", name, target, text)
+                return self._with_align(AddControl(line, "tab", name, target, text))
             if self.match_keyword("a", "menu", "item", "saying"):
                 self.consume_keyword("a", "menu", "item", "saying")
                 text = self.expect("STRING").value
@@ -1772,13 +1794,13 @@ class Parser:
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "listview", name, target)
+                return self._with_align(AddControl(line, "listview", name, target))
             if self.match_keyword("a", "tree", "called"):
                 self.consume_keyword("a", "tree", "called")
                 name = self.expect_name().value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return AddControl(line, "tree", name, target)
+                return self._with_align(AddControl(line, "tree", name, target))
             if self.match_keyword("a", "branch"):
                 self.consume_keyword("a", "branch")
                 name = None
@@ -1918,6 +1940,12 @@ class Parser:
                 self.consume_keyword("by")
                 h = self.parse_expression()
                 return SetWindowProperty(line, "__current__", "size", (w, h))
+            if prop == "position":
+                self.consume_keyword("to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return SetWindowProperty(line, "__current__", "position", (w, h))
             self.consume_keyword("to")
             val = self.parse_expression()
             return SetWindowProperty(line, "__current__", prop, val)
@@ -1979,6 +2007,12 @@ class Parser:
                 self.consume_keyword("title", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "title", val)
+            if self.match_keyword("position", "to"):
+                self.consume_keyword("position", "to")
+                x = self.parse_expression()
+                self.consume_keyword("by")
+                y = self.parse_expression()
+                return SetWindowProperty(line, name, "position", (x, y))
             if self.match_keyword("width", "to"):
                 self.consume_keyword("width", "to")
                 val = self.parse_expression()
@@ -3026,6 +3060,13 @@ class Interpreter:
                 wv = int(self.eval(w, env))
                 hv = int(self.eval(h, env))
                 win.SetClientSize(wv, hv)
+            elif node.prop == "position":
+                w, h = node.value
+                wv = int(self.eval(w, env))
+                hv = int(self.eval(h, env))
+                win.Move(wv, hv)
+        elif isinstance(node, CenterWindow):
+            self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
         elif isinstance(node, AddControl):
@@ -3311,6 +3352,27 @@ class Interpreter:
                 )
             if new_name and node.control_type != "tab":
                 self.widget_types[new_name] = node.control_type
+            if node.align and sizer is not None and sizer.GetChildren():
+                sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
+                a = node.align
+                vertical = sizer.GetOrientation() == wx.VERTICAL
+                hflags = {"left": wx.ALIGN_LEFT,
+                          "right": wx.ALIGN_RIGHT,
+                          "center": wx.ALIGN_CENTER_HORIZONTAL}
+                vflags = {"top": wx.ALIGN_TOP,
+                          "bottom": wx.ALIGN_BOTTOM}
+                if a in hflags:
+                    if not vertical:
+                        sitem.SetProportion(1)
+                    sitem.SetFlag((sitem.GetFlag()
+                                   & ~(wx.ALIGN_MASK | wx.EXPAND))
+                                  | hflags[a])
+                elif a in vflags:
+                    if vertical:
+                        sitem.SetProportion(1)
+                    sitem.SetFlag((sitem.GetFlag()
+                                   & ~(wx.ALIGN_MASK | wx.EXPAND))
+                                  | vflags[a])
             if isinstance(container, wx.Panel) and container.GetSizer() is not None:
                 parent_nb = container.GetParent()
                 if isinstance(parent_nb, wx.Notebook):
