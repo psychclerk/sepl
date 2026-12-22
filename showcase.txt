@@ -166,6 +166,26 @@ add a tab called aboutTab saying "About" to mainTabs
 add a label called aboutLabel to aboutTab
 set aboutLabel caption to "SEPL - Structured English Programming Language"
 
+Note that ---- Code editor tab ----
+Note that A Scintilla-based code editor with wrapping enabled.
+
+add a tab called codeTab saying "Code" to mainTabs
+add a code editor called codeEditor to codeTab
+set codeEditor text to "print('Hello from the SEPL code editor')"
+
+Note that ---- Markdown and web tabs ----
+
+add a tab called markdownTab saying "Markdown" to mainTabs
+add a markdown editor called markdownEditor to markdownTab
+set markdownEditor text to "# Heading"
+
+Note that ---- Web tab ----
+Note that The web view renders HTML in the window.
+
+add a tab called webTab saying "Web" to mainTabs
+add a web view called webView to webTab
+set webView text to "<html><body><h1>SEPL WebView</h1><p>Embedded HTML.</p></body></html>"
+
 Note that ---- Events ----
 Note that clicked fires on buttons, entered fires on Enter in a
 Note that text box, changed fires when a choice or number moves.

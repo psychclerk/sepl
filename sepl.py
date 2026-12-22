@@ -17,6 +17,10 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, List, Dict, Tuple
 try:
     import wx
+    try:
+        import wx.html2
+    except Exception:
+        pass
 except ImportError:
     wx = None
 
@@ -1516,6 +1520,26 @@ class Parser:
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
                 return AddControl(line, "heading", "", win, text)
+            if (self.match_keyword("a", "code", "editor", "called")
+                    or self.match_keyword("a", "scintilla", "editor", "called")):
+                self.consume_keyword("a", "code", "editor", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "codeeditor", name, win)
+            if self.match_keyword("a", "markdown", "editor", "called"):
+                self.consume_keyword("a", "markdown", "editor", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "markdowneditor", name, win)
+            if (self.match_keyword("a", "web", "view", "called")
+                    or self.match_keyword("a", "webview", "called")):
+                self.consume_keyword("a", "web", "view", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return AddControl(line, "webview", name, win)
             if self.match_keyword("a", "text", "box", "called"):
                 self.consume_keyword("a", "text", "box", "called")
                 name = self.expect("IDENT").value
@@ -2791,7 +2815,36 @@ class Interpreter:
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
+            elif node.control_type in ("codeeditor", "markdowneditor"):
+                try:
+                    import wx.stc as stc
+                except ImportError:
+                    raise SEPLRuntimeError("wx.stc is not available", node.line)
+                w = stc.StyledTextCtrl(container)
+                w.SetWrapMode(1)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[node.name] = w
+                self.widget_types[node.name] = node.control_type
+                return
+            elif node.control_type == "webview":
+                if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
+                    raise SEPLRuntimeError(
+                        "WebView is not available in this environment", node.line,
+                        correction="WebView needs webkit2gtk on Linux (apt install libwebkit2gtk)"
+                    )
+                w = wx.html2.WebView.New(container)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[node.name] = w
+                self.widget_types[node.name] = node.control_type
+                return
             elif node.control_type == "tree":
+                w = wx.TreeCtrl(container,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                size=(-1, 130))
+                w.AddRoot("root")
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[node.name] = w
+
                 w = wx.TreeCtrl(container,
                                 style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
                                 size=(-1, 130))
@@ -2823,7 +2876,8 @@ class Interpreter:
             wtype = self.widget_types.get(node.control, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
-                if wtype in ("textbox", "textarea", "dropdown"):
+                if wtype in ("textbox", "textarea", "dropdown",
+                             "codeeditor", "markdowneditor"):
                     widget.SetValue(str(val))
                 elif wtype == "statusbar":
                     widget.SetStatusText(str(val))
@@ -3004,6 +3058,8 @@ class Interpreter:
                 values = [values]
             texts = [self._to_text(v) for v in values]
             if wtype == "listview":
+                if widget.GetColumnCount() == 0:
+                    widget.AppendColumn("Items")
                 row = widget.InsertItem(widget.GetItemCount(), texts[0])
                 for col in range(1, len(texts)):
                     widget.SetItem(row, col, texts[col])
@@ -3535,7 +3591,8 @@ class Interpreter:
                 if not selected.IsOk() or selected == widget.GetRootItem():
                     return None
                 return widget.GetItemText(selected)
-            if wtype in ("textbox", "textarea", "dropdown"):
+            if wtype in ("textbox", "textarea", "dropdown",
+                         "codeeditor", "markdowneditor"):
                 return widget.GetValue()
             if wtype in ("label", "button"):
                 return widget.GetLabel()
