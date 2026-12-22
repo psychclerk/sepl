@@ -35,6 +35,7 @@ add a code editor called edit4 to tab4
 create a vertical layout called navCol in mainRow
 add a label called navLabel to navCol
 set navLabel caption to "Functions:"
+add a text box called searchFilter to navCol
 add a list called navList to navCol
 set edit1 theme to "monokai"
 set edit1 language to "python"
@@ -148,6 +149,19 @@ when fileTabs is changed:
 
 # ---- function navigator ----
 
+when searchFilter is changed:
+    queryText = text in searchFilter
+    filtered = []
+    filteredLines = []
+    i = 1
+    for each fname in navItems:
+        if queryText == "" or contains(fname, queryText):
+            add fname to filtered
+            add item i in navLines to filteredLines
+        i = i + 1
+    set navList items to filtered
+    navLines = filteredLines
+
 when navList is changed:
     picked = value in navList
     if picked != "":
@@ -161,13 +175,14 @@ when navList is changed:
 define a task called showFindReplace:
     create a window called findWindow
     set its title to "Find and Replace"
-    set its size to 440 by 220
-    add a label called findLabel to findWindow
-    set findLabel caption to "Find what:"
-    add a text box called findBox to findWindow
-    add a label called replLabel to findWindow
-    set replLabel caption to "Replace with:"
-    add a text box called replBox to findWindow
+    create a horizontal layout called findRow in findWindow
+    add a label called findLabel to findRow
+    set findLabel caption to "Find what: "
+    add a text box called findBox to findRow
+    create a horizontal layout called replRow in findWindow
+    add a label called replLabel to replRow
+    set replLabel caption to "Replace with: "
+    add a text box called replBox to replRow
     create a horizontal layout called frRow in findWindow
     add a button called findNextBtn to frRow
     set findNextBtn caption to "Find next"
@@ -177,6 +192,7 @@ define a task called showFindReplace:
     set replaceAllBtn caption to "Replace all"
     add a button called closeFindBtn to frRow
     set closeFindBtn caption to "Done"
+    autofit the window findWindow
     when findNextBtn is clicked:
         needle = text in findBox
         if needle == "":
@@ -296,5 +312,6 @@ bind edit4 to textchanged:
     set statusBar text to "Modified"
     call refreshNav()
 
+call refreshNav()
 show editorWindow
 run the event loop

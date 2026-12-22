@@ -662,6 +662,10 @@ class ReadSelection(Node):
     control: str
 
 @dataclass
+class AutofitWindow(Node):
+    window: str
+
+@dataclass
 class GotoLine(Node):
     control: str
     line_node: Node
@@ -1163,6 +1167,13 @@ class Parser:
                 return Assign(line, name, value)
 
         if tok.type == "IDENT":
+            if (tok.value == "autofit"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                name = self.expect_name().value
+                return AutofitWindow(line, name)
             if (tok.value == "go" and self.peek(1).type == "KEYWORD"
                     and self.peek(1).value == "to"):
                 self.advance()
@@ -2769,6 +2780,7 @@ class Interpreter:
         elif isinstance(node, CreateWindow):
             self._ensure_app(node.line)
             frame = wx.Frame(None, title="SEPL")
+            frame.SetBackgroundColour(wx.Colour(240, 240, 240))
             frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
             frame.Show(False)
             self.windows[node.name] = frame
@@ -2832,7 +2844,11 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                sizer.Add(w, 0, plain, 4)
+                if sizer.GetOrientation() == wx.VERTICAL:
+                    sizer.Add(w, 1, expand, 4)
+                else:
+                    w.SetMinSize((240, -1))
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=node.name)
@@ -2855,8 +2871,8 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "listbox":
-                w = wx.ListBox(container, size=(-1, 110))
-                sizer.Add(w, 0, plain, 4)
+                w = wx.ListBox(container, size=(200, 110))
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "slider":
                 w = wx.Slider(container, value=0, minValue=0, maxValue=100,
@@ -3121,6 +3137,7 @@ class Interpreter:
                     owner.SetSizer(base)
             if node.layout_type == "tab":
                 container = wx.Notebook(owner)
+                container.SetBackgroundColour(wx.Colour(240, 240, 240))
                 self.widgets[node.name] = container
                 self.widget_types[node.name] = "notebook"
                 self.layouts[node.name] = {"container": container, "sizer": None}
@@ -3130,6 +3147,7 @@ class Interpreter:
                     container.SetScrollRate(10, 10)
                 else:
                     container = wx.Panel(owner)
+                container.SetBackgroundColour(wx.Colour(240, 240, 240))
                 if node.layout_type in ("vertical", "scrollable"):
                     sizer = wx.BoxSizer(wx.VERTICAL)
                 elif node.layout_type == "horizontal":
@@ -3138,7 +3156,10 @@ class Interpreter:
                     sizer = wx.GridSizer(0, 2, 4, 4)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
-                base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+                if node.layout_type == "tab":
+                    base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                else:
+                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
@@ -3525,6 +3546,8 @@ class Interpreter:
                 widget.Bind(wx.EVT_TREE_SEL_CHANGED, handler)
             elif wtype == "notebook":
                 widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, handler)
+            elif wtype in ("textbox", "textarea", "codeeditor"):
+                widget.Bind(wx.EVT_TEXT, handler)
             else:
                 raise SEPLRuntimeError(
                     f"'{name}' does not support changed events", line
@@ -3696,6 +3719,10 @@ class Interpreter:
         else:
             widget.SetLexer(stc.STC_LEX_NULL)
             widget.SetKeyWords(0, "")
+        if preset["bg"].lower() in ("#ffffff", "white"):
+            widget.SetCaretForeground(wx.Colour("black"))
+        else:
+            widget.SetCaretForeground(wx.Colour("white"))
         widget.Colourise(0, widget.GetTextLength())
         widget.StartStyling(0)
 
@@ -3860,6 +3887,13 @@ class Interpreter:
                     return None
                 return widget.GetString(sel)
             return widget.GetLabel()
+        if isinstance(node, AutofitWindow):
+            win = self._find_window(node.window)
+            sizer = win.GetSizer()
+            if sizer is not None:
+                sizer.Fit(win)
+                sizer.SetSizeHints(win)
+            return None
         if isinstance(node, GotoLine):
             node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
