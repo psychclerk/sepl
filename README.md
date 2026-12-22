@@ -10,7 +10,41 @@ or newer, you can run SEPL programs today.
 
 ---
 
-## 1. Quick start
+## 1. Installation and quick start
+
+### What you need
+
+1. **Python 3.11 or newer** — get it from [python.org](https://www.python.org/downloads/)
+   (on Windows, tick "Add Python to PATH" during setup).
+2. **wxPython** — needed **only for GUI programs** (windows, buttons, the
+   editor). Install it once with pip:
+   ```
+   pip install wxPython
+   ```
+   Everything else SEPL uses (SQLite databases, dates, files, math, ...)
+   is already built into Python — there is nothing else to install.
+
+Notes:
+
+- **Windows:** `pip install wxPython` gives you a ready-made wheel.
+- **macOS:** the same command works (use the Python from python.org).
+- **Linux:** the pip wheel may need to build; many distributions offer an
+  equivalent package instead, for example:
+  ```
+  sudo apt install python3-wxgtk4.0        # Debian/Ubuntu
+  sudo dnf install python3-wxpython4       # Fedora
+  ```
+
+To check that wxPython installed correctly:
+
+```
+python -c "import wx; print(wx.version())"
+```
+
+### Get SEPL and run it
+
+Download the SEPL folder (or `git clone https://github.com/psychclerk/sepl.git`),
+then:
 
 ```
 python sepl.py hello.se
@@ -23,6 +57,13 @@ say "Hello, world!"
 ```
 
 That is it. Save the line in a file ending in `.se` (or `.txt`) and run it.
+
+A good first check that everything is installed correctly:
+
+```
+python sepl.py test.txt          # should end with: ALL TESTS PASSED
+python sepl.py editor.se         # opens the built-in code editor (GUI)
+```
 
 Want a window with a button?
 
