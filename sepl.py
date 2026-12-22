@@ -4666,7 +4666,19 @@ class Interpreter:
                 widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif event_word in generic:
-                widget.Bind(generic[event_word], handler)
+                if event_word in ("resized", "keypressed"):
+                    def passthrough_handler(event, handler=handler):
+                        try:
+                            handler(event)
+                        except Exception as exc:
+                            self._handle_event_exception(exc)
+                        try:
+                            event.Skip()
+                        except Exception:
+                            pass
+                    widget.Bind(generic[event_word], passthrough_handler)
+                else:
+                    widget.Bind(generic[event_word], handler)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown event '{event_word}'", line,
