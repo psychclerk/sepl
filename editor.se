@@ -10,6 +10,7 @@
 
 tabFiles = [""]
 tabSaved = [""]
+tabEditors = ["edit1"]
 currentTab = 1
 currentEditor = "edit1"
 findPos = 0
@@ -96,6 +97,7 @@ define a task called addTab:
     set edName theme to "monokai"
     add "" to tabFiles
     add "" to tabSaved
+    add edName to tabEditors
     set fileTabs value to tabCount
     set fileTabs title to "untitled " + tabCount
     currentTab = tabCount
@@ -155,7 +157,7 @@ define a task called openPath:
     if alreadyOpen > 0:
         set fileTabs value to alreadyOpen
         currentTab = alreadyOpen
-        currentEditor = "edit" + alreadyOpen
+        currentEditor = item alreadyOpen in tabEditors
     otherwise:
         call addTab()
     set currentEditor text to read the file p
@@ -211,10 +213,49 @@ define a task called actionRun:
     set statusBar text to "Running " + currentFile + "..."
     call runProgram(currentFile)
 
+define a task called actionCloseTab:
+    if count(tabFiles) == 1:
+        set currentEditor text to ""
+        set item 1 in tabFiles to ""
+        set item 1 in tabSaved to ""
+        set fileTabs title to "untitled 1"
+        call markSaved()
+        set statusBar text to "New tab"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+        if answer == "yes":
+            call doSave()
+        if answer == "cancel":
+            return
+    tabName = "tab" + currentTab
+    remove a tab called tabName from fileTabs
+    newFiles = []
+    newSaved = []
+    newEds = []
+    idx = 1
+    for each f in tabFiles:
+        if idx != currentTab:
+            add f to newFiles
+            add item idx in tabSaved to newSaved
+            add item idx in tabEditors to newEds
+        idx = idx + 1
+    tabFiles = newFiles
+    tabSaved = newSaved
+    tabEditors = newEds
+    if currentTab > count(tabFiles):
+        currentTab = count(tabFiles)
+    set fileTabs value to currentTab
+    currentEditor = item currentTab in tabEditors
+    call updateTitle()
+    call refreshNav()
+    call updateCaret()
+    set statusBar text to "Closed tab " + tabName
+
 define a task called actionExit:
     tabNo = 1
     for each openFile in tabFiles:
-        exitEditor = "edit" + tabNo
+        exitEditor = item tabNo in tabEditors
         if openFile != "" and item tabNo in tabSaved != text in exitEditor:
             answer = ask yes no cancel saying "Tab " + tabNo + " has unsaved changes. Save them?"
             if answer == "cancel":
@@ -226,7 +267,7 @@ define a task called actionExit:
 
 when fileTabs is changed:
     currentTab = value in fileTabs
-    currentEditor = "edit" + currentTab
+    currentEditor = item currentTab in tabEditors
     call updateTitle()
     set statusBar text to "Tab " + currentTab
     call refreshNav()
@@ -390,6 +431,8 @@ add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S"
     call doSave()
 add a tool called toolSaveAs saying "Save As" with icon "save-as" to mainToolbar:
     call actionSaveAs()
+add a tool called toolCloseTab saying "Close Tab" with icon "delete" to mainToolbar:
+    call actionCloseTab()
 add a separator to mainToolbar
 add a tool called toolRun saying "Run" with icon "run" with shortcut "Alt+R" to mainToolbar:
     call actionRun()

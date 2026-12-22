@@ -35,6 +35,7 @@ class SEPLError(Exception):
         self.line = line
         self.instruction = instruction
         self.correction = correction
+        self.task_stack: Optional[List[str]] = None
         super().__init__(message)
 
     def format(self) -> str:
@@ -45,6 +46,9 @@ class SEPLError(Exception):
             parts.append(f"  Instruction: {self.instruction}")
         if self.correction:
             parts.append(f"  Expected: {self.correction}")
+        if self.task_stack:
+            chain = " -> ".join(reversed(self.task_stack))
+            parts.append(f"  In task: {chain}")
         return "\n".join(parts)
 
 
@@ -500,6 +504,12 @@ class DictGet(Node):
 class DictRemove(Node):
     key: Node
     dict_var: str
+
+
+@dataclass
+class RemoveTab(Node):
+    name: str
+    notebook: str
 
 
 @dataclass
@@ -1915,6 +1925,17 @@ class Parser:
     def parse_remove(self) -> Node:
         line = self.peek().line
         self.consume_keyword("remove")
+        # remove a tab called <name> from <notebook>
+        if self.match_keyword("a"):
+            save2 = self.pos
+            try:
+                self.consume_keyword("a", "tab", "called")
+                tab_name = self.expect("IDENT").value
+                self.consume_keyword("from")
+                nb = self.expect("IDENT").value
+                return RemoveTab(line, tab_name, nb)
+            except SEPLParseError:
+                self.pos = save2
         # remove key <k> from <dict>
         if self.match_keyword("key"):
             self.consume_keyword("key")
@@ -2664,6 +2685,7 @@ class Interpreter:
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
         self._evloop_window = None
+        self._task_stack: List[str] = []
         self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
@@ -3122,6 +3144,34 @@ class Interpreter:
             self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
+        elif isinstance(node, RemoveTab):
+            nb_entry = self.layouts.get(node.notebook)
+            nb = nb_entry["container"] if nb_entry else None
+            if not isinstance(nb, wx.Notebook):
+                raise SEPLRuntimeError(
+                    f"'{node.notebook}' is not a tab layout", node.line
+                )
+            page = self.layouts.get(node.name, {}).get("container")
+            idx = None
+            for i in range(nb.GetPageCount()):
+                if nb.GetPage(i) is page:
+                    idx = i
+                    break
+            if idx is None:
+                raise SEPLRuntimeError(
+                    f"No tab called '{node.name}' in '{node.notebook}'", node.line
+                )
+            for wname, w in list(self.widgets.items()):
+                if isinstance(w, wx.Window):
+                    p = getattr(w, "GetParent", lambda: None)()
+                    while p is not None:
+                        if p is page:
+                            self.widgets.pop(wname, None)
+                            self.widget_types.pop(wname, None)
+                            break
+                        p = p.GetParent()
+            self.layouts.pop(node.name, None)
+            nb.DeletePage(idx)
         elif isinstance(node, AddControl):
             new_name = self._resolve_new_name(node.name, env)
             target = self._resolve_target_name(node.window_or_layout, env)
@@ -3735,10 +3785,8 @@ class Interpreter:
                 try:
                     for n in node.body:
                         self.execute(n, env)
-                except SEPLError as e:
-                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
-                except RuntimeError:
-                    pass
+                except Exception as exc:
+                    self._handle_event_exception(exc)
             toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
             self.widgets[node.name] = tool_item
             self.widget_types[node.name] = "tool"
@@ -3870,10 +3918,8 @@ class Interpreter:
                 try:
                     for n in node.body:
                         self.execute(n, env)
-                except SEPLError as e:
-                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
-                except RuntimeError:
-                    pass
+                except Exception as exc:
+                    self._handle_event_exception(exc)
             menu.Bind(wx.EVT_MENU, menu_handler, item)
         elif isinstance(node, MenuSeparator):
             menu = self.menus.get(node.menu)
@@ -4034,6 +4080,27 @@ class Interpreter:
             return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
 
+    def _friendly_exception(self, exc: BaseException) -> str:
+        if isinstance(exc, SEPLError):
+            return exc.format()
+        s = str(exc)
+        if "wrapped C/C++ object" in s:
+            return _friendly_exception_static(exc)
+        return f"SEPL Error: {type(exc).__name__}: {s}"
+
+    def _error_dialog(self, text: str) -> None:
+        try:
+            wx.MessageDialog(None, text, "SEPL Error",
+                             wx.OK | wx.ICON_ERROR).ShowModal()
+        except Exception:
+            pass
+
+    def _handle_event_exception(self, exc: BaseException) -> None:
+        if isinstance(exc, SEPLError):
+            self._error_dialog(exc.format())
+            return
+        self._error_dialog(self._friendly_exception(exc))
+
     def _destroy_other_windows(self, main_win):
         try:
             tops = list(wx.GetTopLevelWindows())
@@ -4171,11 +4238,8 @@ class Interpreter:
                     try:
                         for n in node.body:
                             self.execute(n, env)
-                    except SEPLError as e:
-                        wx.MessageDialog(None, e.format(), "SEPL Error",
-                                      wx.OK | wx.ICON_ERROR).ShowModal()
-                    except RuntimeError:
-                        pass
+                    except Exception as exc:
+                        self._handle_event_exception(exc)
                     event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif wtype in ("codeeditor", "markdowneditor") \
@@ -4948,12 +5012,23 @@ class Interpreter:
         local = dict(obj.properties)
         bound = self._bind_arguments(method.params, args, kwargs, env, line)
         local.update(bound)
+        self._task_stack.append(method.name)
         try:
             exec_ = self.execute
             for n in method.body:
                 exec_(n, local)
+        except SEPLError as e:
+            if e.task_stack is None:
+                e.task_stack = []
+            if method.name not in e.task_stack:
+                e.task_stack.append(method.name)
+            raise
         except ReturnSignal as r:
+            self._task_stack.pop()
             return r.value
+        finally:
+            if self._task_stack and self._task_stack[-1] == method.name:
+                self._task_stack.pop()
         for k in obj.properties:
             if k in local:
                 obj.properties[k] = local[k]
@@ -5101,12 +5176,23 @@ class Interpreter:
         kwargs = kwargs or {}
         env = env or self.globals
         local_env = self._bind_arguments(task.params, args, kwargs, env, line)
+        self._task_stack.append(task.name)
         try:
             exec_ = self.execute
             for n in task.body:
                 exec_(n, local_env)
+        except SEPLError as e:
+            if e.task_stack is None:
+                e.task_stack = []
+            if task.name not in e.task_stack:
+                e.task_stack.append(task.name)
+            raise
         except ReturnSignal as r:
+            self._task_stack.pop()
             return r.value
+        finally:
+            if self._task_stack and self._task_stack[-1] == task.name:
+                self._task_stack.pop()
         return None
 
 
@@ -5689,12 +5775,30 @@ def jit_execute_file(path: str):
 # CLI
 # ============================================================================
 
+def _source_excerpt(path: str, line: Optional[int]) -> str:
+    if not line or not path or not os.path.exists(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            src_lines = f.read().splitlines()
+    except OSError:
+        return ""
+    if not (1 <= line <= len(src_lines)):
+        return ""
+    text = src_lines[line - 1]
+    caret_col = len(text) - len(text.lstrip())
+    prefix = f"  {line:>4} | "
+    caret = " " * (len(prefix) + caret_col) + "^"
+    return f"\n{prefix}{text.strip() or text}\n{caret}"
+
+
 def main():
     argv = sys.argv[1:]
     use_jit = "--jit" in argv
-    args = [a for a in argv if a != "--jit"]
+    debug = "--debug" in argv
+    args = [a for a in argv if a not in ("--jit", "--debug")]
     if len(args) < 1:
-        print("Usage: python sepl.py [--jit] <program.se>")
+        print("Usage: python sepl.py [--jit] [--debug] <program.se>")
         sys.exit(1)
     path = args[0]
     try:
@@ -5703,11 +5807,36 @@ def main():
         else:
             execute_file(path)
     except SEPLError as e:
-        print(e.format(), file=sys.stderr)
+        print(e.format() + _source_excerpt(path, e.line), file=sys.stderr)
+        sys.exit(1)
+    except RuntimeError as e:
+        if debug:
+            raise
+        msg = _friendly_exception_static(e)
+        print(msg + _source_excerpt(path, getattr(e, "line", None)),
+              file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         sys.exit(130)
+    except Exception as e:
+        if debug:
+            raise
+        print(f"Internal error: {type(e).__name__}: {e}", file=sys.stderr)
+        print("Run with --debug for the full traceback.", file=sys.stderr)
+        sys.exit(1)
+
+
+def _friendly_exception_static(exc: BaseException) -> str:
+    s = str(exc)
+    if "wrapped C/C++ object" in s:
+        m = re.search(r"of type (\w+)", s)
+        wcls = m.group(1) if m else "widget"
+        return ("SEPL Error: A GUI element (" + wcls + ") was used after "
+                "it was closed or deleted.\n"
+                "  This usually happens when a handler still refers to a\n"
+                "  widget from a tab or window that was closed.")
+    return f"SEPL Error: {type(exc).__name__}: {s}"
 
 
 if __name__ == "__main__":
