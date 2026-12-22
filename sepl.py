@@ -4973,6 +4973,7 @@ STDLIB = {
     "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     "runProgram": lambda p: execute_file(p, restore_cwd=True),
+    "runJIT": lambda p: jit_execute_file(p),
     "baseName": lambda p: os.path.basename(str(p)),
     # lists
     "first": lambda lst: lst[0],
