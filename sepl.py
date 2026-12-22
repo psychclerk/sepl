@@ -1843,6 +1843,14 @@ class Parser:
                     else:
                         break
                 return SetWidgetFont(line, name, font_name, font_size, bold, italic)
+            if self.match_keyword("theme", "to"):
+                self.consume_keyword("theme", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "theme", val)
+            if self.match_keyword("language", "to"):
+                self.consume_keyword("language", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "language", val)
             if self.match_keyword("color", "to"):
                 self.consume_keyword("color", "to")
                 val = self.parse_expression()
@@ -2925,6 +2933,40 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set a value on '{node.control}'", node.line
                     )
+            elif node.prop == "theme":
+                import wx.stc as stc
+                themes = {
+                    "light": ("white", "black"),
+                    "dark": ("#2e2e2e", "#f0f0f0"),
+                    "monokai": ("#272822", "#f8f8f2"),
+                    "qbasic": ("#0000a8", "#ffff55"),
+                }
+                name_l = str(val).lower()
+                if name_l not in themes:
+                    raise SEPLRuntimeError(
+                        f"Unknown theme '{val}'", node.line,
+                        correction="Use light, dark, monokai or qbasic"
+                    )
+                bg, fg = themes[name_l]
+                widget.StyleSetBackground(wx.stc.STC_STYLE_DEFAULT, wx.Colour(bg))
+                widget.StyleSetForeground(wx.stc.STC_STYLE_DEFAULT, wx.Colour(fg))
+                widget.StyleClearAll()
+            elif node.prop == "language":
+                import wx.stc as stc
+                lexers = {
+                    "plaintext": stc.STC_LEX_NULL,
+                    "text": stc.STC_LEX_NULL,
+                    "none": stc.STC_LEX_NULL,
+                    "python": stc.STC_LEX_PYTHON,
+                    "sepl": stc.STC_LEX_PYTHON,
+                }
+                lang_l = str(val).lower()
+                if lang_l not in lexers:
+                    raise SEPLRuntimeError(
+                        f"Unknown language '{val}'", node.line,
+                        correction="Use plaintext, python or sepl"
+                    )
+                widget.SetLexer(lexers[lang_l])
             elif node.prop == "items":
                 if isinstance(val, list):
                     items = [self._to_text(v) for v in val]

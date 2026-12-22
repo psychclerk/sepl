@@ -172,6 +172,8 @@ Note that A Scintilla-based code editor with wrapping enabled.
 add a tab called codeTab saying "Code" to mainTabs
 add a code editor called codeEditor to codeTab
 set codeEditor text to "print('Hello from the SEPL code editor')"
+set codeEditor theme to "monokai"
+set codeEditor language to "python"
 
 Note that ---- Markdown and web tabs ----
 
