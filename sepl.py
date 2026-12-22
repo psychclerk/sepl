@@ -2663,6 +2663,7 @@ class Interpreter:
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
+        self._evloop_window = None
         self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
@@ -2867,6 +2868,8 @@ class Interpreter:
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
+            if getattr(self, "_evloop_window", None) is win:
+                self._destroy_other_windows(win)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3091,10 +3094,13 @@ class Interpreter:
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
+            win = self.windows[node.name]
             self.windows[node.name].Close()
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
+            if getattr(self, "_evloop_window", None) is win:
+                self._destroy_other_windows(win)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
@@ -3681,7 +3687,23 @@ class Interpreter:
             win_name = node.name or self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
             win.Show(True)
+            self._evloop_window = win
+
+            def _close_all_top_levels(event, main_win=win, interp=self):
+                interp._destroy_other_windows(main_win)
+                event.Skip()
+
+            win.Bind(wx.EVT_CLOSE, _close_all_top_levels)
             app.MainLoop()
+            try:
+                pending = [w for w in wx.GetTopLevelWindows() if w is not win]
+                for w in pending:
+                    try:
+                        w.Destroy()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
         elif isinstance(node, CreateStatusbar):
             self._ensure_app(node.line)
             win_name = node.window or self.current_window_name or "mainWindow"
@@ -4011,6 +4033,27 @@ class Interpreter:
         if self.windows:
             return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
+
+    def _destroy_other_windows(self, main_win):
+        try:
+            tops = list(wx.GetTopLevelWindows())
+        except Exception:
+            tops = []
+        for w in tops:
+            if w is main_win:
+                continue
+            try:
+                w.Close()
+            except Exception:
+                pass
+        for name, w in list(self.windows.items()):
+            if w is main_win:
+                continue
+            try:
+                w.Destroy()
+            except Exception:
+                pass
+            self.windows.pop(name, None)
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
