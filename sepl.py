@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.3 — Consolidated)
+Interpreter implementation in Python (Version 0.4 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
