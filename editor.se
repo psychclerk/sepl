@@ -179,21 +179,16 @@ when fileTabs is changed:
 when searchFilter is changed:
     queryText = text in searchFilter
     filtered = []
-    filteredLines = []
-    i = 1
     for each fname in navItems:
         if queryText == "" or contains(fname, queryText):
             add fname to filtered
-            add item i in navLines to filteredLines
-        i = i + 1
     set navList items to filtered
-    navLines = filteredLines
 
 when navList is changed:
     picked = value in navList
     if picked != "":
         navIdx = indexOf(navItems, picked)
-        if navIdx > 0:
+        if navIdx > 0 and navIdx <= count(navLines):
             go to line item navIdx in navLines in currentEditor
             set statusBar text to "Jumped to " + picked
 
@@ -267,14 +262,30 @@ add a menu item saying "&Save" with shortcut "Ctrl+S" to fileMenu:
 add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
     call actionSaveAs()
 add a menu separator to fileMenu
-add a menu item saying "&Run" with shortcut "Ctrl+R" to fileMenu:
-    call actionRun()
-add a menu separator to fileMenu
-add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to fileMenu:
-    call showFindReplace()
-add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
+
+create a menu called editMenu saying "&Edit"
+add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
+    undo in currentEditor
+add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
+    redo in currentEditor
+add a menu separator to editMenu
+add a menu item saying "Cu&t" with shortcut "Ctrl+X" to editMenu:
+    cut in currentEditor
+add a menu item saying "&Copy" with shortcut "Ctrl+C" to editMenu:
+    copy in currentEditor
+add a menu item saying "&Paste" with shortcut "Ctrl+V" to editMenu:
+    paste in currentEditor
+add a menu item saying "Select &All" with shortcut "Ctrl+A" to editMenu:
+    select all in currentEditor
+add a menu separator to editMenu
+add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
+    call showFindReplace()
+
+create a menu called runMenu saying "&Run"
+add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
+    call actionRun()
 
 create a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
@@ -316,7 +327,7 @@ add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S"
 add a tool called toolSaveAs saying "Save As" with icon "save-as" to mainToolbar:
     call actionSaveAs()
 add a separator to mainToolbar
-add a tool called toolRun saying "Run" with icon "run" with shortcut "Ctrl+R" to mainToolbar:
+add a tool called toolRun saying "Run" with icon "run" with shortcut "Alt+R" to mainToolbar:
     call actionRun()
 add a tool called toolFind saying "Find" with icon "find" with shortcut "Ctrl+F" to mainToolbar:
     call showFindReplace()

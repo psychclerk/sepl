@@ -87,6 +87,8 @@ KEYWORDS = {
     "read", "the", "file", "write", "append", "exists",
     # modules
     "use", "import",
+    # editing
+    "undo", "redo", "cut", "copy", "paste", "select",
     # types
     "convert",
     # oop
@@ -526,6 +528,12 @@ class DictAddEntry(Node):
     key: Node
     value: Node
     dict_var: str
+
+
+@dataclass
+class EditorEditOp(Node):
+    widget: str
+    op: str
 
 
 @dataclass
@@ -1134,6 +1142,15 @@ class Parser:
                 self.advance()
                 var = self.expect("IDENT").value
                 return ListSort(line, var, reverse=True)
+            if kw in ("undo", "redo", "cut", "copy", "paste"):
+                self.advance()
+                self.consume_keyword("in")
+                wname = self.expect_name().value
+                return EditorEditOp(line, wname, kw)
+            if kw == "select" and self.match_keyword("select", "all", "in"):
+                self.consume_keyword("select", "all", "in")
+                wname = self.expect_name().value
+                return EditorEditOp(line, wname, "selectall")
             if kw == "try":
                 return self.parse_try()
             if kw == "raise":
@@ -3018,11 +3035,16 @@ class Interpreter:
                 def _syntax_pass(w=w):
                     _syntax_pass_range(0, w.GetLineCount() - 1, w)
 
-                def _update_gutter(event, w=w):
+                gutter_cache = {}
+
+                def _update_gutter(event, w=w, cache=gutter_cache):
                     first = w.GetFirstVisibleLine()
                     count = w.LinesOnScreen() + 1
                     for i in range(first, min(first + count, w.GetLineCount())):
-                        w.MarginSetText(i, "%05d" % (i + 1))
+                        s = "%05d" % (i + 1)
+                        if cache.get(i) != s:
+                            w.MarginSetText(i, s)
+                            cache[i] = s
                     event.Skip()
                 w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
                 w.IndicatorSetStyle(0, stc.STC_INDIC_TEXTFORE)
@@ -3049,12 +3071,14 @@ class Interpreter:
                              | getattr(stc, 'STC_PERFORMED_REDO', 64))
 
                 def _syntax_watch(event, w=w, timer=syntax_timer,
-                                  dirty=dirty_lines):
+                                  dirty=dirty_lines,
+                                  cache=gutter_cache):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
                     if mt & text_bits:
+                        cache.clear()
                         fl = w.LineFromPosition(event.GetPosition())
                         ll = fl + max(0, event.GetLinesAdded())
                         if dirty["first"] < 0 or fl < dirty["first"]:
@@ -3304,6 +3328,22 @@ class Interpreter:
                     correction=f"The statusbar has "
                                f"{widget.GetFieldsCount()} field(s)")
             widget.SetStatusText(str(self.eval(node.value, env)), field)
+        elif isinstance(node, EditorEditOp):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control '{node.widget}' not found", node.line)
+            op = node.op
+            if op == "selectall":
+                widget.SelectAll()
+            else:
+                method = getattr(widget, op[0].upper() + op[1:], None)
+                if method is None:
+                    raise SEPLRuntimeError(
+                        f"'{node.widget}' does not support {op}",
+                        node.line)
+                method()
         elif isinstance(node, WhenClicked):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
@@ -4221,7 +4261,7 @@ class Interpreter:
             if wtype == "listbox":
                 sel = widget.GetSelection()
                 if sel == wx.NOT_FOUND:
-                    return None
+                    return ""
                 return widget.GetString(sel)
             return widget.GetLabel()
         if isinstance(node, AutofitWindow):
@@ -4268,7 +4308,7 @@ class Interpreter:
             if wtype == "listbox":
                 sel = widget.GetSelection()
                 if sel == wx.NOT_FOUND:
-                    return None
+                    return ""
                 return widget.GetString(sel)
             return widget.GetValue()
         if isinstance(node, FileOpenDialog):
