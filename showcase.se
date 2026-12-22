@@ -1,7 +1,7 @@
 Note that ============================================================
 Note that SEPL GUI Showcase
 Note that A complete tour of the SEPL GUI API
-Note that Run with: python3 sepl.py showcase.txt
+Note that Run with: python3 sepl.py showcase.se
 Note that ============================================================
 
 say "Starting the SEPL GUI showcase..." in cyan
