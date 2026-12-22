@@ -2904,6 +2904,20 @@ class Interpreter:
                 self._apply_editor_theme(w, "light", "sepl")
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
+                def _syntax_pass(event=None, w=w):
+                    import re as _re
+                    text = w.GetText()
+                    w.SetIndicatorCurrent(0)
+                    w.IndicatorClearRange(0, len(text))
+                    for m in _re.finditer(r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)", text, _re.M):
+                        w.IndicatorFillRange(m.start(2), len(m.group(2)))
+                    w.SetIndicatorCurrent(1)
+                    for m in _re.finditer(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()", text):
+                        w.IndicatorFillRange(m.start(1), len(m.group(1)))
+                    if event is not None:
+                        event.Skip()
+                    return None
+
                 def _update_gutter(event, w=w):
                     first = w.GetFirstVisibleLine()
                     count = w.LinesOnScreen() + 1
@@ -2911,6 +2925,11 @@ class Interpreter:
                         w.MarginSetText(i, "%05d" % (i + 1))
                     event.Skip()
                 w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
+                w.IndicatorSetStyle(0, stc.STC_INDIC_TEXTFORE)
+                w.IndicatorSetForeground(0, wx.Colour("#9CDCFE"))
+                w.IndicatorSetStyle(1, stc.STC_INDIC_TEXTFORE)
+                w.IndicatorSetForeground(1, wx.Colour("#a6e22e"))
+                _syntax_pass()
                 w.SetProperty("fold", "1")
                 w.SetProperty("fold.compact", "0")
                 w.SetMarginType(2, stc.STC_MARGIN_SYMBOL)
