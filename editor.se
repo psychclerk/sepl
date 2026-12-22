@@ -104,6 +104,13 @@ add a menu item saying "&Monokai theme" to viewMenu:
 add a menu item saying "&QBasic theme" to viewMenu:
     set editor theme to "qbasic"
 add a menu separator to viewMenu
+add a menu item saying "&Font: Courier New 12" to viewMenu:
+    set editor font to "Courier New" size 12
+add a menu item saying "Font: C&onsolas 12" to viewMenu:
+    set editor font to "Consolas" size 12
+add a menu item saying "Font: Courier New 1&4" to viewMenu:
+    set editor font to "Courier New" size 14
+add a menu separator to viewMenu
 add a menu item saying "&Python highlighting" to viewMenu:
     set editor language to "python"
 add a menu item saying "&SEPL highlighting" to viewMenu:

@@ -2833,7 +2833,7 @@ class Interpreter:
                 except ImportError:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
-                w.SetWrapMode(1)
+                w.SetWrapMode(0)
                 w.StyleSetFaceName(stc.STC_STYLE_DEFAULT, "Courier New")
                 w.StyleSetSize(stc.STC_STYLE_DEFAULT, 12)
                 w.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
@@ -3135,10 +3135,9 @@ class Interpreter:
             if toolbar is None or self.widget_types.get(node.toolbar) != "toolbar":
                 raise SEPLRuntimeError(f"Toolbar '{node.toolbar}' not found", node.line)
             label = node.label or node.name
-            if node.shortcut:
-                label = label + "\t" + node.shortcut
+            tooltip = label + (" [" + node.shortcut + "]" if node.shortcut else "")
             bitmap = self._resolve_bitmap(node.icon, node.line)
-            tool_item = toolbar.AddTool(-1, label, bitmap, node.label or node.name)
+            tool_item = toolbar.AddTool(-1, label, bitmap, tooltip)
             def tool_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
@@ -3189,6 +3188,22 @@ class Interpreter:
                 widget = self.windows.get(node.widget)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            wtype = self.widget_types.get(node.widget, "")
+            if wtype in ("codeeditor", "markdowneditor"):
+                import wx.stc as stc
+                if node.font_name:
+                    widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, node.font_name)
+                if node.size is not None:
+                    widget.StyleSetSize(stc.STC_STYLE_DEFAULT,
+                                        int(self.eval(node.size, env)))
+                if node.bold:
+                    widget.StyleSetBold(stc.STC_STYLE_DEFAULT, True)
+                if node.italic:
+                    widget.StyleSetItalic(stc.STC_STYLE_DEFAULT, True)
+                widget.StyleClearAll()
+                widget.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
+                widget.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour("#8fbe8f"))
+                return
             if node.size is not None:
                 font = wx.Font(
                     int(self.eval(node.size, env)),
