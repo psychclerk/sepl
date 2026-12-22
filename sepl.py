@@ -643,6 +643,10 @@ class ReadControlText(Node):
 class ReadControlValue(Node):
     control: str
 
+@dataclass
+class ReadSelection(Node):
+    control: str
+
 
 @dataclass
 class WhenChanged(Node):
@@ -2218,6 +2222,12 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadControlValue(line, cname)
+        if tok.type == "IDENT" and tok.value == "selection" \
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadSelection(line, cname)
         if tok.type == "KEYWORD" and tok.value == "first":
             self.advance()
             self.consume_keyword("item", "in")
@@ -2458,7 +2468,14 @@ class Interpreter:
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
-            self.windows[node.name].destroy()
+            win = self.windows[node.name]
+            try:
+                win.Destroy()
+            except AttributeError:
+                if hasattr(win, "destroy"):
+                    win.destroy()
+                else:
+                    win.Close()
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
@@ -3528,7 +3545,7 @@ class Interpreter:
                     return None
                 return widget.GetString(sel)
             return widget.GetLabel()
-        if isinstance(node, ReadControlValue):
+        if isinstance(node, (ReadControlValue, ReadSelection)):
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
