@@ -1,0 +1,61 @@
+# ============================================================
+# SEPL Benchmark - exercises the interpreter and compiler
+# and prints the total time taken in seconds.
+# Run:  python sepl.py bench.se
+# or:   python sepl.py --jit bench.se
+# ============================================================
+
+t0 = clock()
+iterations = 200000
+
+# ---- arithmetic loop ----
+sum = 0
+i = 0
+repeat iterations times:
+    sum = sum + i * 2 - (i % 7)
+    i = i + 1
+checkSum = sum
+
+# ---- task calls ----
+define a task called addSquares:
+    receive a
+    receive b
+    return a * a + b * b
+
+taskTotal = 0
+repeat 50000 times:
+    taskTotal = taskTotal + addSquares(i % 10, i % 7)
+
+# ---- string building ----
+textData = ""
+repeat 5000 times:
+    textData = textData + "x"
+say "text length: " + length(textData)
+
+# ---- list operations ----
+nums = []
+j = 0
+repeat 50000 times:
+    add j % 100 to nums
+    j = j + 1
+listTotal = 0
+for each n in nums:
+    listTotal = listTotal + n
+
+# ---- dictionary operations ----
+ages = {}
+j = 0
+repeat 5000 times:
+    set "person" + j in ages to j % 90
+    j = j + 1
+dictCount = count(ages)
+
+elapsed = clock() - t0
+
+say "=== SEPL Benchmark ==="
+say "iterations:    " + iterations
+say "arithmetic:    " + checkSum
+say "task calls:    " + taskTotal
+say "list total:    " + listTotal
+say "dict entries:  " + dictCount
+say "Total time: " + elapsed + " seconds"

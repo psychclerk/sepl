@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.3 — Consolidated)
+Interpreter implementation in Python (Version 0.4 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -10,17 +10,19 @@ import os
 import math
 import time
 import datetime
+import importlib
 import sqlite3
 import shutil
 from dataclasses import dataclass, field
 from typing import Any, Optional, List, Dict, Tuple
 try:
-    import tkinter as tk
-    from tkinter import ttk, messagebox
+    import wx
+    try:
+        import wx.html2
+    except Exception:
+        pass
 except ImportError:
-    tk = None
-    ttk = None
-    messagebox = None
+    wx = None
 
 
 # ============================================================================
@@ -84,7 +86,10 @@ KEYWORDS = {
     # files
     "read", "the", "file", "write", "append", "exists",
     # modules
-    "use",
+    "use", "import", "menu", "submenu",
+    # editing
+    "undo", "redo", "cut", "copy", "paste", "select",
+    "aligned", "center",
     # types
     "convert",
     # oop
@@ -93,12 +98,30 @@ KEYWORDS = {
     "window", "button", "label", "box", "heading", "layout",
     "vertical", "horizontal", "grid", "scrollable", "tab",
     "its", "title", "size", "by", "show", "caption", "when",
-    "clicked", "entered",
+    "clicked", "entered", "run", "event", "loop", "bind",
     # database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
     # common
     "with", "default", "value", "current", "directory",
+    # output colors and screen
+    "cls", "close", "red", "green", "blue", "yellow", "magenta", "cyan",
+    "white", "black", "gray", "brightred", "brightgreen", "brightblue",
+    "brightyellow", "brightmagenta", "brightcyan", "brightwhite",
+}
+
+_IDENT_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_IDENT_CONT = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")
+_DIGITS = frozenset("0123456789")
+_WS = frozenset(" \t")
+_SINGLE_OPS = frozenset("+-*/%^=<>!():")
+
+ANSI_COLORS = {
+    "black": 30, "red": 31, "green": 32, "yellow": 33,
+    "blue": 34, "magenta": 35, "cyan": 36, "white": 37,
+    "gray": 90, "brightblack": 90, "brightred": 91, "brightgreen": 92,
+    "brightyellow": 93, "brightblue": 94, "brightmagenta": 95,
+    "brightcyan": 96, "brightwhite": 97,
 }
 
 
@@ -121,15 +144,19 @@ class Lexer:
     def tokenize(self) -> List[Token]:
         for i, line in enumerate(self.lines, start=1):
             self._tokenize_line(line, i)
-        while len(self.indent_stack) > 1:
-            self.indent_stack.pop()
-            self.tokens.append(Token("DEDENT", None, len(self.lines), 0))
-        self.tokens.append(Token("EOF", None, len(self.lines), 0))
+        nlines = len(self.lines)
+        tokens_append = self.tokens.append
+        stack = self.indent_stack
+        while len(stack) > 1:
+            stack.pop()
+            tokens_append(Token("DEDENT", None, nlines, 0))
+        tokens_append(Token("EOF", None, nlines, 0))
         return self.tokens
 
     def _tokenize_line(self, line: str, line_num: int):
         stripped = line.strip()
-        if not stripped or stripped.lower().startswith("note that"):
+        if not stripped or stripped.startswith("#") \
+                or stripped.lower().startswith("note that"):
             return
 
         indent = len(line) - len(line.lstrip(" "))
@@ -154,59 +181,70 @@ class Lexer:
                     )
 
         pos = indent
-        while pos < len(line):
+        n = len(line)
+        tokens_append = self.tokens.append
+        Token_ = Token
+        while pos < n:
             ch = line[pos]
-            if ch in " \t":
+            if ch in _WS:
                 pos += 1
                 continue
+            if ch == "#":
+                break
             if ch == '"':
                 end = pos + 1
                 buf = []
-                while end < len(line) and line[end] != '"':
-                    if line[end] == "\\" and end + 1 < len(line):
-                        buf.append(line[end + 1])
+                buf_append = buf.append
+                while end < n and line[end] != '"':
+                    c = line[end]
+                    if c == "\\" and end + 1 < n:
+                        buf_append(line[end + 1])
                         end += 2
                     else:
-                        buf.append(line[end])
+                        buf_append(c)
                         end += 1
-                if end >= len(line):
+                if end >= n:
                     raise SEPLParseError("Unterminated string", line_num, line.strip(),
                                          "Add closing quote")
-                self.tokens.append(Token("STRING", "".join(buf), line_num, pos))
+                tokens_append(Token_("STRING", "".join(buf), line_num, pos))
                 pos = end + 1
                 continue
-            if ch.isdigit() or (ch == "-" and pos + 1 < len(line) and line[pos+1].isdigit()
-                                and (pos == 0 or line[pos-1] in " (,=<>+-*/%")):
+            if ch in _DIGITS or (ch == "-" and pos + 1 < n and line[pos + 1] in _DIGITS
+                                 and (pos == 0 or line[pos - 1] in " (,=<>+-*/%")):
                 start = pos
                 if ch == "-":
                     pos += 1
-                while pos < len(line) and (line[pos].isdigit() or line[pos] == "."):
+                while pos < n and (line[pos] in _DIGITS or line[pos] == "."):
                     pos += 1
                 val = line[start:pos]
                 num = float(val) if "." in val else int(val)
-                self.tokens.append(Token("NUMBER", num, line_num, start))
+                tokens_append(Token_("NUMBER", num, line_num, start))
                 continue
-            if ch.isalpha():
+            if ch in _IDENT_START:
                 start = pos
-                while pos < len(line) and (line[pos].isalnum() or line[pos] == "_"):
+                while pos < n and line[pos] in _IDENT_CONT:
                     pos += 1
                 word = line[start:pos]
                 low = word.lower()
                 if low in KEYWORDS:
-                    self.tokens.append(Token("KEYWORD", low, line_num, start))
+                    tokens_append(Token_("KEYWORD", low, line_num, start))
                 else:
-                    self.tokens.append(Token("IDENT", word, line_num, start))
+                    tokens_append(Token_("IDENT", word, line_num, start))
                 continue
-            if line[pos:pos+2] in ("==", "!=", ">=", "<=", "->"):
-                self.tokens.append(Token("OP", line[pos:pos+2], line_num, pos))
+            if pos + 1 < n and line[pos:pos + 2] in ("==", "!=", ">=", "<=", "->"):
+                op = line[pos:pos + 2]
+                tokens_append(Token_("OP", op, line_num, pos))
                 pos += 2
                 continue
             if ch in "+-*/%^=<>()[],:{}.":
                 if ch == "(":
                     self.paren_depth += 1
                 elif ch == ")":
-                    self.paren_depth = max(0, self.paren_depth - 1)
-                self.tokens.append(Token("OP" if ch in "+-*/%^=<>!():" else "PUNCT", ch, line_num, pos))
+                    pd = self.paren_depth - 1
+                    self.paren_depth = pd if pd > 0 else 0
+                tokens_append(
+                    Token_("OP" if ch in _SINGLE_OPS else "PUNCT", ch, line_num, pos)
+                )
                 pos += 1
                 continue
             raise SEPLParseError(
@@ -245,6 +283,29 @@ class ConstantDef(Node):
 @dataclass
 class Say(Node):
     value: Node
+    color: Optional[str] = None
+
+
+@dataclass
+class ImportModule(Node):
+    name: str
+    alias: Optional[str] = None
+
+
+@dataclass
+class FromImport(Node):
+    module: str
+    names: List[Tuple[str, Optional[str]]]
+
+
+@dataclass
+class Cls(Node):
+    pass
+
+
+@dataclass
+class CloseWindow(Node):
+    name: str
 
 
 @dataclass
@@ -376,6 +437,13 @@ class ListAdd(Node):
     value: Node
     list_var: str
 
+@dataclass
+class ListSetItem(Node):
+    list_var: str
+    index: Node
+    value: Node
+
+
 
 @dataclass
 class ListRemove(Node):
@@ -461,6 +529,12 @@ class DictAddEntry(Node):
     key: Node
     value: Node
     dict_var: str
+
+
+@dataclass
+class EditorEditOp(Node):
+    widget: str
+    op: str
 
 
 @dataclass
@@ -567,6 +641,12 @@ class AddControl(Node):
     name: str
     window_or_layout: str
     text: Optional[str] = None
+    align: Optional[str] = None
+
+
+@dataclass
+class CenterWindow(Node):
+    name: str
 
 
 @dataclass
@@ -586,6 +666,7 @@ class WhenClicked(Node):
 class CreateLayout(Node):
     layout_type: str
     name: str
+    parent: Optional[str] = None
 
 
 @dataclass
@@ -606,8 +687,230 @@ class ReadControlText(Node):
 
 
 @dataclass
-class RunEventLoop(Node):
+class ReadControlValue(Node):
+    control: str
+
+@dataclass
+class ReadSelection(Node):
+    control: str
+
+
+@dataclass
+class ReadCaret(Node):
+    control: str
+    part: str
+
+
+@dataclass
+class SetStatusField(Node):
+    control: str
+    value: Any
+    field: int
+
+@dataclass
+class AutofitWindow(Node):
+    window: str
+
+@dataclass
+class GotoLine(Node):
+    control: str
+    line_node: Node
+
+
+@dataclass
+class WhenChanged(Node):
+    control: str
+    body: List[Node]
+
+
+@dataclass
+class MenuCreate(Node):
+    name: str
+    label: Optional[str] = None
+
+
+@dataclass
+class CreateStatusbar(Node):
+    name: str
+    window: Optional[str] = None
+    fields: int = 1
+
+
+@dataclass
+class CreateToolbar(Node):
+    name: str
+    window: Optional[str] = None
+
+
+@dataclass
+class AddTool(Node):
+    name: str
+    label: Optional[str]
+    icon: Optional[str]
+    shortcut: Optional[str]
+    toolbar: str
+    body: List[Node]
+
+
+@dataclass
+class BindEvent(Node):
+    widget: str
+    event: str
+    body: List[Node]
+
+
+@dataclass
+class ListAddColumn(Node):
+    label: str
+    target: str
+
+
+@dataclass
+class ListAddRow(Node):
+    values: Node
+    target: str
+
+
+@dataclass
+class TreeAddBranch(Node):
+    name: Optional[str]
+    label: Node
+    target: str
+
+
+@dataclass
+class TreeAddLeaf(Node):
+    label: Node
+    target: str
+
+
+@dataclass
+class SetWidgetFont(Node):
+    widget: str
+    font_name: str
+    size: Optional[Any]
+    bold: bool
+    italic: bool
+
+
+@dataclass
+class SetWidgetColour(Node):
+    widget: str
+    prop: str
+    colour: Node
+
+
+@dataclass
+class MenuItemDef(Node):
+    menu: str
+    label: Any
+    body: List[Node]
+    shortcut: Optional[str] = None
+
+
+@dataclass
+class MenuSeparator(Node):
+    menu: str
+
+
+@dataclass
+class AddSubmenu(Node):
+    menu: str
+    name: str
+    label: str
+
+
+@dataclass
+class MenuClear(Node):
+    menu: str
+
+
+@dataclass
+class MenuLabelText(Node):
     pass
+
+
+@dataclass
+class MsgBox(Node):
+    kind: str
+    message: Node
+
+
+@dataclass
+class FileOpenDialog(Node):
+    pass
+
+
+@dataclass
+class FileSaveDialog(Node):
+    pass
+
+
+@dataclass
+class FolderDialog(Node):
+    pass
+
+
+@dataclass
+class ColorDialog(Node):
+    pass
+
+
+@dataclass
+class InputDialog(Node):
+    prompt: Node
+    typed: Optional[str] = None
+
+
+@dataclass
+class QuestionDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class OkCancelDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class YesNoCancelDialog(Node):
+    prompt: Node
+
+@dataclass
+class StyledMessageBox(Node):
+    kind: str
+    prompt: Node
+
+@dataclass
+class RetryCancelDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class PasswordDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class MultiLineDialog(Node):
+    prompt: Node
+
+
+@dataclass
+class ChoiceDialog(Node):
+    choices: Node
+    prompt: Node
+
+
+@dataclass
+class RunEventLoop(Node):
+    name: Optional[str] = None
+
+
+@dataclass
+class WhenEntered(Node):
+    control: str
+    body: List[Node]
 
 
 @dataclass
@@ -678,13 +981,16 @@ class Parser:
 
     def peek(self, offset: int = 0) -> Token:
         idx = self.pos + offset
-        if idx >= len(self.tokens):
-            return self.tokens[-1]
-        return self.tokens[idx]
+        tokens = self.tokens
+        if idx >= len(tokens):
+            return tokens[-1]
+        return tokens[idx]
 
     def advance(self) -> Token:
-        tok = self.tokens[self.pos]
-        self.pos += 1
+        tokens = self.tokens
+        pos = self.pos
+        tok = tokens[pos]
+        self.pos = pos + 1
         return tok
 
     def expect(self, type_: str, value: Any = None) -> Token:
@@ -708,9 +1014,14 @@ class Parser:
         return self.advance()
 
     def match_keyword(self, *words: str) -> bool:
+        tokens = self.tokens
+        pos = self.pos
+        n = len(tokens)
         for i, w in enumerate(words):
-            tok = self.peek(i)
-            if tok.type not in ("KEYWORD", "IDENT"):
+            idx = pos + i
+            tok = tokens[idx] if idx < n else tokens[-1]
+            ttype = tok.type
+            if ttype != "KEYWORD" and ttype != "IDENT":
                 return False
             if str(tok.value).lower() != w.lower():
                 return False
@@ -728,13 +1039,19 @@ class Parser:
 
     def parse(self) -> List[Node]:
         stmts = []
-        while self.peek().type != "EOF":
-            if self.peek().type in ("INDENT", "DEDENT"):
+        stmts_append = stmts.append
+        tokens = self.tokens
+        while True:
+            tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+            ttype = tok.type
+            if ttype == "EOF":
+                break
+            if ttype == "INDENT" or ttype == "DEDENT":
                 self.advance()
                 continue
             stmt = self.parse_statement()
             if stmt is not None:
-                stmts.append(stmt)
+                stmts_append(stmt)
         return stmts
 
     def parse_block(self) -> List[Node]:
@@ -749,11 +1066,18 @@ class Parser:
             )
         self.advance()
         stmts = []
-        while self.peek().type not in ("DEDENT", "EOF"):
+        stmts_append = stmts.append
+        tokens = self.tokens
+        while True:
+            tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+            ttype = tok.type
+            if ttype == "DEDENT" or ttype == "EOF":
+                break
             stmt = self.parse_statement()
             if stmt is not None:
-                stmts.append(stmt)
-        if self.peek().type == "DEDENT":
+                stmts_append(stmt)
+        tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+        if tok.type == "DEDENT":
             self.advance()
         return stmts
 
@@ -775,7 +1099,25 @@ class Parser:
             if kw == "say":
                 self.advance()
                 expr = self.parse_expression()
-                return Say(line, expr)
+                color = None
+                if (self.match_keyword("in")
+                        and self.peek(1).type == "KEYWORD"
+                        and str(self.peek(1).value).lower() in ANSI_COLORS):
+                    self.advance()
+                    color = self.advance().value
+                return Say(line, expr, color)
+            if kw == "import":
+                return self.parse_import()
+            if kw == "from":
+                return self.parse_from_import()
+            if kw == "cls":
+                self.advance()
+                return Cls(line)
+            if kw == "close":
+                self.advance()
+                self.consume_keyword("the", "window")
+                name = self.expect("IDENT").value
+                return CloseWindow(line, name)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -812,6 +1154,10 @@ class Parser:
                 return self.parse_remove()
             if kw == "set":
                 return self.parse_set()
+            if kw == "clear" and self.match_keyword("clear", "the", "menu"):
+                self.consume_keyword("clear", "the", "menu")
+                mname = self.expect_name().value
+                return MenuClear(line, mname)
             if kw == "clear":
                 self.advance()
                 var = self.expect("IDENT").value
@@ -824,6 +1170,21 @@ class Parser:
                 self.advance()
                 var = self.expect("IDENT").value
                 return ListSort(line, var, reverse=True)
+            if kw == "center":
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                wname = self.expect_name().value
+                return CenterWindow(line, wname)
+            if kw in ("undo", "redo", "cut", "copy", "paste"):
+                self.advance()
+                self.consume_keyword("in")
+                wname = self.expect_name().value
+                return EditorEditOp(line, wname, kw)
+            if kw == "select" and self.match_keyword("select", "all", "in"):
+                self.consume_keyword("select", "all", "in")
+                wname = self.expect_name().value
+                return EditorEditOp(line, wname, "selectall")
             if kw == "try":
                 return self.parse_try()
             if kw == "raise":
@@ -834,6 +1195,13 @@ class Parser:
                 name = self.expect("IDENT").value
                 self.consume_keyword("module")
                 return UseModule(line, name)
+            if kw == "bind":
+                self.advance()
+                widget = self.expect_name().value
+                self.consume_keyword("to")
+                event = self.expect_name().value
+                body = self.parse_block()
+                return BindEvent(line, widget, event, body)
             if kw == "when":
                 return self.parse_when()
             if kw == "find":
@@ -872,8 +1240,28 @@ class Parser:
                 return FileAppend(line, value, path)
             if kw == "show":
                 self.advance()
+                if self.match_keyword("an", "info", "saying"):
+                    self.consume_keyword("an", "info", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "info", msg)
+                if self.match_keyword("a", "warning", "saying"):
+                    self.consume_keyword("a", "warning", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "warning", msg)
+                if self.match_keyword("an", "error", "saying"):
+                    self.consume_keyword("an", "error", "saying")
+                    msg = self.parse_expression()
+                    return MsgBox(line, "error", msg)
                 name = self.expect("IDENT").value
                 return ShowWindow(line, name)
+            if kw == "run":
+                self.advance()
+                self.consume_keyword("the", "event", "loop")
+                name = None
+                if self.match_keyword("for"):
+                    self.consume_keyword("for")
+                    name = self.expect("IDENT").value
+                return RunEventLoop(line, name)
 
             nxt = self.peek(1)
             if nxt.type == "OP" and nxt.value == "=":
@@ -883,6 +1271,22 @@ class Parser:
                 return Assign(line, name, value)
 
         if tok.type == "IDENT":
+            if (tok.value == "autofit"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                name = self.expect_name().value
+                return AutofitWindow(line, name)
+            if (tok.value == "go" and self.peek(1).type == "KEYWORD"
+                    and self.peek(1).value == "to"):
+                self.advance()
+                self.advance()
+                self.consume_keyword("line")
+                line_expr = self.parse_expression()
+                self.consume_keyword("in")
+                control = self.expect_name().value
+                return GotoLine(line, control, line_expr)
             if self.peek(1).type == "OP" and self.peek(1).value == "=":
                 name = self.advance().value
                 self.advance()
@@ -1004,6 +1408,58 @@ class Parser:
     def parse_ask(self) -> Node:
         line = self.peek().line
         self.consume_keyword("ask")
+        if self.match_keyword("a", "question", "saying"):
+            self.consume_keyword("a", "question", "saying")
+            prompt = self.parse_expression()
+            return QuestionDialog(line, prompt)
+        if self.match_keyword("ok", "cancel", "saying"):
+            self.consume_keyword("ok", "cancel", "saying")
+            prompt = self.parse_expression()
+            return OkCancelDialog(line, prompt)
+        if self.match_keyword("yes", "no", "cancel", "saying"):
+            self.consume_keyword("yes", "no", "cancel", "saying")
+            prompt = self.parse_expression()
+            return YesNoCancelDialog(line, prompt)
+        if self.match_keyword("retry", "cancel", "saying"):
+            self.consume_keyword("retry", "cancel", "saying")
+            prompt = self.parse_expression()
+            return RetryCancelDialog(line, prompt)
+        if self.match_keyword("warning", "saying"):
+            self.consume_keyword("warning", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "warning", prompt)
+        if self.match_keyword("error", "saying"):
+            self.consume_keyword("error", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "error", prompt)
+        if self.match_keyword("information", "saying"):
+            self.consume_keyword("information", "saying")
+            prompt = self.parse_expression()
+            return StyledMessageBox(line, "information", prompt)
+        if self.match_keyword("for", "password", "saying"):
+            self.consume_keyword("for", "password", "saying")
+            prompt = self.parse_expression()
+            return PasswordDialog(line, prompt)
+        if self.match_keyword("for", "long", "text", "saying"):
+            self.consume_keyword("for", "long", "text", "saying")
+            prompt = self.parse_expression()
+            return MultiLineDialog(line, prompt)
+        if self.match_keyword("from", "choices"):
+            self.consume_keyword("from", "choices")
+            choices = self.parse_expression()
+            prompt = Literal(line, "Choose one:")
+            if self.match_keyword("saying"):
+                self.consume_keyword("saying")
+                prompt = self.parse_expression()
+            return ChoiceDialog(line, choices, prompt)
+        if self.match_keyword("for", "text", "saying"):
+            self.consume_keyword("for", "text", "saying")
+            prompt = self.parse_expression()
+            return InputDialog(line, prompt, "text")
+        if self.match_keyword("for", "a", "number", "saying"):
+            self.consume_keyword("for", "a", "number", "saying")
+            prompt = self.parse_expression()
+            return InputDialog(line, prompt, "number")
         if self.match_keyword("for", "a", "number", "called"):
             self.consume_keyword("for", "a", "number", "called")
             name = self.expect("IDENT").value
@@ -1063,6 +1519,12 @@ class Parser:
         body = self.parse_block()
         return ForEach(line, var, coll, body)
 
+    def _parse_layout_parent(self) -> Optional[str]:
+        if self.match_keyword("in") and self.peek(1).type in ("IDENT", "KEYWORD"):
+            self.consume_keyword("in")
+            return self.expect_name().value
+        return None
+
     def parse_create(self) -> Node:
         line = self.peek().line
         self.consume_keyword("create")
@@ -1078,26 +1540,69 @@ class Parser:
             self.consume_keyword("a", "window", "called")
             name = self.expect("IDENT").value
             return CreateWindow(line, name)
+        if self.match_keyword("a", "menu", "called"):
+            self.consume_keyword("a", "menu", "called")
+            name = self.expect_name().value
+            label = None
+            if self.match_keyword("saying"):
+                self.consume_keyword("saying")
+                label = self.expect("STRING").value
+            return MenuCreate(line, name, label)
+        if self.match_keyword("a", "statusbar", "called"):
+            self.consume_keyword("a", "statusbar", "called")
+            name = self.expect_name().value
+            win = None
+            fields = 1
+            if self.match_keyword("with"):
+                self.consume_keyword("with")
+                fields = int(self.expect("NUMBER").value)
+                self.consume_keyword("fields")
+            if self.match_keyword("on"):
+                self.consume_keyword("on")
+                win = self.expect("IDENT").value
+            if self.match_keyword("with"):
+                self.consume_keyword("with")
+                fields = int(self.expect("NUMBER").value)
+                self.consume_keyword("fields")
+            return CreateStatusbar(line, name, win, fields)
+        if self.match_keyword("a", "toolbar", "called"):
+            self.consume_keyword("a", "toolbar", "called")
+            name = self.expect_name().value
+            win = None
+            if self.match_keyword("on"):
+                self.consume_keyword("on")
+                win = self.expect("IDENT").value
+            return CreateToolbar(line, name, win)
         if self.match_keyword("a", "vertical", "layout", "called"):
             self.consume_keyword("a", "vertical", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "vertical", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "vertical", name, parent)
         if self.match_keyword("a", "horizontal", "layout", "called"):
             self.consume_keyword("a", "horizontal", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "horizontal", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "horizontal", name, parent)
         if self.match_keyword("a", "grid", "layout", "called"):
             self.consume_keyword("a", "grid", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "grid", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "grid", name, parent)
         if self.match_keyword("a", "scrollable", "layout", "called"):
             self.consume_keyword("a", "scrollable", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "scrollable", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "scrollable", name, parent)
         if self.match_keyword("a", "tab", "layout", "called"):
             self.consume_keyword("a", "tab", "layout", "called")
             name = self.expect("IDENT").value
-            return CreateLayout(line, "tab", name)
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "tab", name, parent)
+        if self.match_keyword("a", "notebook", "called"):
+            self.consume_keyword("a", "notebook", "called")
+            name = self.expect_name().value
+            parent = self._parse_layout_parent()
+            return CreateLayout(line, "tab", name, parent)
         if self.match_keyword("a", "table", "called"):
             self.consume_keyword("a", "table", "called")
             tname = self.expect("IDENT").value
@@ -1134,6 +1639,15 @@ class Parser:
         self.pos = save
         raise SEPLParseError("Unknown 'create' form", line)
 
+    def _with_align(self, node):
+        if self.match_keyword("aligned"):
+            self.consume_keyword("aligned")
+            word = str(self.advance().value).lower()
+            if word in ("centered", "centred", "centre"):
+                word = "center"
+            node.align = word
+        return node
+
     def parse_add(self) -> Node:
         line = self.peek().line
         self.consume_keyword("add")
@@ -1162,33 +1676,194 @@ class Parser:
                 text = self.expect("STRING").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "heading", "", win, text)
+                return self._with_align(AddControl(line, "heading", "", win, text))
+            if (self.match_keyword("a", "code", "editor", "called")
+                    or self.match_keyword("a", "scintilla", "editor", "called")):
+                self.consume_keyword("a", "code", "editor", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return self._with_align(AddControl(line, "codeeditor", name, win))
+            if (self.match_keyword("a", "markdown", "viewer", "called")
+                    or self.match_keyword("a", "markdown", "view", "called")):
+                self.consume_keyword("a", "markdown", "viewer", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return self._with_align(AddControl(line, "markdownviewer", name, win))
+            if (self.match_keyword("a", "web", "view", "called")
+                    or self.match_keyword("a", "webview", "called")):
+                self.consume_keyword("a", "web", "view", "called")
+                name = self.expect("IDENT").value
+                self.consume_keyword("to")
+                win = self.expect("IDENT").value
+                return self._with_align(AddControl(line, "webview", name, win))
             if self.match_keyword("a", "text", "box", "called"):
                 self.consume_keyword("a", "text", "box", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "textbox", name, win)
+                return self._with_align(AddControl(line, "textbox", name, win))
             if self.match_keyword("a", "button", "called"):
                 self.consume_keyword("a", "button", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "button", name, win)
+                return self._with_align(AddControl(line, "button", name, win))
             if self.match_keyword("a", "label", "called"):
                 self.consume_keyword("a", "label", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "label", name, win)
-            if self.match_keyword("a", "text", "column", "called"):
-                self.consume_keyword("a", "text", "column", "called")
-                name = self.expect("IDENT").value
-                return AddControl(line, "column_text", name, "", None)
-            if self.match_keyword("a", "number", "column", "called"):
-                self.consume_keyword("a", "number", "column", "called")
-                name = self.expect("IDENT").value
-                return AddControl(line, "column_number", name, "", None)
+                return self._with_align(AddControl(line, "label", name, win))
+            if self.match_keyword("a", "text", "area", "called"):
+                self.consume_keyword("a", "text", "area", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "textarea", name, target))
+            if self.match_keyword("a", "checkbox", "called"):
+                self.consume_keyword("a", "checkbox", "called")
+                name = self.expect_name().value
+                text = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    text = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "checkbox", name, target, text))
+            if self.match_keyword("a", "dropdown", "called"):
+                self.consume_keyword("a", "dropdown", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "dropdown", name, target))
+            if self.match_keyword("a", "list", "called"):
+                self.consume_keyword("a", "list", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "listbox", name, target))
+            if self.match_keyword("a", "slider", "called"):
+                self.consume_keyword("a", "slider", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "slider", name, target))
+            if self.match_keyword("a", "spinner", "called"):
+                self.consume_keyword("a", "spinner", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "spinner", name, target))
+            if self.match_keyword("a", "progress", "bar", "called"):
+                self.consume_keyword("a", "progress", "bar", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "progressbar", name, target))
+            if self.match_keyword("a", "separator"):
+                self.consume_keyword("a", "separator")
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "separator", "", target))
+            if self.match_keyword("a", "tab", "called"):
+                self.consume_keyword("a", "tab", "called")
+                name = self.expect_name().value
+                self.consume_keyword("saying")
+                text = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "tab", name, target, text))
+            if self.match_keyword("a", "menu", "item", "saying"):
+                self.consume_keyword("a", "menu", "item", "saying")
+                if self.peek().type == "STRING":
+                    text = self.expect("STRING").value
+                else:
+                    text = self.parse_expression()
+                shortcut = None
+                if self.match_keyword("with", "shortcut"):
+                    self.consume_keyword("with", "shortcut")
+                    shortcut = self.expect("STRING").value
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                body = self.parse_block()
+                return MenuItemDef(line, menu, text, body, shortcut)
+            if self.match_keyword("a", "submenu", "called"):
+                self.consume_keyword("a", "submenu", "called")
+                name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                return AddSubmenu(line, menu, name, label)
+            if self.match_keyword("a", "menu", "separator"):
+                self.consume_keyword("a", "menu", "separator")
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                return MenuSeparator(line, menu)
+            if self.match_keyword("a", "tool", "called"):
+                self.consume_keyword("a", "tool", "called")
+                name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
+                icon = None
+                if self.match_keyword("with", "icon"):
+                    self.consume_keyword("with", "icon")
+                    icon = self.expect("STRING").value
+                shortcut = None
+                if self.match_keyword("with", "shortcut"):
+                    self.consume_keyword("with", "shortcut")
+                    shortcut = self.expect("STRING").value
+                self.consume_keyword("to")
+                toolbar = self.expect_name().value
+                body = self.parse_block()
+                return AddTool(line, name, label, icon, shortcut, toolbar, body)
+            if self.match_keyword("a", "list", "view", "called"):
+                self.consume_keyword("a", "list", "view", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "listview", name, target))
+            if self.match_keyword("a", "tree", "called"):
+                self.consume_keyword("a", "tree", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "tree", name, target))
+            if self.match_keyword("a", "branch"):
+                self.consume_keyword("a", "branch")
+                name = None
+                if self.match_keyword("called"):
+                    self.consume_keyword("called")
+                    name = self.expect_name().value
+                self.consume_keyword("saying")
+                label = self.parse_expression()
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return TreeAddBranch(line, name, label, target)
+            if self.match_keyword("a", "leaf", "saying"):
+                self.consume_keyword("a", "leaf", "saying")
+                label = self.parse_expression()
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return TreeAddLeaf(line, label, target)
+            if self.match_keyword("a", "column", "saying"):
+                self.consume_keyword("a", "column", "saying")
+                label = self.expect("STRING").value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return ListAddColumn(line, label, target)
+            if self.match_keyword("a", "row", "with"):
+                self.consume_keyword("a", "row", "with")
+                values = self.parse_expression()
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return ListAddRow(line, values, target)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
                 table = self.advance().value
@@ -1271,6 +1946,18 @@ class Parser:
     def parse_set(self) -> Node:
         line = self.peek().line
         self.consume_keyword("set")
+        if self.match_keyword("item"):
+            save_pos = self.pos
+            self.consume_keyword("item")
+            try:
+                idx_expr = self.parse_expression()
+                self.consume_keyword("in")
+                lst = self.expect("IDENT").value
+                self.consume_keyword("to")
+                val = self.parse_expression()
+                return ListSetItem(line, lst, idx_expr, val)
+            except SEPLParseError:
+                self.pos = save_pos
         if self.peek().type in ("STRING", "NUMBER"):
             key = self.parse_expression()
             self.consume_keyword("in")
@@ -1287,6 +1974,12 @@ class Parser:
                 self.consume_keyword("by")
                 h = self.parse_expression()
                 return SetWindowProperty(line, "__current__", "size", (w, h))
+            if prop == "position":
+                self.consume_keyword("to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return SetWindowProperty(line, "__current__", "position", (w, h))
             self.consume_keyword("to")
             val = self.parse_expression()
             return SetWindowProperty(line, "__current__", prop, val)
@@ -1296,6 +1989,12 @@ class Parser:
                 self.consume_keyword("text")
                 self.consume_keyword("to")
                 val = self.parse_expression()
+                if self.match_keyword("in") and self.peek(1).type == "IDENT" \
+                        and str(self.peek(1).value).lower() == "field":
+                    self.consume_keyword("in")
+                    self.advance()
+                    field = int(self.expect("NUMBER").value)
+                    return SetStatusField(line, name, val, field)
                 return SetControlProperty(line, name, "text", val)
             if self.match_keyword("layout", "to"):
                 self.consume_keyword("layout", "to")
@@ -1305,6 +2004,73 @@ class Parser:
                 self.consume_keyword("label", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "label", val)
+            if self.match_keyword("value", "to"):
+                self.consume_keyword("value", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "value", val)
+            if self.match_keyword("items", "to"):
+                self.consume_keyword("items", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "items", val)
+            if self.match_keyword("font", "to"):
+                self.consume_keyword("font", "to")
+                font_name = self.expect("STRING").value
+                font_size = None
+                bold = False
+                italic = False
+                while True:
+                    if self.match_keyword("size"):
+                        self.consume_keyword("size")
+                        tok = self.peek()
+                        if tok.type != "NUMBER":
+                            raise SEPLParseError(
+                                "Expected a number after 'size'", tok.line,
+                                correction="set myLabel font to \"Arial\" size 14 bold"
+                            )
+                        font_size = Literal(line, self.advance().value)
+                    elif self.match_keyword("bold"):
+                        self.consume_keyword("bold")
+                        bold = True
+                    elif self.match_keyword("italic"):
+                        self.consume_keyword("italic")
+                        italic = True
+                    else:
+                        break
+                return SetWidgetFont(line, name, font_name, font_size, bold, italic)
+            if self.match_keyword("title", "to"):
+                self.consume_keyword("title", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "title", val)
+            if self.match_keyword("position", "to"):
+                self.consume_keyword("position", "to")
+                x = self.parse_expression()
+                self.consume_keyword("by")
+                y = self.parse_expression()
+                return SetWindowProperty(line, name, "position", (x, y))
+            if self.match_keyword("width", "to"):
+                self.consume_keyword("width", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "width", val)
+            if self.match_keyword("height", "to"):
+                self.consume_keyword("height", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "height", val)
+            if self.match_keyword("theme", "to"):
+                self.consume_keyword("theme", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "theme", val)
+            if self.match_keyword("language", "to"):
+                self.consume_keyword("language", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "language", val)
+            if self.match_keyword("color", "to"):
+                self.consume_keyword("color", "to")
+                val = self.parse_expression()
+                return SetWidgetColour(line, name, "color", val)
+            if self.match_keyword("background", "to"):
+                self.consume_keyword("background", "to")
+                val = self.parse_expression()
+                return SetWidgetColour(line, name, "background", val)
             if self.match_keyword("caption", "to"):
                 self.consume_keyword("caption", "to")
                 val = self.parse_expression()
@@ -1337,11 +2103,52 @@ class Parser:
         msg = self.parse_expression()
         return Raise(line, msg)
 
+    def parse_import(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("import")
+        name = self.expect_name().value
+        alias = None
+        if self.match_keyword("as"):
+            self.consume_keyword("as")
+            alias = self.expect_name().value
+        return ImportModule(line, name, alias)
+
+    def parse_from_import(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("from")
+        module = self.expect_name().value
+        self.consume_keyword("import")
+        if self.peek().type == "OP" and self.peek().value == "*":
+            self.advance()
+            return FromImport(line, module, [("*", None)])
+        names = []
+        while True:
+            name = self.expect_name().value
+            alias = None
+            if self.match_keyword("as"):
+                self.consume_keyword("as")
+                alias = self.expect_name().value
+            names.append((name, alias))
+            if self.peek().type == "PUNCT" and self.peek().value == ",":
+                self.advance()
+            else:
+                break
+        return FromImport(line, module, names)
+
     def parse_when(self) -> Node:
         line = self.peek().line
         self.consume_keyword("when")
-        control = self.expect("IDENT").value
-        self.consume_keyword("is", "clicked")
+        control = self.expect_name().value
+        self.consume_keyword("is")
+        if self.match_keyword("entered"):
+            self.consume_keyword("entered")
+            body = self.parse_block()
+            return WhenEntered(line, control, body)
+        if self.match_keyword("changed"):
+            self.consume_keyword("changed")
+            body = self.parse_block()
+            return WhenChanged(line, control, body)
+        self.consume_keyword("clicked")
         body = self.parse_block()
         return WhenClicked(line, control, body)
 
@@ -1608,6 +2415,51 @@ class Parser:
             self.consume_keyword("the", "file")
             path = self.parse_expression()
             return FileRead(line, path)
+        if tok.type == "KEYWORD" and tok.value == "ask":
+            if self.match_keyword("a", "question", "saying"):
+                self.consume_keyword("a", "question", "saying")
+                prompt = self.parse_expression()
+                return QuestionDialog(line, prompt)
+            if self.match_keyword("for", "text", "saying"):
+                self.consume_keyword("for", "text", "saying")
+                prompt = self.parse_expression()
+                return InputDialog(line, prompt, "text")
+            if self.match_keyword("for", "a", "number", "saying"):
+                self.consume_keyword("for", "a", "number", "saying")
+                prompt = self.parse_expression()
+                return InputDialog(line, prompt, "number")
+            return self.parse_ask()
+        if tok.type == "KEYWORD" and tok.value == "the" \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() in ("file", "folder", "color") \
+                and self.peek(2).type == "KEYWORD" and self.peek(2).value == "to" \
+                and self.peek(3).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(3).value).lower() in ("open", "save", "choose"):
+            second = str(self.peek(1).value).lower()
+            fourth = str(self.peek(3).value).lower()
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+            if second == "file" and fourth == "open":
+                return FileOpenDialog(line)
+            if second == "file" and fourth == "save":
+                return FileSaveDialog(line)
+            if second == "folder":
+                return FolderDialog(line)
+            return ColorDialog(line)
+        if (tok.type == "KEYWORD" and tok.value == "the"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "menu"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "item"
+                and self.peek(3).type in ("KEYWORD", "IDENT")
+                and str(self.peek(3).value).lower() == "text"):
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+            return MenuLabelText(line)
         if (tok.type == "KEYWORD" and tok.value == "the"
                 and self.peek(1).type in ("KEYWORD", "IDENT")
                 and str(self.peek(1).value).lower() == "file"):
@@ -1616,11 +2468,32 @@ class Parser:
             path = self.parse_expression()
             self.consume_keyword("exists")
             return FileExists(line, path)
+        if tok.type in ("IDENT", "KEYWORD") and tok.value == "caret" \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() in ("line", "column", "col"):
+            self.advance()
+            part = str(self.advance().value).lower()
+            part = "column" if part in ("column", "col") else "line"
+            self.consume_keyword("in")
+            cname = self.expect_name().value
+            return ReadCaret(line, cname, part)
         if tok.type == "KEYWORD" and tok.value == "text":
             self.advance()
             self.consume_keyword("in")
             cname = self.expect("IDENT").value
             return ReadControlText(line, cname)
+        if tok.type == "KEYWORD" and tok.value == "value" \
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadControlValue(line, cname)
+        if tok.type == "IDENT" and tok.value == "selection" \
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadSelection(line, cname)
         if tok.type == "KEYWORD" and tok.value == "first":
             self.advance()
             self.consume_keyword("item", "in")
@@ -1714,12 +2587,13 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _safe_ident(name: str, line: int) -> str:
-    if not _IDENT_RE.match(name):
-        raise SEPLRuntimeError(
-            f"Unsafe SQL identifier '{name}'", line,
-            correction="Use only letters, digits and underscores"
-        )
-    return name
+    # C-level check; faster than the compiled regex on the hot path.
+    if name.isidentifier():
+        return name
+    raise SEPLRuntimeError(
+        f"Unsafe SQL identifier '{name}'", line,
+        correction="Use only letters, digits and underscores"
+    )
 
 
 class SEPLObject:
@@ -1732,6 +2606,43 @@ class SEPLObject:
         return self.methods.get(name)
 
 
+def _wrap_py_value(value: Any) -> Any:
+    if callable(value) and not isinstance(value, type):
+        return PyCallable(value, getattr(value, "__name__", "callable"))
+    return value
+
+
+class PyCallable:
+    def __init__(self, fn: Any, name: str):
+        self.fn = fn
+        self.name = name
+
+    def call(self, args: List[Any], kwargs: Dict[str, Any]) -> Any:
+        try:
+            result = self.fn(*args, **kwargs)
+        except (TypeError, ValueError, ZeroDivisionError, OverflowError) as e:
+            raise SEPLRuntimeError(
+                f"Error calling Python function '{self.name}': {e}"
+            )
+        return _wrap_py_value(result)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self.call(list(args), kwargs)
+
+
+class PyModule:
+    def __init__(self, module: Any, name: str):
+        self.module = module
+        self.name = name
+
+    def get_attr(self, attr: str) -> Any:
+        if not hasattr(self.module, attr):
+            raise SEPLRuntimeError(
+                f"Python module '{self.name}' has no attribute '{attr}'"
+            )
+        return _wrap_py_value(getattr(self.module, attr))
+
+
 class Interpreter:
     def __init__(self):
         self.globals: Dict[str, Any] = {}
@@ -1741,21 +2652,146 @@ class Interpreter:
         self.modules: Dict[str, 'SEPLModule'] = {}
         self.stdin_fn = input
         self.stdout_fn = print
-        self.windows: Dict[str, tk.Tk] = {}
+        self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
+        self.widget_types: Dict[str, str] = {}
+        self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
+        self.menus: Dict[str, Any] = {}
+        self.tree_items: Dict[str, Any] = {}
+        self.wx_app: Optional[Any] = None
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
+        self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
         for node in nodes:
             self.execute(node, self.globals)
 
     def execute(self, node: Node, env: Dict[str, Any]):
+        exec_ = self.execute
+        t = type(node)
+        if t is Assign:
+            target = node.target
+            if isinstance(target, str):
+                if target in self.constants:
+                    raise SEPLRuntimeError(
+                        f"Cannot reassign constant '{target}'", node.line
+                    )
+                val = self.eval(node.value, env)
+                if target not in env and target in self.globals:
+                    self.globals[target] = val
+                else:
+                    env[target] = val
+                if isinstance(val, sqlite3.Connection):
+                    self.databases[target] = val
+                    self.last_database = target
+            else:
+                val = self.eval(node.value, env)
+                self.assign_target(target, val, env)
+            return
+        if t is Say:
+            val = self.eval(node.value, env)
+            text = self._to_text(val)
+            if node.color:
+                code = ANSI_COLORS.get(node.color)
+                if code is not None:
+                    text = f"\033[{code}m{text}\033[0m"
+            self.stdout_fn(text)
+            return
+        if t is Return:
+            val = self.eval(node.value, env) if node.value else None
+            raise ReturnSignal(val)
+        if t is Skip:
+            raise SkipSignal()
+        if t is StopLoop:
+            raise StopLoopSignal()
+        if t is ListAdd:
+            val = self.eval(node.value, env)
+            lst = self._resolve_container(node.list_var, env, node.line)
+            if not isinstance(lst, list):
+                raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
+            lst.append(val)
+            return
+        if t is DictSet:
+            key = self.eval(node.key, env)
+            val = self.eval(node.value, env)
+            d = self._resolve_container(node.dict_var, env, node.line)
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            d[key] = val
+            return
+        if t is If:
+            truthy = self._truthy
+            ev = self.eval
+            for cond, body in node.branches:
+                if truthy(ev(cond, env)):
+                    for n in body:
+                        exec_(n, env)
+                    return
+            if node.otherwise:
+                for n in node.otherwise:
+                    exec_(n, env)
+            return
+        if t is RepeatWhile:
+            ev = self.eval
+            truthy = self._truthy
+            cond = node.condition
+            body = node.body
+            while truthy(ev(cond, env)):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is RepeatTimes:
+            count = int(self.eval(node.count, env))
+            body = node.body
+            for _ in range(count):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is RepeatUntil:
+            ev = self.eval
+            truthy = self._truthy
+            cond = node.condition
+            body = node.body
+            while not truthy(ev(cond, env)):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is ForEach:
+            coll = self.eval(node.collection, env)
+            items = list(coll.keys()) if isinstance(coll, dict) else list(coll)
+            var = node.var
+            body = node.body
+            for item in items:
+                env[var] = item
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
         if isinstance(node, Program):
             for n in node.body:
-                self.execute(n, env)
+                exec_(n, env)
         elif isinstance(node, ModuleDef):
             mod = SEPLModule(node.name, self)
             self.modules[node.name] = mod
@@ -1809,12 +2845,62 @@ class Interpreter:
             self.constants.add(node.name)
         elif isinstance(node, Say):
             val = self.eval(node.value, env)
-            self.stdout_fn(self._to_text(val))
+            text = self._to_text(val)
+            if node.color:
+                code = ANSI_COLORS.get(node.color)
+                if code is not None:
+                    text = f"\033[{code}m{text}\033[0m"
+            self.stdout_fn(text)
+        elif isinstance(node, Cls):
+            self.stdout_fn("\033[2J\033[H", end="", flush=True)
+        elif isinstance(node, CloseWindow):
+            if node.name not in self.windows:
+                raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
+            win = self.windows[node.name]
+            try:
+                win.Destroy()
+            except AttributeError:
+                if hasattr(win, "destroy"):
+                    win.destroy()
+                else:
+                    win.Close()
+            del self.windows[node.name]
+            if self.current_window_name == node.name:
+                self.current_window_name = None
+        elif isinstance(node, ImportModule):
+            try:
+                mod = importlib.import_module(node.name)
+            except ImportError as e:
+                raise SEPLRuntimeError(
+                    f"Cannot import Python module '{node.name}': {e}", node.line,
+                    correction="Check the module name or install it first"
+                )
+            env[node.alias or node.name] = PyModule(mod, node.name)
+        elif isinstance(node, FromImport):
+            try:
+                mod = importlib.import_module(node.module)
+            except ImportError as e:
+                raise SEPLRuntimeError(
+                    f"Cannot import Python module '{node.module}': {e}", node.line,
+                    correction="Check the module name or install it first"
+                )
+            if node.names and node.names[0][0] == "*":
+                for attr in dir(mod):
+                    if not attr.startswith("_"):
+                        env[attr] = _wrap_py_value(getattr(mod, attr))
+            else:
+                for name, alias in node.names:
+                    if not hasattr(mod, name):
+                        raise SEPLRuntimeError(
+                            f"Python module '{node.module}' has no attribute '{name}'",
+                            node.line
+                        )
+                    env[alias or name] = _wrap_py_value(getattr(mod, name))
         elif isinstance(node, FileWrite):
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -1822,7 +2908,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "a", encoding="utf-8") as f:
+                with open(path, "a", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -1916,19 +3002,29 @@ class Interpreter:
             env[node.name] = {}
         elif isinstance(node, ListAdd):
             val = self.eval(node.value, env)
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if not isinstance(lst, list):
                 raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
             lst.append(val)
+        elif isinstance(node, ListSetItem):
+            lst = self._resolve_container(node.list_var, env, node.line)
+            if not isinstance(lst, list):
+                raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
+            pos = int(self.eval(node.index, env))
+            if pos < 1 or pos > len(lst):
+                raise SEPLRuntimeError(
+                    f"Item {pos} does not exist in this list.", node.line
+                )
+            lst[pos - 1] = self.eval(node.value, env)
         elif isinstance(node, ListRemove):
             val = self.eval(node.value, env)
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if val in lst:
                 lst.remove(val)
         elif isinstance(node, ListClear):
-            env[node.list_var].clear()
+            self._resolve_container(node.list_var, env, node.line).clear()
         elif isinstance(node, ListSort):
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if isinstance(lst, list):
                 try:
                     lst.sort(reverse=node.reverse)
@@ -1937,17 +3033,17 @@ class Interpreter:
         elif isinstance(node, DictSet):
             key = self.eval(node.key, env)
             val = self.eval(node.value, env)
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             d[key] = val
         elif isinstance(node, DictRemove):
             key = self.eval(node.key, env)
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if isinstance(d, dict) and key in d:
                 del d[key]
         elif isinstance(node, DictAddEntry):
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             d[self.eval(node.key, env)] = self.eval(node.value, env)
@@ -1983,97 +3079,809 @@ class Interpreter:
                 obj.properties[node.attr] = val
             else:
                 raise SEPLRuntimeError("Cannot set attribute on non-object", node.line)
-        # GUI
+        # GUI (wxPython backend, DPI aware)
         elif isinstance(node, CreateWindow):
-            self.windows[node.name] = tk.Tk()
-            self.windows[node.name].withdraw()
+            self._ensure_app(node.line)
+            frame = wx.Frame(None, title="SEPL")
+            frame.SetBackgroundColour(wx.Colour(240, 240, 240))
+            frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
+            frame.Show(False)
+            self.windows[node.name] = frame
             self.current_window_name = node.name
+        elif isinstance(node, CloseWindow):
+            if node.name not in self.windows:
+                raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
+            self.windows[node.name].Close()
+            del self.windows[node.name]
+            if self.current_window_name == node.name:
+                self.current_window_name = None
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
                 win_name = self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
             if node.prop == "title":
-                win.title(str(self.eval(node.value, env)))
+                win.SetTitle(str(self.eval(node.value, env)))
             elif node.prop == "size":
                 w, h = node.value
                 wv = int(self.eval(w, env))
                 hv = int(self.eval(h, env))
-                win.geometry(f"{wv}x{hv}")
+                win.SetClientSize(wv, hv)
+            elif node.prop == "position":
+                w, h = node.value
+                wv = int(self.eval(w, env))
+                hv = int(self.eval(h, env))
+                win.Move(wv, hv)
+        elif isinstance(node, CenterWindow):
+            self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
-            self._find_window(node.name).deiconify()
+            self._find_window(node.name).Show(True)
         elif isinstance(node, AddControl):
-            win = self._find_window(node.window_or_layout)
-            parent = self.layouts.get(node.window_or_layout, win)
+            new_name = self._resolve_new_name(node.name, env)
+            target = self._resolve_target_name(node.window_or_layout, env)
+            if target in self.layouts:
+                container = self.layouts[target]["container"]
+            elif target in self.windows:
+                container = self.windows[target]
+            elif target in self.widgets and self.widget_types.get(target) == "toolbar":
+                container = self.widgets[target]
+            else:
+                raise SEPLRuntimeError(
+                    f"No window or layout named '{target}'", node.line,
+                    correction="Add the control to a created window or layout"
+                )
+            if self.widget_types.get(target) == "toolbar":
+                if node.control_type == "separator":
+                    container.AddSeparator()
+                    container.Realize()
+                else:
+                    raise SEPLRuntimeError(
+                        f"Use 'add a tool' to add items to toolbar '{target}'",
+                        node.line
+                    )
+                return
+            sizer = container.GetSizer()
+            if sizer is None and node.control_type != "tab":
+                raise SEPLRuntimeError(
+                    f"Cannot add controls to '{target}'", node.line
+                )
+            plain = wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM
+            expand = wx.EXPAND | plain
             if node.control_type == "heading":
-                w = tk.Label(parent, text=node.text, font=("Arial", 16, "bold"))
-                w.pack(pady=5)
+                w = wx.StaticText(container, label=node.text)
+                f = w.GetFont()
+                f.MakeBold()
+                w.SetFont(f)
+                sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
-                w = tk.Entry(parent)
-                w.pack(pady=2)
-                self.widgets[node.name] = w
+                w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
+                if sizer.GetOrientation() == wx.VERTICAL:
+                    sizer.Add(w, 0, expand, 4)
+                else:
+                    w.SetMinSize((240, -1))
+                    sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
             elif node.control_type == "button":
-                w = tk.Button(parent, text=node.name)
-                w.pack(pady=2)
-                self.widgets[node.name] = w
+                w = wx.Button(container, label=new_name)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
             elif node.control_type == "label":
-                w = tk.Label(parent, text="")
-                w.pack(pady=2)
-                self.widgets[node.name] = w
+                w = wx.StaticText(container, label="")
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "textarea":
+                w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "checkbox":
+                w = wx.CheckBox(container, label=node.text or new_name)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "dropdown":
+                w = wx.ComboBox(container, style=wx.CB_READONLY)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "listbox":
+                w = wx.ListBox(container, size=(220, 110))
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "slider":
+                w = wx.Slider(container, value=0, minValue=0, maxValue=100,
+                              style=wx.SL_HORIZONTAL)
+                sizer.Add(w, 0, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "spinner":
+                w = wx.SpinCtrl(container, -1, "", min=0, max=10, initial=0)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "progressbar":
+                w = wx.Gauge(container, range=100)
+                sizer.Add(w, 0, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "listview":
+                w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "codeeditor":
+                try:
+                    import wx.stc as stc
+                except ImportError:
+                    raise SEPLRuntimeError("wx.stc is not available", node.line)
+                w = stc.StyledTextCtrl(container)
+                w.SetWrapMode(0)
+                w.SetTabWidth(4)
+                w.SetUseTabs(False)
+                self.editor_state[new_name] = {"theme": "light", "language": "sepl"}
+                self._apply_editor_theme(w, "light", "sepl")
+                w.SetMarginType(1, stc.STC_MARGIN_TEXT)
+                w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
+                import re as _re_mod
+                _re_def = _re_mod.compile(
+                    r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)")
+                _re_call = _re_mod.compile(
+                    r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()")
+
+                def _syntax_pass_range(first_line, last_line, w=w,
+                                       re_def=_re_def, re_call=_re_call):
+                    if last_line < first_line:
+                        return
+                    last_line = min(last_line, w.GetLineCount() - 1)
+                    seg_start = w.PositionFromLine(first_line)
+                    seg_end = w.GetLineEndPosition(last_line)
+                    w.SetIndicatorCurrent(0)
+                    w.IndicatorClearRange(seg_start, seg_end - seg_start)
+                    w.SetIndicatorCurrent(1)
+                    w.IndicatorClearRange(seg_start, seg_end - seg_start)
+                    for ln in range(first_line, last_line + 1):
+                        line_start = w.PositionFromLine(ln)
+                        text = w.GetLine(ln)
+                        for m in re_def.finditer(text):
+                            w.SetIndicatorCurrent(0)
+                            w.IndicatorFillRange(line_start + m.start(2),
+                                                 len(m.group(2)))
+                        for m in re_call.finditer(text):
+                            w.SetIndicatorCurrent(1)
+                            w.IndicatorFillRange(line_start + m.start(1),
+                                                 len(m.group(1)))
+
+                def _syntax_pass(w=w):
+                    _syntax_pass_range(0, w.GetLineCount() - 1, w)
+
+                gutter_cache = {}
+
+                def _update_gutter(event, w=w, cache=gutter_cache):
+                    first = w.GetFirstVisibleLine()
+                    count = w.LinesOnScreen() + 1
+                    for i in range(first, min(first + count, w.GetLineCount())):
+                        s = "%05d" % (i + 1)
+                        if cache.get(i) != s:
+                            w.MarginSetText(i, s)
+                            cache[i] = s
+                    event.Skip()
+                w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
+                w.IndicatorSetStyle(0, stc.STC_INDIC_TEXTFORE)
+                w.IndicatorSetForeground(0, wx.Colour("#9CDCFE"))
+                w.IndicatorSetStyle(1, stc.STC_INDIC_TEXTFORE)
+                w.IndicatorSetForeground(1, wx.Colour("#a6e22e"))
+                _syntax_pass()
+
+                dirty_lines = {"first": -1, "last": -1}
+                syntax_timer = wx.Timer(w)
+
+                def _run_syntax_timer(event, d=dirty_lines):
+                    f, l = d["first"], d["last"]
+                    d["first"] = d["last"] = -1
+                    if f >= 0:
+                        _syntax_pass_range(f, l)
+
+                w.Bind(wx.EVT_TIMER, _run_syntax_timer, syntax_timer)
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+
+                def _syntax_watch(event, w=w, timer=syntax_timer,
+                                  dirty=dirty_lines,
+                                  cache=gutter_cache):
+                    try:
+                        mt = event.GetModificationType()
+                    except Exception:
+                        mt = 0
+                    if mt & text_bits:
+                        cache.clear()
+                        fl = w.LineFromPosition(event.GetPosition())
+                        ll = fl + max(0, event.GetLinesAdded())
+                        if dirty["first"] < 0 or fl < dirty["first"]:
+                            dirty["first"] = fl
+                        if ll > dirty["last"]:
+                            dirty["last"] = ll
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
+                    event.Skip()
+                w.Bind(stc.EVT_STC_MODIFIED, _syntax_watch)
+                w.SetProperty("fold", "1")
+                w.SetProperty("fold.compact", "0")
+                w.SetMarginType(2, stc.STC_MARGIN_SYMBOL)
+                w.SetMarginMask(2, stc.STC_MASK_FOLDERS)
+                w.SetMarginWidth(2, 16)
+                w.SetFoldFlags(16)
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEROPEN, stc.STC_MARK_BOXMINUS,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDER, stc.STC_MARK_BOXPLUS,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERSUB, stc.STC_MARK_VLINE,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERTAIL, stc.STC_MARK_LCORNER,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEREND, stc.STC_MARK_BOXPLUSCONNECTED,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEROPENMID, stc.STC_MARK_BOXMINUSCONNECTED,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERMIDTAIL, stc.STC_MARK_TCORNER,
+                               "white", "#808080")
+                def _on_fold_margin(event, w=w):
+                    line = w.LineFromPosition(event.GetPosition())
+                    if w.GetFoldLevel(line) & stc.STC_FOLDLEVELHEADERFLAG:
+                        w.ToggleFold(line)
+                    event.Skip()
+                w.Bind(stc.EVT_STC_MARGINCLICK, _on_fold_margin)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
+                return
+            elif node.control_type == "markdownviewer":
+                if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
+                    raise SEPLRuntimeError(
+                        "Markdown viewer needs webkit2gtk on Linux "
+                        "(apt install libwebkit2gtk); it is built in on Windows/macOS",
+                        node.line
+                    )
+                w = wx.html2.WebView.New(container)
+                w.SetPage("<html><body></body></html>", "")
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
+                return
+            elif node.control_type == "webview":
+                if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
+                    raise SEPLRuntimeError(
+                        "WebView is not available in this environment", node.line,
+                        correction="WebView needs webkit2gtk on Linux (apt install libwebkit2gtk)"
+                    )
+                w = wx.html2.WebView.New(container)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
+                return
+            elif node.control_type == "tree":
+                w = wx.TreeCtrl(container,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                size=(-1, 130))
+                w.AddRoot("root")
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+
+                w = wx.TreeCtrl(container,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                size=(-1, 130))
+                w.AddRoot("root")
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "separator":
+                w = wx.StaticLine(container)
+                sizer.Add(w, 0, expand, 8)
+            elif node.control_type == "tab":
+                if not isinstance(container, wx.Notebook):
+                    raise SEPLRuntimeError(
+                        f"'{target}' is not a tab layout", node.line
+                    )
+                page = wx.Panel(container)
+                page.SetSizer(wx.BoxSizer(wx.VERTICAL))
+                container.AddPage(page, node.text or new_name)
+                self.layouts[new_name] = {"container": page, "sizer": page.GetSizer()}
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown control type '{node.control_type}'", node.line
+                )
+            if new_name and node.control_type != "tab":
+                self.widget_types[new_name] = node.control_type
+            if node.align and sizer is not None and sizer.GetChildren():
+                sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
+                a = node.align
+                vertical = sizer.GetOrientation() == wx.VERTICAL
+                hflags = {"left": wx.ALIGN_LEFT,
+                          "right": wx.ALIGN_RIGHT,
+                          "center": wx.ALIGN_CENTER_HORIZONTAL}
+                vflags = {"top": wx.ALIGN_TOP,
+                          "bottom": wx.ALIGN_BOTTOM}
+                if a in hflags:
+                    if not vertical:
+                        sitem.SetProportion(1)
+                    sitem.SetFlag((sitem.GetFlag()
+                                   & ~(wx.ALIGN_MASK | wx.EXPAND))
+                                  | hflags[a])
+                elif a in vflags:
+                    if vertical:
+                        sitem.SetProportion(1)
+                    sitem.SetFlag((sitem.GetFlag()
+                                   & ~(wx.ALIGN_MASK | wx.EXPAND))
+                                  | vflags[a])
+            if isinstance(container, wx.Panel) and container.GetSizer() is not None:
+                parent_nb = container.GetParent()
+                if isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                container.Layout()
         elif isinstance(node, SetControlProperty):
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                lay = self.layouts.get(node.control) or self.layouts.get(cname)
+                if lay is not None:
+                    widget = lay["container"]
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
             val = self.eval(node.value, env)
-            if node.prop == "text":
-                widget.config(text=str(val))
-            elif node.prop == "caption":
-                widget.config(text=str(val))
-            elif node.prop == "label":
-                lbl = tk.Label(widget.master, text=str(val))
-                lbl.pack(pady=1)
+            if node.prop in ("text", "caption", "label"):
+                if wtype == "markdownviewer":
+                    html = self._markdown_to_html(str(val))
+                    widget.SetPage(html, "")
+                    return
+                if wtype == "webview":
+                    page_val = str(val)
+                    if page_val.startswith("http://") or page_val.startswith("https://"):
+                        widget.LoadURL(page_val)
+                    else:
+                        widget.SetPage(page_val, "")
+                    return
+                if wtype in ("textbox", "textarea", "dropdown",
+                             "codeeditor", "markdowneditor"):
+                    widget.SetValue(str(val))
+                elif wtype == "statusbar":
+                    widget.SetStatusText(str(val))
+                elif wtype in ("label", "button"):
+                    widget.SetLabel(str(val))
+                else:
+                    raise SEPLRuntimeError(
+                        f"Cannot set text on '{node.control}'", node.line
+                    )
+            elif node.prop == "value":
+                if wtype == "checkbox":
+                    widget.SetValue(bool(val))
+                elif wtype in ("slider", "spinner", "progressbar"):
+                    widget.SetValue(int(val))
+                elif wtype == "dropdown":
+                    widget.SetValue(str(val))
+                elif wtype == "notebook":
+                    widget.SetSelection(int(val) - 1)
+                    page_now = widget.GetCurrentPage()
+                    if page_now is not None:
+                        page_now.Layout()
+                elif wtype == "listbox":
+                    wanted = self._to_text(val)
+                    items = widget.GetItems()
+                    if wanted in items:
+                        widget.SetSelection(items.index(wanted))
+                    else:
+                        widget.SetSelection(wx.NOT_FOUND)
+                else:
+                    raise SEPLRuntimeError(
+                        f"Cannot set a value on '{node.control}'", node.line
+                    )
+            elif node.prop == "theme":
+                tname = self._resolve_widget_name(node.control, env)
+                name_l = str(val).lower()
+                if name_l not in EDITOR_THEMES:
+                    raise SEPLRuntimeError(
+                        f"Unknown theme '{val}'", node.line,
+                        correction="Use light, dark, monokai or qbasic"
+                    )
+                state = self.editor_state.setdefault(tname, {})
+                state["theme"] = name_l
+                self._apply_editor_theme(widget, name_l,
+                                         state.get("language"),
+                                         state.get("font_name"),
+                                         state.get("font_size"))
+            elif node.prop == "language":
+                lname = self._resolve_widget_name(node.control, env)
+                import wx.stc as stc
+                lexers = {
+                    "plaintext": stc.STC_LEX_NULL,
+                    "text": stc.STC_LEX_NULL,
+                    "none": stc.STC_LEX_NULL,
+                    "python": stc.STC_LEX_PYTHON,
+                    "sepl": stc.STC_LEX_PYTHON,
+                    "markdown": stc.STC_LEX_MARKDOWN,
+                    "md": stc.STC_LEX_MARKDOWN,
+                }
+                lang_l = str(val).lower()
+                if lang_l not in lexers:
+                    raise SEPLRuntimeError(
+                        f"Unknown language '{val}'", node.line,
+                        correction="Use plaintext, python, sepl or markdown"
+                    )
+                state = self.editor_state.setdefault(lname, {})
+                state["language"] = lang_l
+                widget.SetProperty("fold", "1")
+                widget.SetProperty("fold.compact", "0")
+                self._apply_editor_theme(widget, state.get("theme", "light"), lang_l,
+                                         state.get("font_name"),
+                                         state.get("font_size"))
+            elif node.prop == "title" and wtype == "notebook":
+                widget.SetPageText(widget.GetSelection(), str(val))
+            elif node.prop == "items":
+                if isinstance(val, list):
+                    items = [self._to_text(v) for v in val]
+                else:
+                    items = [self._to_text(val)]
+                if wtype in ("dropdown", "listbox"):
+                    widget.Set(items)
+                else:
+                    raise SEPLRuntimeError(
+                        f"Cannot set items on '{node.control}'", node.line
+                    )
+            elif node.prop == "width":
+                wid = int(val)
+                mn = widget.GetMinSize()
+                mx = widget.GetMaxSize()
+                widget.SetMinSize((wid, mn.y))
+                widget.SetMaxSize((wid, mx.y))
+                if hasattr(widget, "Layout"):
+                    widget.Layout()
+            elif node.prop == "height":
+                hid = int(val)
+                mn = widget.GetMinSize()
+                mx = widget.GetMaxSize()
+                widget.SetMinSize((mn.x, hid))
+                widget.SetMaxSize((mx.x, hid))
+                if hasattr(widget, "Layout"):
+                    widget.Layout()
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown property '{node.prop}'", node.line
+                )
+        elif isinstance(node, SetStatusField):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None or self.widget_types.get(cname) != "statusbar":
+                raise SEPLRuntimeError(
+                    f"Statusbar '{node.control}' not found", node.line)
+            field = int(node.field) - 1
+            if field < 0 or field >= widget.GetFieldsCount():
+                raise SEPLRuntimeError(
+                    f"Field {node.field} does not exist on '{node.control}'",
+                    node.line,
+                    correction=f"The statusbar has "
+                               f"{widget.GetFieldsCount()} field(s)")
+            widget.SetStatusText(str(self.eval(node.value, env)), field)
+        elif isinstance(node, EditorEditOp):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control '{node.widget}' not found", node.line)
+            op = node.op
+            if op == "selectall":
+                widget.SelectAll()
+            else:
+                method = getattr(widget, op[0].upper() + op[1:], None)
+                if method is None:
+                    raise SEPLRuntimeError(
+                        f"'{node.widget}' does not support {op}",
+                        node.line)
+                method()
         elif isinstance(node, WhenClicked):
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            def handler(node=node, env=env):
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
+                                     "clicked", node, env, node.line, node.control)
+        elif isinstance(node, WhenEntered):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
+                                     "entered", node, env, node.line, node.control)
+        elif isinstance(node, WhenChanged):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
+                                     "changed", node, env, node.line, node.control)
+        elif isinstance(node, BindEvent):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            wtype = self.widget_types.get(wname, "")
+            if widget is None and (node.widget in self.windows or wname in self.windows):
+                widget = self.windows.get(wname) or self.windows[node.widget]
+                wtype = "window"
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            self._bind_control_event(widget, wtype, node.event, node, env, node.line,
+                                     node.widget)
+        elif isinstance(node, CreateLayout):
+            if node.parent and node.parent in self.layouts:
+                parent_entry = self.layouts[node.parent]
+                if parent_entry["sizer"] is None:
+                    raise SEPLRuntimeError(
+                        f"Cannot nest a layout in tab layout '{node.parent}'; add a tab first",
+                        node.line
+                    )
+                owner = parent_entry["container"]
+                base = parent_entry["sizer"]
+            else:
+                owner = self._find_window(self.current_window_name or "mainWindow")
+                base = owner.GetSizer()
+                if base is None:
+                    base = wx.BoxSizer(wx.VERTICAL)
+                    owner.SetSizer(base)
+            if node.layout_type == "tab":
+                container = wx.Notebook(owner)
+                container.SetBackgroundColour(wx.Colour(240, 240, 240))
+                self.widgets[node.name] = container
+                self.widget_types[node.name] = "notebook"
+                self.layouts[node.name] = {"container": container, "sizer": None}
+            else:
+                if node.layout_type == "scrollable":
+                    container = wx.ScrolledWindow(owner)
+                    container.SetScrollRate(10, 10)
+                else:
+                    container = wx.Panel(owner)
+                container.SetBackgroundColour(wx.Colour(240, 240, 240))
+                if node.layout_type in ("vertical", "scrollable"):
+                    sizer = wx.BoxSizer(wx.VERTICAL)
+                elif node.layout_type == "horizontal":
+                    sizer = wx.BoxSizer(wx.HORIZONTAL)
+                else:
+                    sizer = wx.GridSizer(0, 2, 4, 4)
+                container.SetSizer(sizer)
+                self.layouts[node.name] = {"container": container, "sizer": sizer}
+                if node.layout_type == "tab" or not node.parent:
+                    base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                else:
+                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+            if node.layout_type == "tab":
+                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+        elif isinstance(node, AddToLayout):
+            entry = self.layouts.get(node.layout)
+            widget = self.widgets.get(node.item)
+            if entry is None or widget is None:
+                raise SEPLRuntimeError(
+                    f"Cannot add '{node.item}' to layout '{node.layout}'", node.line
+                )
+            widget.Reparent(entry["container"])
+            entry["sizer"].Add(widget, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM, 4)
+        elif isinstance(node, SetWindowLayout):
+            win = self._find_window(node.window)
+            entry = self.layouts.get(node.layout)
+            if entry is not None:
+                container = entry["container"]
+                if container.GetParent() is not win:
+                    container.Reparent(win)
+                win.GetSizer().Add(container, 1, wx.EXPAND | wx.ALL, 4)
+        elif isinstance(node, RunEventLoop):
+            app = self._ensure_app(node.line)
+            win_name = node.name or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            win.Show(True)
+            app.MainLoop()
+        elif isinstance(node, CreateStatusbar):
+            self._ensure_app(node.line)
+            win_name = node.window or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            fields = max(1, int(getattr(node, "fields", 1) or 1))
+            statusbar = win.CreateStatusBar(fields)
+            if fields > 1:
+                statusbar.SetStatusWidths([-1] + [170] * (fields - 1))
+            self.widgets[node.name] = statusbar
+            self.widget_types[node.name] = "statusbar"
+        elif isinstance(node, CreateToolbar):
+            self._ensure_app(node.line)
+            win_name = node.window or self.current_window_name or "mainWindow"
+            win = self._find_window(win_name)
+            toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT | wx.TB_TEXT)
+            self.widgets[node.name] = toolbar
+            self.widget_types[node.name] = "toolbar"
+        elif isinstance(node, AddTool):
+            self._ensure_app(node.line)
+            tbname = self._resolve_widget_name(node.toolbar, env)
+            toolbar = self.widgets.get(tbname)
+            if toolbar is None or self.widget_types.get(tbname) != "toolbar":
+                raise SEPLRuntimeError(f"Toolbar '{node.toolbar}' not found", node.line)
+            label = node.label or node.name
+            tooltip = label + (" [" + node.shortcut + "]" if node.shortcut else "")
+            bitmap = self._resolve_bitmap(node.icon, node.line)
+            tool_item = toolbar.AddTool(-1, label, bitmap, tooltip)
+            def tool_handler(event, node=node, env=env):
                 try:
                     for n in node.body:
                         self.execute(n, env)
                 except SEPLError as e:
-                    messagebox.showerror("SEPL Error", e.format())
-            widget.config(command=handler)
-        elif isinstance(node, CreateLayout):
-            parent = self._find_window(self.current_window_name or "mainWindow")
-            if node.layout_type == "vertical":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "horizontal":
-                frame = tk.Frame(parent)
-                frame.pack(side="left")
-            elif node.layout_type == "grid":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "scrollable":
-                frame = tk.Frame(parent)
-                frame.pack()
-            elif node.layout_type == "tab":
-                frame = ttk.Notebook(parent)
-                frame.pack()
+                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+                except RuntimeError:
+                    pass
+            toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
+            self.widgets[node.name] = tool_item
+            self.widget_types[node.name] = "tool"
+            toolbar.Realize()
+        elif isinstance(node, ListAddColumn):
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            if widget is None or self.widget_types.get(tname) != "listview":
+                raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
+            widget.InsertColumn(widget.GetColumnCount(), node.label, width=140)
+        elif isinstance(node, ListAddRow):
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            wtype = self.widget_types.get(tname, "")
+            values = self.eval(node.values, env)
+            if not isinstance(values, list):
+                values = [values]
+            texts = [self._to_text(v) for v in values]
+            if wtype == "listview":
+                if widget.GetColumnCount() == 0:
+                    widget.AppendColumn("Items")
+                row = widget.InsertItem(widget.GetItemCount(), texts[0])
+                for col in range(1, len(texts)):
+                    widget.SetItem(row, col, texts[col])
+            elif wtype == "listbox":
+                widget.Append(texts[0])
+            elif wtype == "tree":
+                widget.AppendItem(widget.GetRootItem(), texts[0])
             else:
-                frame = tk.Frame(parent)
-                frame.pack()
-            self.layouts[node.name] = frame
-        elif isinstance(node, AddToLayout):
-            frame = self.layouts.get(node.layout)
-            widget = self.widgets.get(node.item)
-            if frame and widget:
-                widget.pack(in_=frame)
-        elif isinstance(node, SetWindowLayout):
-            win = self._find_window(node.window)
-            layout = self.layouts.get(node.layout)
-            if layout is not None:
-                layout.pack(in_=win)
+                raise SEPLRuntimeError(
+                    f"Cannot add a row to '{node.target}'", node.line
+                )
+        elif isinstance(node, TreeAddBranch):
+            tree, parent_item = self._tree_target(
+                self._resolve_widget_name(node.target, env), node.line)
+            item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
+            if node.name:
+                self.tree_items[node.name] = (tree, item)
+        elif isinstance(node, TreeAddLeaf):
+            tree, parent_item = self._tree_target(
+                self._resolve_widget_name(node.target, env), node.line)
+            tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
+        elif isinstance(node, SetWidgetFont):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            if widget is None:
+                widget = self.windows.get(wname) or self.windows.get(node.widget)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            wtype = self.widget_types.get(wname, "")
+            if wtype in ("codeeditor", "markdowneditor"):
+                state = self.editor_state.setdefault(wname, {})
+                if node.font_name:
+                    state["font_name"] = node.font_name
+                if node.size is not None:
+                    state["font_size"] = int(self.eval(node.size, env))
+                self._apply_editor_theme(widget,
+                                         state.get("theme", "light"),
+                                         state.get("language", "sepl"),
+                                         state.get("font_name"),
+                                         state.get("font_size"))
+                return
+            if node.size is not None:
+                font = wx.Font(
+                    int(self.eval(node.size, env)),
+                    wx.FONTFAMILY_DEFAULT,
+                    wx.FONTSTYLE_ITALIC if node.italic else wx.FONTSTYLE_NORMAL,
+                    wx.FONTWEIGHT_BOLD if node.bold else wx.FONTWEIGHT_NORMAL,
+                    faceName=node.font_name
+                )
+                widget.SetFont(font)
+            else:
+                font = widget.GetFont()
+                font.SetFaceName(node.font_name)
+                if node.bold:
+                    font.SetWeight(wx.FONTWEIGHT_BOLD)
+                if node.italic:
+                    font.SetStyle(wx.FONTSTYLE_ITALIC)
+                widget.SetFont(font)
+        elif isinstance(node, SetWidgetColour):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            if widget is None:
+                widget = self.windows.get(node.widget)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
+            colour_text = str(self.eval(node.colour, env))
+            colour = wx.Colour(colour_text)
+            if not colour.IsOk():
+                raise SEPLRuntimeError(
+                    f"Unknown color '{colour_text}'", node.line,
+                    correction='Use a color name like "red" or a #rrggbb value'
+                )
+            if node.prop == "background":
+                widget.SetBackgroundColour(colour)
+            else:
+                widget.SetForegroundColour(colour)
+        elif isinstance(node, MenuCreate):
+            self._ensure_app(node.line)
+            win = self._find_window(self.current_window_name or "mainWindow")
+            menubar = win.GetMenuBar()
+            if menubar is None:
+                menubar = wx.MenuBar()
+                win.SetMenuBar(menubar)
+            menu = wx.Menu()
+            menubar.Append(menu, node.label or node.name)
+            self.menus[node.name] = menu
+        elif isinstance(node, MenuItemDef):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            label = node.label if isinstance(node.label, str) \
+                else self._to_text(self.eval(node.label, env))
+            if node.shortcut:
+                label = label + "\t" + node.shortcut
+            item = menu.Append(-1, label)
+            def menu_handler(event, node=node, env=env):
+                try:
+                    obj = event.GetEventObject()
+                    if hasattr(obj, "FindItemById"):
+                        itm = obj.FindItemById(event.GetId())
+                        self.last_menu_label = (
+                            itm.GetItemLabelText() if itm is not None
+                            else (event.GetString() or ""))
+                    else:
+                        self.last_menu_label = event.GetString() or ""
+                except Exception:
+                    pass
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except SEPLError as e:
+                    wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+                except RuntimeError:
+                    pass
+            menu.Bind(wx.EVT_MENU, menu_handler, item)
+        elif isinstance(node, MenuSeparator):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            menu.AppendSeparator()
+        elif isinstance(node, AddSubmenu):
+            parent = self.menus.get(node.menu)
+            if parent is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            sub = wx.Menu()
+            parent.AppendSubMenu(sub, node.label or node.name)
+            self.menus[node.name] = sub
+        elif isinstance(node, MenuClear):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            for itm in list(menu.GetMenuItems()):
+                menu.Remove(itm)
+        elif isinstance(node, MsgBox):
+            self._ensure_app(node.line)
+            msg = self._to_text(self.eval(node.message, env))
+            parent = self._dialog_parent()
+            if node.kind == "info":
+                style = wx.OK | wx.ICON_INFORMATION
+            elif node.kind == "warning":
+                style = wx.OK | wx.ICON_WARNING
+            else:
+                style = wx.OK | wx.ICON_ERROR
+            wx.MessageDialog(parent, msg, "SEPL", style).ShowModal()
         # Database
         elif isinstance(node, CreateTable):
             conn = self._get_db(node.database, env)
@@ -2152,7 +3960,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -2160,7 +3968,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "a", encoding="utf-8") as f:
+                with open(path, "a", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -2195,7 +4003,7 @@ class Interpreter:
             return env[name]
         raise SEPLRuntimeError(f"Database '{name}' is not open")
 
-    def _find_window(self, name: str) -> tk.Tk:
+    def _find_window(self, name: str):
         if name in self.windows:
             return self.windows[name]
         if "mainWindow" in self.windows:
@@ -2203,6 +4011,402 @@ class Interpreter:
         if self.windows:
             return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
+
+    def _dialog_parent(self):
+        if self.current_window_name and self.current_window_name in self.windows:
+            return self.windows[self.current_window_name]
+        if self.windows:
+            return next(iter(self.windows.values()))
+        return None
+
+    def _tree_target(self, name: str, line: int):
+        if name in self.widgets and self.widget_types.get(name) == "tree":
+            tree = self.widgets[name]
+            return tree, tree.GetRootItem()
+        if name in self.tree_items:
+            return self.tree_items[name]
+        raise SEPLRuntimeError(
+            f"No tree or branch named '{name}'", line,
+            correction="Add a tree first, or a branch with a name"
+        )
+
+    def _bind_control_event(self, widget: Any, wtype: str, event_word: str,
+                            node: Node, env: Dict[str, Any], line: int,
+                            name: str):
+        def handler(event, node=node, env=env):
+            try:
+                for n in node.body:
+                    self.execute(n, env)
+            except SEPLError as e:
+                wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
+            except RuntimeError:
+                pass
+        if event_word == "clicked":
+            if wtype == "button":
+                widget.Bind(wx.EVT_BUTTON, handler)
+            elif wtype == "checkbox":
+                widget.Bind(wx.EVT_CHECKBOX, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support clicked events", line
+                )
+        elif event_word == "entered":
+            if wtype == "textbox":
+                widget.Bind(wx.EVT_TEXT_ENTER, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support entered events", line
+                )
+        elif event_word == "changed":
+            if wtype == "spinner":
+                widget.Bind(wx.EVT_SPINCTRL, handler)
+                widget.Bind(wx.EVT_TEXT, handler)
+            elif wtype == "checkbox":
+                widget.Bind(wx.EVT_CHECKBOX, handler)
+            elif wtype == "dropdown":
+                widget.Bind(wx.EVT_COMBOBOX, handler)
+            elif wtype == "listbox":
+                widget.Bind(wx.EVT_LISTBOX, handler)
+            elif wtype == "slider":
+                widget.Bind(wx.EVT_SLIDER, handler)
+            elif wtype == "listview":
+                widget.Bind(wx.EVT_LIST_ITEM_SELECTED, handler)
+            elif wtype == "tree":
+                widget.Bind(wx.EVT_TREE_SEL_CHANGED, handler)
+            elif wtype == "notebook":
+                def nb_page_handler(event, handler=handler, widget=widget):
+                    page_now = widget.GetCurrentPage()
+                    if page_now is not None:
+                        page_now.Layout()
+                    handler(event)
+                widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, nb_page_handler)
+            elif wtype == "codeeditor":
+                import wx.stc as stc
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+                edit_timer = wx.Timer(widget)
+
+                def stc_text_handler(event, timer=edit_timer,
+                                     text_bits=text_bits):
+                    try:
+                        mt = event.GetModificationType()
+                    except Exception:
+                        mt = 0
+                    if mt & text_bits:
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
+                    event.Skip()
+
+                def edit_timer_run(event, handler=handler):
+                    handler(None)
+
+                widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
+                widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
+            elif wtype in ("textbox", "textarea"):
+                widget.Bind(wx.EVT_TEXT, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support changed events", line
+                )
+        else:
+            generic = {
+                "focused": wx.EVT_SET_FOCUS,
+                "unfocused": wx.EVT_KILL_FOCUS,
+                "doubleclicked": wx.EVT_LEFT_DCLICK,
+                "keypressed": wx.EVT_KEY_DOWN,
+                "textchanged": wx.EVT_TEXT,
+                "hover": wx.EVT_ENTER_WINDOW,
+                "unhovered": wx.EVT_LEAVE_WINDOW,
+                "resized": wx.EVT_SIZE,
+            }
+            if event_word == "closed":
+                def close_handler(event, node=node, env=env):
+                    try:
+                        for n in node.body:
+                            self.execute(n, env)
+                    except SEPLError as e:
+                        wx.MessageDialog(None, e.format(), "SEPL Error",
+                                      wx.OK | wx.ICON_ERROR).ShowModal()
+                    except RuntimeError:
+                        pass
+                    event.Skip()
+                widget.Bind(wx.EVT_CLOSE, close_handler)
+            elif wtype in ("codeeditor", "markdowneditor") \
+                    and event_word == "caretmoved":
+                import wx.stc as stc
+
+                def caret_ui_handler(event, handler=handler):
+                    handler(event)
+                    event.Skip()
+
+                widget.Bind(stc.EVT_STC_UPDATEUI, caret_ui_handler)
+            elif wtype in ("textbox", "textarea") and event_word == "caretmoved":
+                widget.Bind(wx.EVT_UPDATEUI, handler)
+            elif wtype == "codeeditor" and event_word in ("changed", "textchanged"):
+                import wx.stc as stc
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+                edit_timer = wx.Timer(widget)
+
+                def stc_text_handler(event, timer=edit_timer,
+                                     text_bits=text_bits):
+                    try:
+                        mt = event.GetModificationType()
+                    except Exception:
+                        mt = 0
+                    if mt & text_bits:
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
+                    event.Skip()
+
+                def edit_timer_run(event, handler=handler):
+                    handler(None)
+
+                widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
+                widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
+            elif event_word in generic:
+                widget.Bind(generic[event_word], handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"Unknown event '{event_word}'", line,
+                    correction=("Use clicked, entered, changed, focused, "
+                                "unfocused, doubleclicked, keypressed, "
+                                "textchanged, caretmoved, hover, "
+                                "unhovered, resized or closed")
+                )
+
+    def _resolve_bitmap(self, icon: Optional[str], line: int):
+        art_map = {
+            "run": wx.ART_GO_FORWARD,
+            "open": wx.ART_FILE_OPEN,
+            "save": wx.ART_FILE_SAVE,
+            "save-as": wx.ART_FILE_SAVE_AS,
+            "quit": wx.ART_QUIT,
+            "exit": wx.ART_QUIT,
+            "folder": wx.ART_FOLDER,
+            "folder-open": wx.ART_FOLDER_OPEN,
+            "info": wx.ART_INFORMATION,
+            "warning": wx.ART_WARNING,
+            "error": wx.ART_ERROR,
+            "question": wx.ART_QUESTION,
+            "help": wx.ART_HELP,
+            "find": wx.ART_FIND,
+            "delete": wx.ART_DELETE,
+            "copy": wx.ART_COPY,
+            "cut": wx.ART_CUT,
+            "paste": wx.ART_PASTE,
+            "print": wx.ART_PRINT,
+            "home": wx.ART_GO_HOME,
+            "up": wx.ART_GO_DIR_UP,
+            "file": wx.ART_NORMAL_FILE,
+        }
+        if not icon:
+            return wx.ArtProvider.GetBitmap(
+                wx.ART_NORMAL_FILE, wx.ART_TOOLBAR, wx.Size(24, 24)
+            )
+        if icon in art_map:
+            return wx.ArtProvider.GetBitmap(
+                art_map[icon], wx.ART_TOOLBAR, wx.Size(24, 24)
+            )
+        if os.path.exists(icon):
+            bmp = wx.Bitmap(icon)
+            if not bmp.IsOk():
+                raise SEPLRuntimeError(f"Cannot load icon '{icon}'", line)
+            return bmp
+        raise SEPLRuntimeError(
+            f"Icon '{icon}' not found", line,
+            correction="Use a built-in icon name like 'open' or an image file path"
+        )
+
+    def _ensure_app(self, line: int = 0):
+        if wx is None:
+            raise SEPLRuntimeError(
+                "wxPython is not available in this environment", line,
+                correction="Install wxPython to use the GUI (pip install wxPython)"
+            )
+        if self.wx_app is None:
+            if sys.platform == "win32":
+                try:
+                    import ctypes
+                    try:
+                        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+                    except Exception:
+                        ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+            try:
+                self.wx_app = wx.App(False)
+            except SystemExit as e:
+                raise SEPLRuntimeError(
+                    f"Cannot start wxPython: {e}", line,
+                    correction="A display server must be available for the GUI"
+                )
+        return self.wx_app
+    def _markdown_to_html(self, md: str) -> str:
+        import re as _re
+        lines = md.splitlines()
+        out = []
+        in_list = False
+        in_code = False
+        for ln in lines:
+            if ln.strip().startswith("```"):
+                in_code = not in_code
+                out.append("<pre>" if in_code else "</pre>")
+                continue
+            if in_code:
+                out.append(ln)
+                continue
+            h = _re.match(r"^(#{1,6})\s+(.*)$", ln)
+            if h:
+                level = len(h.group(1))
+                out.append(f"<h{level}>{h.group(2)}</h{level}>")
+                continue
+            if _re.match(r"^\s*[-*]\s+", ln):
+                item = _re.sub(r"^\s*[-*]\s+", "", ln)
+                if not in_list:
+                    out.append("<ul>")
+                    in_list = True
+                out.append(f"<li>{item}</li>")
+                continue
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            if ln.strip():
+                out.append(f"<p>{ln}</p>")
+        if in_list:
+            out.append("</ul>")
+        return "<html><body>" + "".join(out) + "</body></html>"
+
+    def _apply_editor_theme(self, widget: Any, theme: str,
+                            language: Optional[str],
+                            font_name: Optional[str] = None,
+                            font_size: Optional[int] = None):
+        import wx.stc as stc
+        preset = EDITOR_THEMES.get(theme, EDITOR_THEMES["light"])
+        widget.StyleSetBackground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["bg"]))
+        widget.StyleSetForeground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["fg"]))
+        widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, font_name or "Courier New")
+        widget.StyleSetSize(stc.STC_STYLE_DEFAULT, font_size or 12)
+        widget.StyleClearAll()
+        widget.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_bg"]))
+        widget.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_fg"]))
+        if language in ("python", "sepl"):
+            widget.SetLexer(stc.STC_LEX_PYTHON)
+            if language == "python":
+                widget.SetKeyWords(0, PYTHON_KEYWORDS)
+            else:
+                widget.SetKeyWords(0, SEPL_KEYWORDS)
+            widget.StyleSetForeground(stc.STC_P_WORD, wx.Colour(preset["keyword"]))
+            widget.StyleSetBold(stc.STC_P_WORD, True)
+            widget.StyleSetForeground(stc.STC_P_STRING, wx.Colour(preset["string"]))
+            widget.StyleSetForeground(stc.STC_P_COMMENTLINE, wx.Colour(preset["comment"]))
+            widget.StyleSetItalic(stc.STC_P_COMMENTLINE, True)
+            widget.StyleSetForeground(stc.STC_P_NUMBER, wx.Colour(preset["number"]))
+            widget.StyleSetForeground(stc.STC_P_CLASSNAME, wx.Colour(preset["class"]))
+            widget.StyleSetBold(stc.STC_P_CLASSNAME, True)
+            widget.StyleSetForeground(stc.STC_P_DEFNAME, wx.Colour(preset["def"]))
+            widget.StyleSetBold(stc.STC_P_DEFNAME, True)
+            widget.StyleSetForeground(stc.STC_P_OPERATOR, wx.Colour(preset["operator"]))
+            widget.StyleSetForeground(stc.STC_P_DECORATOR, wx.Colour(preset["def"]))
+        elif language == "markdown":
+            widget.SetLexer(stc.STC_LEX_MARKDOWN)
+            widget.SetKeyWords(0, "")
+            header_colour = wx.Colour(preset["def"])
+            for style_id in (stc.STC_MARKDOWN_HEADER1, stc.STC_MARKDOWN_HEADER2,
+                             stc.STC_MARKDOWN_HEADER3, stc.STC_MARKDOWN_HEADER4,
+                             stc.STC_MARKDOWN_HEADER5, stc.STC_MARKDOWN_HEADER6):
+                widget.StyleSetForeground(style_id, header_colour)
+                widget.StyleSetBold(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_EM1, stc.STC_MARKDOWN_EM2):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["fg"]))
+                widget.StyleSetItalic(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_STRONG1, stc.STC_MARKDOWN_STRONG2,
+                             stc.STC_MARKDOWN_OLIST_ITEM,
+                             stc.STC_MARKDOWN_ULIST_ITEM):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["keyword"]))
+                widget.StyleSetBold(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_CODE, stc.STC_MARKDOWN_CODE2,
+                             stc.STC_MARKDOWN_CODEBK):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["string"]))
+            widget.StyleSetForeground(stc.STC_MARKDOWN_LINK,
+                                      wx.Colour(preset["class"]))
+            widget.StyleSetForeground(stc.STC_MARKDOWN_BLOCKQUOTE,
+                                      wx.Colour(preset["comment"]))
+        else:
+            widget.SetLexer(stc.STC_LEX_NULL)
+            widget.SetKeyWords(0, "")
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEROPEN,
+                            stc.STC_MARK_BOXMINUS,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDER, stc.STC_MARK_BOXPLUS,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERSUB, stc.STC_MARK_VLINE,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERTAIL,
+                            stc.STC_MARK_LCORNER,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEREND,
+                            stc.STC_MARK_BOXPLUSCONNECTED,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDEROPENMID,
+                            stc.STC_MARK_BOXMINUSCONNECTED,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        widget.MarkerDefine(stc.STC_MARKNUM_FOLDERMIDTAIL,
+                            stc.STC_MARK_TCORNER,
+                            preset["gutter_fg"], preset["gutter_bg"])
+        if preset["bg"].lower() in ("#ffffff", "white"):
+            widget.SetCaretForeground(wx.Colour("black"))
+        else:
+            widget.SetCaretForeground(wx.Colour("white"))
+        widget.Colourise(0, widget.GetTextLength())
+        widget.StartStyling(0)
+
+    def _resolve_new_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.widgets or name in self.windows or name in self.layouts:
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and val:
+            return val
+        return name
+
+    def _resolve_target_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.layouts or name in self.windows:
+            return name
+        if name in self.widgets and self.widget_types.get(name) == "toolbar":
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and (val in self.layouts or val in self.windows):
+            return val
+        return name
+
+    def _resolve_widget_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.widgets or name in self.windows:
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and (val in self.widgets or val in self.windows):
+            return val
+        return name
+
+    def _resolve_container(self, name: str, env: Dict[str, Any], line: int = 0):
+        if name in env:
+            return env[name]
+        if name in self.globals:
+            return self.globals[name]
+        raise SEPLRuntimeError(f"'{name}' has not been defined", line)
 
     def _to_text(self, val: Any) -> str:
         if val is None:
@@ -2245,33 +4449,25 @@ class Interpreter:
                 obj.properties[k] = local[k]
 
     def eval(self, node: Node, env: Dict[str, Any]) -> Any:
-        if isinstance(node, Literal):
-            return node.value
-        if isinstance(node, Identifier):
-            if node.name in env:
-                return env[node.name]
-            if node.name in self.globals:
-                return self.globals[node.name]
+        t = type(node)
+        if t is Identifier:
+            name = node.name
+            if name in env:
+                return env[name]
+            g = self.globals
+            if name in g:
+                return g[name]
             raise SEPLRuntimeError(
-                f"The name `{node.name}` has not been defined.", node.line,
+                f"The name `{name}` has not been defined.", node.line,
                 correction="Assign a value to the variable before using it"
             )
-        if isinstance(node, BinOp):
+        if t is Literal:
+            return node.value
+        if t is BinOp:
             return self.eval_binop(node, env)
-        if isinstance(node, UnaryOp):
-            if node.op == "not":
-                return not self._truthy(self.eval(node.operand, env))
-            if node.op == "-":
-                return -self.eval(node.operand, env)
-        if isinstance(node, ListLiteral):
-            return [self.eval(i, env) for i in node.items]
-        if isinstance(node, DictLiteral):
-            return {self.eval(k, env): self.eval(v, env) for k, v in node.items}
-        if isinstance(node, CallExpr):
+        if t is CallExpr:
             return self.eval_call(node, env)
-        if isinstance(node, MethodCall):
-            return self.eval_method_call(node, env)
-        if isinstance(node, ListAccess):
+        if t is ListAccess:
             lst = self.eval(node.target, env)
             idx = int(self.eval(node.index, env)) - 1
             if idx < 0 or idx >= len(lst):
@@ -2279,6 +4475,21 @@ class Interpreter:
                     f"Item {idx+1} does not exist in this list.", node.line
                 )
             return lst[idx]
+        if t is UnaryOp:
+            if node.op == "not":
+                return not self._truthy(self.eval(node.operand, env))
+            if node.op == "-":
+                return -self.eval(node.operand, env)
+        if t is ListLiteral:
+            ev = self.eval
+            return [ev(i, env) for i in node.items]
+        if t is DictLiteral:
+            ev = self.eval
+            return {ev(k, env): ev(v, env) for k, v in node.items}
+        if t is MethodCall:
+            return self.eval_method_call(node, env)
+        if isinstance(node, Literal):
+            return node.value
         if isinstance(node, ListFirst):
             lst = self.eval(node.target, env)
             if not lst:
@@ -2317,11 +4528,219 @@ class Interpreter:
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return self.eval(node.key, env) in d
+        if isinstance(node, ReadCaret):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
+            if wtype in ("codeeditor", "markdowneditor"):
+                if node.part == "line":
+                    return widget.GetCurrentLine() + 1
+                return widget.GetColumn(widget.GetCurrentPos()) + 1
+            if wtype in ("textbox", "textarea"):
+                pos = widget.GetInsertionPoint()
+                xy = widget.PositionToXY(pos)
+                if xy is None:
+                    return 1
+                if node.part == "line":
+                    return xy[1] + 1
+                return xy[0] + 1
+            raise SEPLRuntimeError(
+                f"'{cname}' has no caret position", node.line)
+        if isinstance(node, MenuLabelText):
+            return self.last_menu_label
         if isinstance(node, ReadControlText):
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
+            if wtype == "statusbar":
+                return widget.GetStatusText()
+            if wtype == "notebook":
+                return widget.GetPageText(widget.GetSelection())
+            if wtype == "listview":
+                selected = widget.GetFirstSelected()
+                if selected == -1:
+                    return None
+                return widget.GetItemText(selected, 0)
+            if wtype == "tree":
+                selected = widget.GetSelection()
+                if not selected.IsOk() or selected == widget.GetRootItem():
+                    return None
+                return widget.GetItemText(selected)
+            if wtype in ("textbox", "textarea", "dropdown",
+                         "codeeditor", "markdowneditor"):
+                return widget.GetValue()
+            if wtype in ("label", "button"):
+                return widget.GetLabel()
+            if wtype == "listbox":
+                sel = widget.GetSelection()
+                if sel == wx.NOT_FOUND:
+                    return ""
+                return widget.GetString(sel)
+            return widget.GetLabel()
+        if isinstance(node, AutofitWindow):
+            win = self._find_window(node.window)
+            sizer = win.GetSizer()
+            if sizer is not None:
+                sizer.Fit(win)
+                sizer.SetSizeHints(win)
+            return None
+        if isinstance(node, GotoLine):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            return widget.get()
+            lineno = int(self.eval(node.line_node, env))
+            widget.GotoLine(max(0, lineno - 1))
+            widget.SetFocus()
+            widget.EnsureCaretVisible()
+            return None
+        if isinstance(node, (ReadControlValue, ReadSelection)):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
+            if wtype == "checkbox":
+                return bool(widget.GetValue())
+            if wtype == "notebook":
+                return widget.GetSelection() + 1
+            if wtype == "listview":
+                selected = widget.GetFirstSelected()
+                if selected == -1:
+                    return None
+                return widget.GetItemText(selected, 0)
+            if wtype == "tree":
+                selected = widget.GetSelection()
+                if not selected.IsOk() or selected == widget.GetRootItem():
+                    return None
+                return widget.GetItemText(selected)
+            if wtype in ("slider", "spinner", "progressbar"):
+                return widget.GetValue()
+            if wtype == "dropdown":
+                return widget.GetValue()
+            if wtype == "listbox":
+                sel = widget.GetSelection()
+                if sel == wx.NOT_FOUND:
+                    return ""
+                return widget.GetString(sel)
+            return widget.GetValue()
+        if isinstance(node, FileOpenDialog):
+            self._ensure_app(node.line)
+            dlg = wx.FileDialog(self._dialog_parent(), "Open file",
+                                style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
+        if isinstance(node, FileSaveDialog):
+            self._ensure_app(node.line)
+            dlg = wx.FileDialog(self._dialog_parent(), "Save file",
+                                style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
+        if isinstance(node, FolderDialog):
+            self._ensure_app(node.line)
+            dlg = wx.DirDialog(self._dialog_parent(), "Choose a folder")
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetPath()
+            return ""
+        if isinstance(node, ColorDialog):
+            self._ensure_app(node.line)
+            dlg = wx.ColourDialog(self._dialog_parent())
+            if dlg.ShowModal() == wx.ID_OK:
+                c = dlg.GetColourData().GetColour()
+                return "#%02x%02x%02x" % (c.Red(), c.Green(), c.Blue())
+            return None
+        if isinstance(node, InputDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            if node.typed == "number":
+                dlg = wx.NumberEntryDialog(self._dialog_parent(), prompt, "",
+                                           "SEPL", 0, -1000000, 1000000)
+                if dlg.ShowModal() == wx.ID_OK:
+                    return dlg.GetValue()
+                return None
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL")
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
+        if isinstance(node, QuestionDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.YES_NO | wx.ICON_QUESTION).ShowModal()
+            return result == wx.YES
+        if isinstance(node, OkCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.OK | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
+            return result == wx.OK
+        if isinstance(node, YesNoCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.YES_NO | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
+            if result == wx.YES:
+                return "yes"
+            if result == wx.NO:
+                return "no"
+            return "cancel"
+        if isinstance(node, RetryCancelDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      wx.OK | wx.CANCEL | wx.ICON_WARNING).ShowModal()
+            if result == wx.OK:
+                return "retry"
+            return "cancel"
+        if isinstance(node, StyledMessageBox):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            icons = {"warning": wx.ICON_WARNING,
+                     "error": wx.ICON_ERROR,
+                     "information": wx.ICON_INFORMATION}
+            style = wx.OK | wx.CANCEL | icons.get(node.kind, wx.ICON_INFORMATION)
+            result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
+                                      style).ShowModal()
+            return result == wx.OK
+        if isinstance(node, PasswordDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL",
+                                     style=wx.TE_PASSWORD)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
+        if isinstance(node, MultiLineDialog):
+            self._ensure_app(node.line)
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL",
+                                     style=wx.TE_MULTILINE)
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+            return None
+        if isinstance(node, ChoiceDialog):
+            self._ensure_app(node.line)
+            choices = self.eval(node.choices, env)
+            if not isinstance(choices, list):
+                choices = [choices]
+            choices = [self._to_text(c) for c in choices]
+            prompt = self._to_text(self.eval(node.prompt, env))
+            dlg = wx.SingleChoiceDialog(self._dialog_parent(), prompt, "SEPL",
+                                        choices)
+            if dlg.ShowModal() == wx.ID_OK:
+                sel = dlg.GetStringSelection()
+                if not sel:
+                    idx = dlg.GetSelection()
+                    if idx is not None and 0 <= idx < len(choices):
+                        return choices[idx]
+                return sel
+            return None
         if isinstance(node, Convert):
             val = self.eval(node.value, env)
             try:
@@ -2355,6 +4774,8 @@ class Interpreter:
             return os.path.exists(path)
         if isinstance(node, AttributeAccess):
             obj = self.eval(node.obj, env)
+            if isinstance(obj, PyModule):
+                return obj.get_attr(node.attr)
             if isinstance(obj, dict) and node.attr in obj:
                 return obj[node.attr]
             if isinstance(obj, SEPLObject):
@@ -2362,6 +4783,8 @@ class Interpreter:
                     return obj.properties[node.attr]
                 if node.attr in obj.methods:
                     return BoundMethod(obj, obj.methods[node.attr], self)
+            if hasattr(obj, node.attr):
+                return _wrap_py_value(getattr(obj, node.attr))
             raise SEPLRuntimeError(f"Attribute '{node.attr}' not found", node.line)
         if isinstance(node, OpenDatabase):
             path = self.eval(node.path, env)
@@ -2402,8 +4825,19 @@ class Interpreter:
                     f"Method '{node.method}' not found on object", node.line
                 )
             return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+        if isinstance(obj, PyModule):
+            attr = obj.get_attr(node.method)
+            if isinstance(attr, PyCallable):
+                return attr.call(pos_args, kw_args)
+            return attr
         if isinstance(obj, dict) and node.method in obj:
             return obj[node.method]
+        attr = getattr(obj, node.method, None)
+        if attr is not None and callable(attr):
+            fn = _wrap_py_value(attr)
+            if isinstance(fn, PyCallable):
+                return fn.call(pos_args, kw_args)
+            return fn
         raise SEPLRuntimeError(
             f"Cannot call method '{node.method}' on {type(obj).__name__}", node.line
         )
@@ -2465,8 +4899,9 @@ class Interpreter:
             return self._truthy(self.eval(node.left, env)) and self._truthy(self.eval(node.right, env))
         if op == "or":
             return self._truthy(self.eval(node.left, env)) or self._truthy(self.eval(node.right, env))
-        left = self.eval(node.left, env)
-        right = self.eval(node.right, env)
+        ev = self.eval
+        left = ev(node.left, env)
+        right = ev(node.right, env)
         try:
             if op == "+":
                 if isinstance(left, str) or isinstance(right, str):
@@ -2530,6 +4965,12 @@ class Interpreter:
                         f"Method '{node.name}' not found on object '{node.module}'", node.line
                     )
                 return self._run_method(obj, method, pos_args, kw_args, env, node.line)
+            py = env.get(node.module) if node.module in env else self.globals.get(node.module)
+            if isinstance(py, PyModule):
+                attr = py.get_attr(node.name)
+                if isinstance(attr, PyCallable):
+                    return attr.call(pos_args, kw_args)
+                return attr
             raise SEPLRuntimeError(
                 f"'{node.module}' is neither a loaded module nor an object", node.line
             )
@@ -2541,6 +4982,18 @@ class Interpreter:
 
         if node.name in self.tasks:
             return self.call_task(self.tasks[node.name], pos_args, kw_args, env, node.line)
+
+        callee = env.get(node.name) if node.name in env else self.globals.get(node.name)
+        if isinstance(callee, PyCallable):
+            return callee.call(pos_args, kw_args)
+        if callable(callee):
+            try:
+                result = callee(*pos_args, **kw_args)
+            except Exception as e:
+                raise SEPLRuntimeError(
+                    f"Error calling '{node.name}': {e}", node.line
+                )
+            return _wrap_py_value(result)
 
         raise SEPLRuntimeError(
             f"The task `{node.name}` has not been defined.", node.line
@@ -2631,6 +5084,33 @@ def _is_directory(path: str) -> bool:
 def _is_file(path: str) -> bool:
     return os.path.isfile(path)
 
+EDITOR_THEMES = {
+    "light": {"bg": "#ffffff", "fg": "#000000", "gutter_bg": "#f0f0f0",
+              "gutter_fg": "#666666", "keyword": "#0000ff", "string": "#008800",
+              "comment": "#888888", "number": "#aa0000", "class": "#660000",
+              "def": "#00007f", "operator": "#444444"},
+    "dark": {"bg": "#2e2e2e", "fg": "#f0f0f0", "gutter_bg": "#252526",
+             "gutter_fg": "#a0a0a0", "keyword": "#569cd6", "string": "#ce9178",
+             "comment": "#6a9955", "number": "#b5cea8", "class": "#4ec9b0",
+             "def": "#dcdcaa", "operator": "#d4d4d4"},
+    "monokai": {"bg": "#272822", "fg": "#f8f8f2", "gutter_bg": "#3e3d32",
+                "gutter_fg": "#909191", "keyword": "#f92672", "string": "#e6db74",
+                "comment": "#75715e", "number": "#ae81ff", "class": "#66d9ef",
+                "def": "#a6e22e", "operator": "#f8f8f2"},
+    "qbasic": {"bg": "#0000a8", "fg": "#ffff55", "gutter_bg": "#000080",
+               "gutter_fg": "#ffff55", "keyword": "#ffffff", "string": "#55ffff",
+               "comment": "#55ff55", "number": "#ffff55", "class": "#ffffff",
+               "def": "#ffffff", "operator": "#ffff55"},
+}
+
+PYTHON_KEYWORDS = ("and as assert async await break class continue def del elif else "
+                   "except False finally for from global if import in is lambda None "
+                   "nonlocal not or pass raise return True try while with yield")
+
+SEPL_KEYWORDS = ("if otherwise repeat times while until each in skip stop define as "
+                 "receive return call say set add remove create true false nothing "
+                 "and or not list dictionary show close when bind window")
+
 STDLIB = {
     # math
     "absolute": lambda x: abs(x),
@@ -2638,12 +5118,25 @@ STDLIB = {
     "minimum": lambda a, b: min(a, b),
     "maximum": lambda a, b: max(a, b),
     "squareRoot": lambda x: math.sqrt(x),
+    "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
     "uppercase": lambda s: str(s).upper(),
     "lowercase": lambda s: str(s).lower(),
     "replace": lambda s, old, new: str(s).replace(old, new),
     "contains": lambda s, sub: sub in s,
+    "newline": lambda: "\n",
+    "trim": lambda s: str(s).strip(),
+    "split": lambda s, sep: str(s).split(sep),
+    "startsWith": lambda s, pre: str(s).startswith(pre),
+    "endsWith": lambda s, suf: str(s).endswith(suf),
+    "position": lambda s, sub, start=0: str(s).find(sub, max(0, int(start) - 1)) + 1,
+    "substring": lambda s, start, count: str(s)[max(0, int(start) - 1):max(0, int(start) - 1) + int(count)],
+    "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
+    "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
+    "runProgram": lambda p: execute_file(p, restore_cwd=True),
+    "runJIT": lambda p: jit_execute_file(p),
+    "baseName": lambda p: os.path.basename(str(p)),
     # lists
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],
@@ -2679,10 +5172,24 @@ STDLIB = {
 # MODULE LOADER
 # ============================================================================
 
-def execute_file(path: str, interpreter: Optional[Interpreter] = None):
-    with open(path, "r", encoding="utf-8") as f:
-        source = f.read()
-    return execute_source(source, interpreter)
+def execute_file(path: str, interpreter: Optional[Interpreter] = None,
+                 restore_cwd: bool = False):
+    abs_path = os.path.abspath(path)
+    prev_cwd = os.getcwd()
+    try:
+        os.chdir(os.path.dirname(abs_path))
+    except OSError:
+        pass
+    try:
+        with open(abs_path, "r", encoding="utf-8") as f:
+            source = f.read()
+        return execute_source(source, interpreter)
+    finally:
+        if restore_cwd:
+            try:
+                os.chdir(prev_cwd)
+            except OSError:
+                pass
 
 
 def execute_source(source: str, interpreter: Optional[Interpreter] = None):
@@ -2697,19 +5204,414 @@ def execute_source(source: str, interpreter: Optional[Interpreter] = None):
 
 
 # ============================================================================
+# JIT COMPILER -- translate a SEPL program to Python, save it, run it
+# ============================================================================
+#
+# python sepl.py --jit editor.se
+#
+# Core statements and expressions compile to real Python code. Anything
+# not covered by the compiler (GUI statements, dialogs, classes, module
+# imports, ...) is emitted as a call back into an embedded interpreter
+# via pickled fallback nodes. The compiled module and the interpreter
+# share ONE namespace (interp.globals = module globals), so values
+# created on either side are visible to the other.
+
+import keyword as _jit_keyword
+import pickle as _jit_pickle
+import base64 as _jit_base64
+
+
+class JITCompiler:
+    def __init__(self):
+        self.nodes = []
+        self.out = []
+        self.depth = 0
+        self.global_names = set()
+        self.task_names = set()
+        self._uid = 0
+
+    def register(self, node):
+        self.nodes.append(node)
+        return len(self.nodes) - 1
+
+    def pyname(self, name):
+        if _jit_keyword.iskeyword(name) or name in ("print", "globals", "locals"):
+            return name + "_"
+        return name
+
+    def line(self, text):
+        self.out.append("    " * self.depth + text)
+
+    def env_arg(self):
+        if self.depth == 0:
+            return ""
+        return ", {**globals(), **locals()}"
+
+    def fallback_e(self, node):
+        return "__E(__N[%d]%s)" % (self.register(node), self.env_arg())
+
+    def fallback_x(self, node):
+        self.line("__X(__N[%d]%s)" % (self.register(node), self.env_arg()))
+
+    # ---- expressions ----
+
+    def expr(self, node):
+        if isinstance(node, Literal):
+            return repr(node.value)
+        if isinstance(node, Identifier):
+            return self.pyname(node.name)
+        if isinstance(node, BinOp):
+            op = node.op
+            left = self.expr(node.left)
+            right = self.expr(node.right)
+            if op == "and":
+                return "(_jit_truthy(%s) and _jit_truthy(%s))" % (left, right)
+            if op == "or":
+                return "(_jit_truthy(%s) or _jit_truthy(%s))" % (left, right)
+            if op == "+":
+                return "_jit_add(%s, %s)" % (left, right)
+            if op == "/":
+                return "_jit_div(%s, %s)" % (left, right)
+            if op == "^":
+                return "((%s) ** (%s))" % (left, right)
+            if op == "contains":
+                return "((%s) in (%s))" % (right, left)
+            if op == "hasKey":
+                return "(isinstance((%s), dict) and (%s) in (%s))" % (left, right, left)
+            return "(%s %s %s)" % (left, op, right)
+        if isinstance(node, UnaryOp):
+            v = self.expr(node.operand)
+            if node.op == "not":
+                return "(not _jit_truthy(%s))" % v
+            return "(-(%s))" % v
+        if isinstance(node, ListLiteral):
+            return "[%s]" % ", ".join(self.expr(i) for i in node.items)
+        if isinstance(node, DictLiteral):
+            return "{%s}" % ", ".join(
+                "%s: %s" % (self.expr(k), self.expr(v)) for k, v in node.items)
+        if isinstance(node, CallExpr):
+            return self.expr_call(node)
+        return self.fallback_e(node)
+
+    def cond_expr(self, node):
+        if isinstance(node, BinOp) and node.op in (
+                "==", "!=", "<", ">", "<=", ">=", "contains",
+                "hasKey", "and", "or"):
+            return self.expr(node)
+        if isinstance(node, UnaryOp) and node.op == "not":
+            return self.expr(node)
+        return "_jit_truthy(%s)" % self.expr(node)
+
+    def expr_call(self, node):
+        if node.module:
+            return self.fallback_e(node)
+        args = [self.expr(a) for a in node.args]
+        kws = ["%s=%s" % (k, self.expr(v)) for k, v in node.kwargs.items()]
+        call_args = ", ".join(args + kws)
+        if node.name in STDLIB:
+            return "_STDLIB[%r](%s)" % (node.name, call_args)
+        if node.name in self.task_names:
+            return "%s(%s)" % (self.pyname(node.name), call_args)
+        return self.fallback_e(node)
+
+    # ---- statements ----
+
+    def stmt(self, node):
+        if isinstance(node, Assign):
+            if isinstance(node.target, str) and node.target != "__property__":
+                self.line("%s = %s" % (self.pyname(node.target),
+                                       self.expr(node.value)))
+            else:
+                self.fallback_x(node)
+        elif isinstance(node, Say):
+            if node.color:
+                self.fallback_x(node)
+            else:
+                self.line("print(_jit_to_text(%s))" % self.expr(node.value))
+        elif isinstance(node, Cls):
+            self.line('print("\\033[2J\\033[H", end="", flush=True)')
+        elif isinstance(node, If):
+            first = True
+            for cond, body in node.branches:
+                self.line("%s %s:" %
+                          ("if" if first else "elif", self.cond_expr(cond)))
+                first = False
+                self.depth += 1
+                if body:
+                    for n in body:
+                        self.stmt(n)
+                else:
+                    self.line("pass")
+                self.depth -= 1
+            if node.otherwise:
+                self.line("else:")
+                self.depth += 1
+                if node.otherwise:
+                    for n in node.otherwise:
+                        self.stmt(n)
+                else:
+                    self.line("pass")
+                self.depth -= 1
+        elif isinstance(node, RepeatTimes):
+            self._uid += 1
+            self.line("for _jit_i%d in range(int(%s)):",
+                      ) if False else None
+            self.out.append("    " * self.depth +
+                            "for _jit_i%d in range(int(%s)):" %
+                            (self._uid, self.expr(node.count)))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, RepeatWhile):
+            self.line("while %s:" % self.cond_expr(node.condition))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, RepeatUntil):
+            self.line("while not %s:" % self.cond_expr(node.condition))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, ForEach):
+            self.line("for %s in %s:" % (self.pyname(node.var),
+                                         self.expr(node.collection)))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, Skip):
+            self.line("continue")
+        elif isinstance(node, StopLoop):
+            self.line("break")
+        elif isinstance(node, Return):
+            self.line("return %s" %
+                      (self.expr(node.value) if node.value else "None"))
+        elif isinstance(node, CallStatement):
+            self.line(self.expr(node.call))
+        elif isinstance(node, ListCreate):
+            self.line("%s = []" % self.pyname(node.name))
+        elif isinstance(node, DictCreate):
+            self.line("%s = {}" % self.pyname(node.name))
+        elif isinstance(node, ListAdd):
+            self.line("%s.append(%s)" % (self.pyname(node.list_var),
+                                         self.expr(node.value)))
+        elif isinstance(node, ListSetItem):
+            self.line("%s[int(%s) - 1] = %s" % (self.pyname(node.list_var),
+                                                self.expr(node.index),
+                                                self.expr(node.value)))
+        elif isinstance(node, ListClear):
+            self.line("%s.clear()" % self.pyname(node.list_var))
+        elif isinstance(node, ListSort):
+            self.line("%s.sort(reverse=%r)" % (self.pyname(node.list_var),
+                                               bool(node.reverse)))
+        elif isinstance(node, DictSet):
+            self.line("%s[%s] = %s" % (self.pyname(node.dict_var),
+                                       self.expr(node.key),
+                                       self.expr(node.value)))
+        elif isinstance(node, TaskDef):
+            self.task_def(node)
+        elif isinstance(node, Try):
+            self.line("try:")
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+            self._uid += 1
+            if node.handler_var:
+                self.line("except _sepl.SEPLError as _jit_e%d:" % self._uid)
+                self.depth += 1
+                self.line("%s = str(_jit_e%d)" %
+                          (self.pyname(node.handler_var), self._uid))
+            else:
+                self.line("except _sepl.SEPLError:")
+                self.depth += 1
+            if node.handler:
+                for n in node.handler:
+                    self.stmt(n)
+            elif not node.handler_var:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, Raise):
+            self.line("raise _sepl.SEPLRaisedError(_jit_to_text(%s), %d)" %
+                      (self.expr(node.message), node.line))
+        else:
+            self.fallback_x(node)
+
+    def task_def(self, node):
+        params = []
+        for pname, pdefault in node.params:
+            if pdefault is None:
+                params.append(self.pyname(pname))
+            else:
+                params.append("%s=%s" % (self.pyname(pname),
+                                         self.expr(pdefault)))
+        self.line("def %s(%s):" % (self.pyname(node.name), ", ".join(params)))
+        self.depth += 1
+        gdecls = sorted(t for t in self._assigned_in(node.body)
+                        if t in self.global_names)
+        if gdecls:
+            self.line("global %s" %
+                      ", ".join(self.pyname(g) for g in gdecls))
+        if node.body:
+            for n in node.body:
+                self.stmt(n)
+        elif not gdecls:
+            self.line("return None")
+        self.depth -= 1
+        self.task_names.add(node.name)
+        self.line("__interp.globals[%r] = %s" % (node.name,
+                                                 self.pyname(node.name)))
+
+    # ---- analysis ----
+
+    def _assigned_in(self, body):
+        names = set()
+
+        def walk(nodes):
+            for n in nodes:
+                if isinstance(n, Assign):
+                    if isinstance(n.target, str) and n.target != "__property__":
+                        names.add(n.target)
+                elif isinstance(n, ForEach):
+                    names.add(n.var)
+                if isinstance(n, (TaskDef, ClassDef)):
+                    continue
+                if isinstance(n, If):
+                    for _cond, b in n.branches:
+                        walk(b)
+                for attr in ("body", "otherwise", "handler"):
+                    sub = getattr(n, attr, None)
+                    if isinstance(sub, list):
+                        walk(sub)
+
+        walk(body)
+        return names
+
+    def compile_program(self, program, source_name, sepl_dir):
+        """program is the list of top-level statement nodes."""
+        self.global_names = self._assigned_in(program)
+        for n in program:
+            if isinstance(n, TaskDef):
+                self.task_names.add(n.name)
+        for n in program:
+            self.stmt(n)
+        nodes_b64 = _jit_base64.b64encode(
+            _jit_pickle.dumps(self.nodes, protocol=4)).decode("ascii")
+        header = [
+            "# Generated by the SEPL JIT compiler from %r" % source_name,
+            "# Compiled artifacts run via: python sepl.py --jit <source>",
+            "import sys as _sys",
+            "import os as _os",
+            "_os.chdir(_os.path.dirname(_os.path.abspath(__file__)))",
+            "_sys.path.insert(0, %r)" % sepl_dir,
+            "import sepl as _sepl",
+            "import pickle as _pickle",
+            "import base64 as _base64",
+            "from sepl import STDLIB as _STDLIB",
+            "__interp = _sepl.Interpreter()",
+            "__interp.globals = globals()",
+            "import io as _io",
+            "class _jit_unpickler(_pickle.Unpickler):",
+            "    def find_class(self, module, name):",
+            '        if module == "__main__":',
+            '            module = "sepl"',
+            "        return super().find_class(module, name)",
+            "__NODES = _jit_unpickler(_io.BytesIO(_base64.b64decode(%r))).load()" % nodes_b64,
+            "__N = __NODES",
+            "def __E(node, env=None):",
+            "    return __interp.eval(node, env if env is not None else __interp.globals)",
+            "def __X(node, env=None):",
+            "    __interp.execute(node, env if env is not None else __interp.globals)",
+            "def _jit_to_text(v):",
+            '    if v is None: return "nothing"',
+            '    if isinstance(v, bool): return "true" if v else "false"',
+            "    return str(v)",
+            "def _jit_truthy(v):",
+            "    return bool(v)",
+            "def _jit_add(a, b):",
+            "    if isinstance(a, str) or isinstance(b, str):",
+            "        return _jit_to_text(a) + _jit_to_text(b)",
+            "    return a + b",
+            "def _jit_div(a, b):",
+            '    if b == 0: raise _sepl.SEPLRuntimeError("Cannot divide a number by zero.", 0)',
+            "    if isinstance(a, int) and isinstance(b, int) and a % b == 0:",
+            "        return a // b",
+            "    return a / b",
+        ]
+        return "\n".join(header + self.out) + "\n"
+
+
+def jit_execute_file(path: str):
+    with open(path, "r", encoding="utf-8") as f:
+        source = f.read()
+    lexer = Lexer(source)
+    tokens = lexer.tokenize()
+    parser = Parser(tokens)
+    ast = parser.parse()
+    compiler = JITCompiler()
+    sepl_dir = os.path.dirname(os.path.abspath(__file__))
+    code = compiler.compile_program(ast, os.path.basename(path), sepl_dir)
+    out_path = os.path.splitext(path)[0] + "_jit.py"
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(code)
+    print("JIT: compiled %s -> %s" % (path, out_path), file=sys.stderr)
+    abs_out = os.path.abspath(out_path)
+    prev_cwd = os.getcwd()
+    try:
+        os.chdir(os.path.dirname(abs_out))
+    except OSError:
+        pass
+    try:
+        exec(compile(code, abs_out, "exec"),
+             {"__name__": "__sepl_jit__", "__file__": abs_out})
+    finally:
+        try:
+            os.chdir(prev_cwd)
+        except OSError:
+            pass
+
+
+# ============================================================================
 # CLI
 # ============================================================================
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python sepl.py <program.se>")
+    argv = sys.argv[1:]
+    use_jit = "--jit" in argv
+    args = [a for a in argv if a != "--jit"]
+    if len(args) < 1:
+        print("Usage: python sepl.py [--jit] <program.se>")
         sys.exit(1)
-    path = sys.argv[1]
+    path = args[0]
     try:
-        execute_file(path)
+        if use_jit:
+            jit_execute_file(path)
+        else:
+            execute_file(path)
     except SEPLError as e:
         print(e.format(), file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        sys.exit(130)
 
 
 if __name__ == "__main__":

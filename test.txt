@@ -514,7 +514,199 @@ lowerCamelCaseVar = lowerCamelCaseVar + "!"
 check(lowerCamelCaseVar == "good!", "lowerCamelCase identifier")
 
 Note that ============================================================
-Note that SECTION 18: Program result
+Note that SECTION 18: Colors, cls and Python imports
+Note that ============================================================
+
+say "--- Section 18: Colors, cls, Python imports ---"
+
+say "This line is red" in red
+say "This line is green" in green
+say "This line is blue" in blue
+say "This line is yellow" in yellow
+say "This line is magenta" in magenta
+say "This line is cyan" in cyan
+say "This line is white" in white
+say "This line is black" in black
+say "This line is gray" in gray
+say "This line is brightred" in brightred
+say "This line is brightgreen" in brightgreen
+say "This line is brightblue" in brightblue
+say "This line is brightyellow" in brightyellow
+say "This line is brightmagenta" in brightmagenta
+say "This line is brightcyan" in brightcyan
+say "This line is brightwhite" in brightwhite
+say "Colored output uses ANSI escape codes"
+cls
+
+import math
+check(math.sqrt(16) == 4, "python module qualified call")
+check(math.floor(3.7) == 3, "python module second call")
+
+piCheck = math.pi
+check(piCheck > 3.14 and piCheck < 3.15, "python module attribute")
+
+import os as operatingSystem
+check(length(operatingSystem.getcwd()) > 0, "python import with alias")
+
+from math import sqrt
+check(sqrt(25) == 5, "python from-import")
+
+from math import sqrt as root, floor as floorFn
+check(root(81) == 9, "python from-import with alias")
+check(floorFn(9.2) == 9, "python from-import multiple names")
+
+from math import factorial, gcd
+check(factorial(5) == 120, "python from-import factorial")
+check(gcd(12, 18) == 6, "python from-import gcd")
+
+from string import capwords
+check(capwords("hello sepl") == "Hello Sepl", "python from-import string module")
+
+from datetime import datetime
+nowStamp = datetime.now()
+check(length(nowStamp.isoformat()) > 0, "python class call and instance method")
+
+from string import *
+check(capwords("sepl star import") == "Sepl Star Import", "python star import")
+
+importErrorCaught = false
+try:
+    import nonexistentmodule
+if an error occurs:
+    importErrorCaught = true
+
+check(importErrorCaught, "import of missing module caught")
+
+fromImportErrorCaught = false
+try:
+    from nonexistentmodule import thing
+if an error occurs:
+    fromImportErrorCaught = true
+
+check(fromImportErrorCaught, "from-import of missing module caught")
+
+badAttributeCaught = false
+try:
+    from math import notARealFunction
+if an error occurs:
+    badAttributeCaught = true
+
+check(badAttributeCaught, "missing module attribute caught")
+
+missingMember = false
+try:
+    math.notARealFunction(1)
+if an error occurs:
+    missingMember = true
+
+check(missingMember, "missing module member on call caught")
+
+Note that ============================================================
+Note that SECTION 19: GUI
+Note that Skipped automatically when tkinter or a display is unavailable
+Note that ============================================================
+
+say "--- Section 19: GUI ---"
+
+guiAvailable = false
+
+try:
+    create a window called guiTestWindow
+    guiAvailable = true
+if an error occurs:
+    guiAvailable = false
+
+if guiAvailable:
+    set its title to "SEPL GUI Test"
+    set its size to 400 by 300
+    add a heading saying "SEPL GUI heading" to guiTestWindow
+    add a text box called guiBox to guiTestWindow
+    add a label called guiLabel to guiTestWindow
+    add a button called guiButton to guiTestWindow
+    set guiBox text to "sample text"
+    set guiLabel caption to "label caption"
+    set guiButton caption to "Click me"
+    check(text in guiBox == "sample text", "gui textbox read")
+    check(text in guiLabel == "label caption", "gui label read")
+    when guiButton is clicked:
+        set guiLabel caption to "clicked"
+    when guiBox is entered:
+        set guiLabel caption to "entered"
+    show guiTestWindow
+
+if guiAvailable:
+    create a statusbar called guiStatus on guiTestWindow
+    set guiStatus text to "status ok"
+    check(text in guiStatus == "status ok", "gui statusbar text")
+    create a toolbar called guiToolbar on guiTestWindow
+    add a tool called guiToolOpen saying "Open" with icon "open" to guiToolbar:
+        say "tool open"
+    add a tool called guiToolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to guiToolbar:
+        say "tool save"
+    add a separator to guiToolbar
+    add a list view called guiListView to guiTestWindow
+    add a column saying "Name" to guiListView
+    add a column saying "Value" to guiListView
+    add a row with ["alpha", "1"] to guiListView
+    add a row with ["beta", "2"] to guiListView
+    add a tree called guiTree to guiTestWindow
+    add a branch called guiBranch saying "Group" to guiTree
+    add a leaf saying "Leaf one" to guiBranch
+    add a leaf saying "Leaf two" to guiBranch
+    set guiLabel color to "red"
+    set guiTestWindow background to "#f0f0f0"
+    bind guiBox to focused:
+        set guiStatus text to "guiBox focused"
+    create a tab layout called guiTestTabs
+    create a horizontal layout called guiRow in guiTestWindow
+    add a text area called guiArea to guiTestWindow
+    set guiArea text to "area content"
+    check(text in guiArea == "area content", "gui textarea read")
+    add a checkbox called guiCheckbox saying "Agree" to guiTestWindow
+    set guiCheckbox value to true
+    check(value in guiCheckbox == true, "gui checkbox value")
+    add a dropdown called guiDropdown to guiTestWindow
+    set guiDropdown items to ["one", "two", "three"]
+    set guiDropdown value to "two"
+    check(value in guiDropdown == "two", "gui dropdown value")
+    add a list called guiList to guiTestWindow
+    set guiList items to ["red", "green", "blue"]
+    set guiList value to "green"
+    check(value in guiList == "green", "gui list selection")
+    set guiList font to "Arial" size 10 bold
+    set guiList color to "blue"
+    add a slider called guiSlider to guiTestWindow
+    set guiSlider value to 42
+    check(value in guiSlider == 42, "gui slider value")
+    add a spinner called guiSpinner to guiTestWindow
+    set guiSpinner value to 7
+    check(value in guiSpinner == 7, "gui spinner value")
+    add a progress bar called guiProgress to guiTestWindow
+    set guiProgress value to 80
+    check(value in guiProgress == 80, "gui progressbar value")
+    add a separator to guiTestWindow
+    add a button called guiRowButton to guiRow
+    add a label called guiRowLabel to guiRow
+    set guiRowLabel caption to "in a row"
+    create a menu called guiMenu saying "&File"
+    add a menu item saying "&New" with shortcut "Ctrl+N" to guiMenu:
+        say "new chosen"
+    add a menu separator to guiMenu
+    add a menu item saying "E&xit" with shortcut "Ctrl+Q" to guiMenu:
+        close the window guiTestWindow
+    add a tab called guiTab saying "Settings" to guiTestTabs
+    add a button called guiTabButton to guiTab
+    when guiCheckbox is changed:
+        set guiLabel caption to "checkbox changed"
+    when guiDropdown is changed:
+        set guiLabel caption to "dropdown changed"
+    when guiList is changed:
+        set guiLabel caption to "list changed"
+    when guiSlider is changed:
+        set guiLabel caption to "slider changed"
+
+Note that ============================================================
+Note that SECTION 20: Program result
 Note that ============================================================
 
 say ""
