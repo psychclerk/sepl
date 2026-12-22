@@ -2839,7 +2839,7 @@ class Interpreter:
                 w.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
                 w.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour("#8fbe8f"))
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
-                w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000"))
+                w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
                 def _update_gutter(event, w=w):
                     first = w.GetFirstVisibleLine()
                     count = w.LinesOnScreen() + 1
@@ -2847,6 +2847,32 @@ class Interpreter:
                         w.MarginSetText(i, "%05d" % (i + 1))
                     event.Skip()
                 w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
+                w.SetProperty("fold", "1")
+                w.SetProperty("fold.compact", "0")
+                w.SetMarginType(2, stc.STC_MARGIN_SYMBOL)
+                w.SetMarginMask(2, stc.STC_MASK_FOLDERS)
+                w.SetMarginWidth(2, 16)
+                w.SetFoldFlags(16)
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEROPEN, stc.STC_MARK_BOXMINUS,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDER, stc.STC_MARK_BOXPLUS,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERSUB, stc.STC_MARK_VLINE,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERTAIL, stc.STC_MARK_LCORNER,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEREND, stc.STC_MARK_BOXPLUSCONNECTED,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDEROPENMID, stc.STC_MARK_BOXMINUSCONNECTED,
+                               "white", "#808080")
+                w.MarkerDefine(stc.STC_MARKNUM_FOLDERMIDTAIL, stc.STC_MARK_TCORNER,
+                               "white", "#808080")
+                def _on_fold_margin(event, w=w):
+                    line = w.LineFromPosition(event.GetPosition())
+                    if w.GetFoldLevel(line) & stc.STC_FOLDLEVELHEADERFLAG:
+                        w.ToggleFold(line)
+                    event.Skip()
+                w.Bind(stc.EVT_STC_MARGINCLICK, _on_fold_margin)
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
                 self.widget_types[node.name] = node.control_type
@@ -2982,7 +3008,9 @@ class Interpreter:
                         f"Unknown language '{val}'", node.line,
                         correction="Use plaintext, python or sepl"
                     )
-                widget.SetLexer(lexers[lang_l])
+                widget.SetLexer(lexers[lang_l])
+                widget.SetProperty("fold", "1")
+                widget.SetProperty("fold.compact", "0")
             elif node.prop == "items":
                 if isinstance(val, list):
                     items = [self._to_text(v) for v in val]
