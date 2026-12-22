@@ -166,6 +166,102 @@ ANSI_COLORS = {
     "brightcyan": 96, "brightwhite": 97,
 }
 
+_WX_APP_SINGLETON = None
+
+_APP_ICON_PNG_BASE64 = (
+    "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"
+)
+
+
 
 @dataclass
 class Token:
@@ -2756,6 +2852,7 @@ class Interpreter:
         self.widget_types: Dict[str, str] = {}
         self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
+        self.tab_page_ids: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
         self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
@@ -3215,6 +3312,7 @@ class Interpreter:
             frame.SetBackgroundColour(wx.Colour(240, 240, 240))
             frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
             frame.Show(False)
+            self._apply_window_icon(frame)
             self.windows[node.name] = frame
             self.current_window_name = node.name
 
@@ -3283,11 +3381,18 @@ class Interpreter:
                     f"'{nb_name}' is not a tab layout", node.line
                 )
             page = self.layouts.get(tab_name, {}).get("container")
+            page_id = self.tab_page_ids.get(tab_name)
             idx = None
             for i in range(nb.GetPageCount()):
-                if nb.GetPage(i) is page:
+                p = nb.GetPage(i)
+                if (page is not None and p is page) or p.GetId() == page_id:
                     idx = i
                     break
+            if idx is None:
+                for i in range(nb.GetPageCount()):
+                    if nb.GetPageText(i) == tab_name:
+                        idx = i
+                        break
             if idx is None:
                 raise SEPLRuntimeError(
                     f"No tab called '{tab_name}' in '{nb_name}'", node.line
@@ -3296,12 +3401,13 @@ class Interpreter:
                 if isinstance(w, wx.Window):
                     p = getattr(w, "GetParent", lambda: None)()
                     while p is not None:
-                        if p is page:
+                        if p is nb.GetPage(idx):
                             self.widgets.pop(wname, None)
                             self.widget_types.pop(wname, None)
                             break
                         p = p.GetParent()
-            self.layouts.pop(node.name, None)
+            self.layouts.pop(tab_name, None)
+            self.tab_page_ids.pop(tab_name, None)
             self._suppress_tab_events = True
             try:
                 nb.DeletePage(idx)
@@ -3584,6 +3690,7 @@ class Interpreter:
                 page.SetSizer(wx.BoxSizer(wx.VERTICAL))
                 container.AddPage(page, node.text or new_name)
                 self.layouts[new_name] = {"container": page, "sizer": page.GetSizer()}
+                self.tab_page_ids[new_name] = page.GetId()
             else:
                 raise SEPLRuntimeError(
                     f"Unknown control type '{node.control_type}'", node.line
@@ -3874,53 +3981,74 @@ class Interpreter:
             win.Show(True)
             self._evloop_window = win
 
-            def _on_evloop_destroy(event, main_win=win, interp=self):
+            already_running = getattr(app, "_sepl_in_mainloop", False)
+
+            def _on_evloop_destroy(event, main_win=win, interp=self,
+                                   is_top=not already_running):
                 if event.GetEventObject() is main_win:
                     try:
                         wx.CallAfter(interp._destroy_other_windows, main_win)
                     except Exception:
                         interp._destroy_other_windows(main_win)
+                    if is_top:
+                        try:
+                            wx.CallAfter(interp._exit_mainloop)
+                        except Exception:
+                            pass
                 try:
                     event.Skip()
                 except Exception:
                     pass
 
             win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
+
+            if already_running:
+                return
+
+            app._sepl_in_mainloop = True
             watchdog = wx.Timer(app)
 
             def _watchdog_tick(event, win_id=win.GetId(), app=app,
-                               timer=watchdog):
+                               timer=watchdog, interp=self):
                 try:
                     if wx.Window.FindWindowById(win_id) is None:
-                        for w in list(wx.GetTopLevelWindows()):
+                        for name, w in list(interp.windows.items()):
+                            if w is win:
+                                continue
                             try:
                                 w.Close()
                             except Exception:
                                 pass
-                        for w in list(wx.GetTopLevelWindows()):
+                        for name, w in list(interp.windows.items()):
+                            if w is win:
+                                continue
                             try:
                                 w.Destroy()
                             except Exception:
                                 pass
+                            interp.windows.pop(name, None)
                         timer.Stop()
-                        app.Exit()
+                        app.ExitMainLoop()
                 except Exception:
                     pass
 
             app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
             watchdog.Start(400, wx.TIMER_CONTINUOUS)
             app.MainLoop()
+            app._sepl_in_mainloop = False
             try:
                 watchdog.Stop()
             except Exception:
                 pass
             try:
-                pending = [w for w in wx.GetTopLevelWindows() if w is not win]
-                for w in pending:
+                pending = [(name, w) for name, w in list(self.windows.items())
+                           if w is not win]
+                for name, w in pending:
                     try:
                         w.Destroy()
                     except Exception:
                         pass
+                    self.windows.pop(name, None)
             except Exception:
                 pass
         elif isinstance(node, CreateStatusbar):
@@ -4326,11 +4454,7 @@ class Interpreter:
         self._error_dialog(self._friendly_exception(exc))
 
     def _destroy_other_windows(self, main_win):
-        try:
-            tops = list(wx.GetTopLevelWindows())
-        except Exception:
-            tops = []
-        for w in tops:
+        for name, w in list(self.windows.items()):
             if w is main_win:
                 continue
             try:
@@ -4345,6 +4469,25 @@ class Interpreter:
             except Exception:
                 pass
             self.windows.pop(name, None)
+
+    def _exit_mainloop(self):
+        app = getattr(self, "wx_app", None)
+        if app is None:
+            app = _WX_APP_SINGLETON
+        if app is not None:
+            try:
+                app.ExitMainLoop()
+            except Exception:
+                pass
+
+    def _apply_window_icon(self, frame):
+        try:
+            import io as _io
+            img = wx.Image(_io.BytesIO(base64.b64decode(_APP_ICON_PNG_BASE64)),
+                           wx.BITMAP_TYPE_ANY)
+            frame.SetIcon(wx.Icon(wx.Bitmap(img)))
+        except Exception:
+            pass
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
@@ -4569,11 +4712,15 @@ class Interpreter:
         )
 
     def _ensure_app(self, line: int = 0):
+        global _WX_APP_SINGLETON
         if wx is None:
             raise SEPLRuntimeError(
                 "wxPython is not available in this environment", line,
                 correction="Install wxPython to use the GUI (pip install wxPython)"
             )
+        if _WX_APP_SINGLETON is not None:
+            self.wx_app = _WX_APP_SINGLETON
+            return self.wx_app
         if self.wx_app is None:
             if sys.platform == "win32":
                 try:
@@ -4591,6 +4738,7 @@ class Interpreter:
                     f"Cannot start wxPython: {e}", line,
                     correction="A display server must be available for the GUI"
                 )
+        _WX_APP_SINGLETON = self.wx_app
         return self.wx_app
     def _markdown_to_html(self, md: str) -> str:
         import re as _re

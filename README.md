@@ -740,6 +740,8 @@ Try the editor — it is a real application built with SEPL:
 python sepl.py examples/editor.se
 ```
 
+![SEPL Editor Pro — written in SEPL itself](docs/editor-screenshot.png)
+
 It has multiple tabs, themes, syntax highlighting, a function navigator,
 find & replace, recents, and can run your programs (with or without the
 JIT) from its toolbar.
