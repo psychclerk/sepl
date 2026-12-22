@@ -144,6 +144,36 @@ Note that ============================================================
 add a menu called fileMenu saying "&File"
 add a menu item saying "&Quit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
+add a menu item saying "New &preview window" with shortcut "Ctrl+P" to fileMenu:
+    call openPreviewWindow()
+
+define a task called openPreviewWindow:
+    create a window called previewWin
+    set its title to "Preview window - a sub window with tabs"
+    set its size to 520 by 460
+    set previewWin position to 560 by 200
+    create a vertical layout called previewCol in previewWin
+    add a heading saying "A sub window with its own tabs" to previewCol
+    create a tab layout called previewTabs in previewCol
+    add a tab called previewWidgetsTab saying "Widgets" to previewTabs
+    add a label called previewInfoLabel to previewWidgetsTab
+    set previewInfoLabel caption to "This second window has its own tab layout."
+    add a text box called previewBox to previewWidgetsTab
+    set previewBox text to "Type here and press Enter"
+    add a button called previewCloseBtn to previewWidgetsTab
+    set previewCloseBtn caption to "Close this window"
+    add a separator to previewWidgetsTab
+    add a tab called previewListsTab saying "Lists" to previewTabs
+    add a list called previewList to previewListsTab
+    set previewList items to ["one", "two", "three"]
+    when previewBox is entered:
+        say "Preview box: " + text in previewBox
+    when previewCloseBtn is clicked:
+        close the window previewWin
+    when previewWin is closed:
+        say "Preview window closed."
+    show previewWin
+    run the event loop
 
 add a menu called dialogsMenu saying "&Dialogs"
 add a menu item saying "Ask a &question" to dialogsMenu:
@@ -205,6 +235,9 @@ add a tool called warnTool saying "Warn" with icon "open" to mainToolbar:
 add a separator to mainToolbar
 add a tool called quitTool saying "Quit" with icon "quit" to mainToolbar:
     close the window mainWindow
+add a tool called windowTool saying "Window" with icon "copy" to mainToolbar:
+    call openPreviewWindow()
+
 
 Note that ============================================================
 Note that Events - every one updates the status bar

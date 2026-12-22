@@ -3707,6 +3707,8 @@ class Interpreter:
                     if (isinstance(sizer, wx.BoxSizer)
                             and sizer.GetOrientation() == wx.VERTICAL):
                         sitem.SetProportion(1)
+                        if node.control_type in ("list", "listview", "tree"):
+                            sitem.GetWindow().SetMinSize((-1, 150))
                     sitem.SetFlag(sitem.GetFlag() | wx.EXPAND)
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
