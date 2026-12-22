@@ -2900,7 +2900,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -2908,7 +2908,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "a", encoding="utf-8") as f:
+                with open(path, "a", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -3505,12 +3505,14 @@ class Interpreter:
                     "none": stc.STC_LEX_NULL,
                     "python": stc.STC_LEX_PYTHON,
                     "sepl": stc.STC_LEX_PYTHON,
+                    "markdown": stc.STC_LEX_MARKDOWN,
+                    "md": stc.STC_LEX_MARKDOWN,
                 }
                 lang_l = str(val).lower()
                 if lang_l not in lexers:
                     raise SEPLRuntimeError(
                         f"Unknown language '{val}'", node.line,
-                        correction="Use plaintext, python or sepl"
+                        correction="Use plaintext, python, sepl or markdown"
                     )
                 state = self.editor_state.setdefault(lname, {})
                 state["language"] = lang_l
@@ -3958,7 +3960,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -3966,7 +3968,7 @@ class Interpreter:
             path = self.eval(node.path, env)
             value = self.eval(node.value, env)
             try:
-                with open(path, "a", encoding="utf-8") as f:
+                with open(path, "a", encoding="utf-8", newline="") as f:
                     f.write(self._to_text(value))
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
@@ -4314,6 +4316,30 @@ class Interpreter:
             widget.StyleSetBold(stc.STC_P_DEFNAME, True)
             widget.StyleSetForeground(stc.STC_P_OPERATOR, wx.Colour(preset["operator"]))
             widget.StyleSetForeground(stc.STC_P_DECORATOR, wx.Colour(preset["def"]))
+        elif language == "markdown":
+            widget.SetLexer(stc.STC_LEX_MARKDOWN)
+            widget.SetKeyWords(0, "")
+            header_colour = wx.Colour(preset["def"])
+            for style_id in (stc.STC_MARKDOWN_HEADER1, stc.STC_MARKDOWN_HEADER2,
+                             stc.STC_MARKDOWN_HEADER3, stc.STC_MARKDOWN_HEADER4,
+                             stc.STC_MARKDOWN_HEADER5, stc.STC_MARKDOWN_HEADER6):
+                widget.StyleSetForeground(style_id, header_colour)
+                widget.StyleSetBold(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_EM1, stc.STC_MARKDOWN_EM2):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["fg"]))
+                widget.StyleSetItalic(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_STRONG1, stc.STC_MARKDOWN_STRONG2,
+                             stc.STC_MARKDOWN_OLIST_ITEM,
+                             stc.STC_MARKDOWN_ULIST_ITEM):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["keyword"]))
+                widget.StyleSetBold(style_id, True)
+            for style_id in (stc.STC_MARKDOWN_CODE, stc.STC_MARKDOWN_CODE2,
+                             stc.STC_MARKDOWN_CODEBK):
+                widget.StyleSetForeground(style_id, wx.Colour(preset["string"]))
+            widget.StyleSetForeground(stc.STC_MARKDOWN_LINK,
+                                      wx.Colour(preset["class"]))
+            widget.StyleSetForeground(stc.STC_MARKDOWN_BLOCKQUOTE,
+                                      wx.Colour(preset["comment"]))
         else:
             widget.SetLexer(stc.STC_LEX_NULL)
             widget.SetKeyWords(0, "")

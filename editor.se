@@ -372,6 +372,8 @@ add a menu item saying "&SEPL highlighting" to viewMenu:
     set currentEditor language to "sepl"
 add a menu item saying "&Plain text" to viewMenu:
     set currentEditor language to "plaintext"
+add a menu item saying "&Markdown highlighting" to viewMenu:
+    set currentEditor language to "markdown"
 
 create a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
