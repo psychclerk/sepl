@@ -43,8 +43,8 @@ python -c "import wx; print(wx.version())"
 
 ### Get SEPL and run it
 
-Download the SEPL folder (or `git clone https://github.com/psychclerk/sepl.git`),
-then:
+Download the SEPL folder — the SEPL programs live in `examples/` — or run
+`git clone https://github.com/psychclerk/sepl.git`, then:
 
 ```
 python sepl.py hello.se
@@ -61,8 +61,8 @@ That is it. Save the line in a file ending in `.se` (or `.txt`) and run it.
 A good first check that everything is installed correctly:
 
 ```
-python sepl.py test.se          # should end with: ALL TESTS PASSED
-python sepl.py editor.se         # opens the built-in code editor (GUI)
+python sepl.py examples/test.se          # should end with: ALL TESTS PASSED
+python sepl.py examples/editor.se         # opens the built-in code editor (GUI)
 ```
 
 Want a window with a button?
@@ -673,7 +673,7 @@ You can also run other programs from your code:
 
 ```
 call runProgram("tools/helper.se")    # run another SEPL file
-call runJIT("bench.se")               # run another file with the JIT
+call runJIT("examples/bench.se")      # run another file with the JIT
 ```
 
 A program's working folder is the folder the program file lives in, so
@@ -686,15 +686,15 @@ files and databases are created beside it.
 | File | What it is |
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
-| `test.se` | The regression suite (114 checks); run it after any change |
-| `showcase.se` | A windowed tour of the whole GUI API |
-| `editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
-| `bench.se` | A speed benchmark; prints the total time |
+| `examples/test.se` | The regression suite (114 checks); run it after any change |
+| `examples/showcase.se` | A windowed tour of the whole GUI API |
+| `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
+| `examples/bench.se` | A speed benchmark; prints the total time |
 
 Try the editor — it is a real application built with SEPL:
 
 ```
-python sepl.py editor.se
+python sepl.py examples/editor.se
 ```
 
 It has multiple tabs, themes, syntax highlighting, a function navigator,
