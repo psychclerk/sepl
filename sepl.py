@@ -1527,12 +1527,13 @@ class Parser:
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
                 return AddControl(line, "codeeditor", name, win)
-            if self.match_keyword("a", "markdown", "editor", "called"):
-                self.consume_keyword("a", "markdown", "editor", "called")
+            if (self.match_keyword("a", "markdown", "viewer", "called")
+                    or self.match_keyword("a", "markdown", "view", "called")):
+                self.consume_keyword("a", "markdown", "viewer", "called")
                 name = self.expect("IDENT").value
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
-                return AddControl(line, "markdowneditor", name, win)
+                return AddControl(line, "markdownviewer", name, win)
             if (self.match_keyword("a", "web", "view", "called")
                     or self.match_keyword("a", "webview", "called")):
                 self.consume_keyword("a", "web", "view", "called")
@@ -2815,13 +2816,26 @@ class Interpreter:
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
-            elif node.control_type in ("codeeditor", "markdowneditor"):
+            elif node.control_type == "codeeditor":
                 try:
                     import wx.stc as stc
                 except ImportError:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(1)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[node.name] = w
+                self.widget_types[node.name] = node.control_type
+                return
+            elif node.control_type == "markdownviewer":
+                if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
+                    raise SEPLRuntimeError(
+                        "Markdown viewer needs webkit2gtk on Linux "
+                        "(apt install libwebkit2gtk); it is built in on Windows/macOS",
+                        node.line
+                    )
+                w = wx.html2.WebView.New(container)
+                w.SetPage("<html><body></body></html>", "")
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
                 self.widget_types[node.name] = node.control_type
@@ -2876,6 +2890,10 @@ class Interpreter:
             wtype = self.widget_types.get(node.control, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
+                if wtype == "markdownviewer":
+                    html = self._markdown_to_html(str(val))
+                    widget.SetPage(html, "")
+                    return
                 if wtype in ("textbox", "textarea", "dropdown",
                              "codeeditor", "markdowneditor"):
                     widget.SetValue(str(val))
@@ -3459,6 +3477,41 @@ class Interpreter:
                     correction="A display server must be available for the GUI"
                 )
         return self.wx_app
+    def _markdown_to_html(self, md: str) -> str:
+        import re as _re
+        lines = md.splitlines()
+        out = []
+        in_list = False
+        in_code = False
+        for ln in lines:
+            if ln.strip().startswith("```"):
+                in_code = not in_code
+                out.append("<pre>" if in_code else "</pre>")
+                continue
+            if in_code:
+                out.append(ln)
+                continue
+            h = _re.match(r"^(#{1,6})\s+(.*)$", ln)
+            if h:
+                level = len(h.group(1))
+                out.append(f"<h{level}>{h.group(2)}</h{level}>")
+                continue
+            if _re.match(r"^\s*[-*]\s+", ln):
+                item = _re.sub(r"^\s*[-*]\s+", "", ln)
+                if not in_list:
+                    out.append("<ul>")
+                    in_list = True
+                out.append(f"<li>{item}</li>")
+                continue
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            if ln.strip():
+                out.append(f"<p>{ln}</p>")
+        if in_list:
+            out.append("</ul>")
+        return "<html><body>" + "".join(out) + "</body></html>"
+
     def _to_text(self, val: Any) -> str:
         if val is None:
             return "nothing"

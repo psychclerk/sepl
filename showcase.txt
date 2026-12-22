@@ -176,8 +176,8 @@ set codeEditor text to "print('Hello from the SEPL code editor')"
 Note that ---- Markdown and web tabs ----
 
 add a tab called markdownTab saying "Markdown" to mainTabs
-add a markdown editor called markdownEditor to markdownTab
-set markdownEditor text to "# Heading"
+add a markdown viewer called markdownViewer to markdownTab
+set markdownViewer text to "# SEPL Markdown Viewer\n\nThis page is rendered by the **markdown viewer** widget.\n\n- Headings, *emphasis* and `code`\n- Lists render as HTML\n\n```\nprint('code blocks too')\n```"
 
 Note that ---- Web tab ----
 Note that The web view renders HTML in the window.
