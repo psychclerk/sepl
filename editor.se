@@ -17,6 +17,14 @@ navItems = []
 navLines = []
 lastNavText = ""
 
+recentsFile = "editor.recents"
+recents = []
+if the file recentsFile exists:
+    rawRecents = read the file recentsFile
+    for each r in split(rawRecents, newline()):
+        if r != "":
+            add r to recents
+
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
 set its size to 1000 by 700
@@ -93,8 +101,9 @@ define a task called addTab:
     currentTab = tabCount
     currentEditor = edName
     bind edName to textchanged:
-        set statusBar text to "Modified"
         call refreshNav()
+        if text in currentEditor != item currentTab in tabSaved:
+            set statusBar text to "Modified"
     bind edName to caretmoved:
         call updateCaret()
     return tabCount
@@ -116,32 +125,81 @@ define a task called actionSaveAs:
         set fileTabs title to baseName(saveIt)
         call markSaved()
         set statusBar text to "Saved " + saveIt
+        call rememberRecent(saveIt)
+
+define a task called actionRunJIT:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        show a warning saying "Save the file before running it"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        call doSave()
+    set statusBar text to "Running (JIT) " + currentFile + "..."
+    call runJIT(currentFile)
 
 define a task called actionNew:
     call addTab()
     set statusBar text to "New tab " + currentTab
 
-define a task called actionOpen:
+define a task called openPath:
+    receive p
+    if p == "":
+        return
     if text in currentEditor != item currentTab in tabSaved:
         answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
         if answer == "yes":
             call doSave()
         if answer == "cancel":
             return
+    alreadyOpen = indexOf(tabFiles, p)
+    if alreadyOpen > 0:
+        set fileTabs value to alreadyOpen
+        currentTab = alreadyOpen
+        currentEditor = "edit" + alreadyOpen
+    otherwise:
+        call addTab()
+    set currentEditor text to read the file p
+    set item currentTab in tabFiles to p
+    set fileTabs title to baseName(p)
+    call markSaved()
+    set statusBar text to "Opened " + p
+    call rememberRecent(p)
+
+define a task called actionOpen:
     pickedFile = the file to open
-    if pickedFile != "":
-        alreadyOpen = indexOf(tabFiles, pickedFile)
-        if alreadyOpen > 0:
-            set fileTabs value to alreadyOpen
-            currentTab = alreadyOpen
-            currentEditor = "edit" + alreadyOpen
-        otherwise:
-            call addTab()
-        set currentEditor text to read the file pickedFile
-        set item currentTab in tabFiles to pickedFile
-        set fileTabs title to baseName(pickedFile)
-        call markSaved()
-        set statusBar text to "Opened " + pickedFile
+    call openPath(pickedFile)
+
+define a task called openRecentClicked:
+    p = the menu item text
+    call openPath(p)
+
+define a task called buildRecents:
+    clear the menu recentsMenu
+    for each r in recents:
+        if r != "":
+            add a menu item saying r to recentsMenu:
+                call openRecentClicked()
+
+define a task called rememberRecent:
+    receive f
+    if f == "":
+        return
+    updated = [f]
+    for each r in recents:
+        if r != f:
+            add r to updated
+    capped = []
+    j = 1
+    for each r in updated:
+        if j <= 9:
+            add r to capped
+        j = j + 1
+    recents = capped
+    allRecents = ""
+    for each r in recents:
+        allRecents = allRecents + r + newline()
+    write allRecents to the file recentsFile
+    call buildRecents()
 
 define a task called actionRun:
     currentFile = item currentTab in tabFiles
@@ -264,6 +322,8 @@ add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
 add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
+add a submenu called recentsMenu saying "&Recent files" to fileMenu
+call buildRecents()
 
 create a menu called editMenu saying "&Edit"
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
@@ -286,6 +346,8 @@ add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu
 create a menu called runMenu saying "&Run"
 add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
     call actionRun()
+add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
+    call actionRunJIT()
 
 create a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
@@ -329,8 +391,8 @@ add a tool called toolSaveAs saying "Save As" with icon "save-as" to mainToolbar
 add a separator to mainToolbar
 add a tool called toolRun saying "Run" with icon "run" with shortcut "Alt+R" to mainToolbar:
     call actionRun()
-add a tool called toolFind saying "Find" with icon "find" with shortcut "Ctrl+F" to mainToolbar:
-    call showFindReplace()
+add a tool called toolRunJIT saying "Run JIT" with icon "run" to mainToolbar:
+    call actionRunJIT()
 add a separator to mainToolbar
 add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
     call actionExit()
@@ -338,8 +400,9 @@ add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q"
 # ---- live indicator and navigator ----
 
 bind edit1 to textchanged:
-    set statusBar text to "Modified"
     call refreshNav()
+    if text in currentEditor != item currentTab in tabSaved:
+        set statusBar text to "Modified"
 
 bind edit1 to caretmoved:
     call updateCaret()

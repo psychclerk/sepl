@@ -86,7 +86,7 @@ KEYWORDS = {
     # files
     "read", "the", "file", "write", "append", "exists",
     # modules
-    "use", "import",
+    "use", "import", "menu", "submenu",
     # editing
     "undo", "redo", "cut", "copy", "paste", "select",
     "aligned", "center",
@@ -803,7 +803,7 @@ class SetWidgetColour(Node):
 @dataclass
 class MenuItemDef(Node):
     menu: str
-    label: str
+    label: Any
     body: List[Node]
     shortcut: Optional[str] = None
 
@@ -811,6 +811,23 @@ class MenuItemDef(Node):
 @dataclass
 class MenuSeparator(Node):
     menu: str
+
+
+@dataclass
+class AddSubmenu(Node):
+    menu: str
+    name: str
+    label: str
+
+
+@dataclass
+class MenuClear(Node):
+    menu: str
+
+
+@dataclass
+class MenuLabelText(Node):
+    pass
 
 
 @dataclass
@@ -1137,6 +1154,10 @@ class Parser:
                 return self.parse_remove()
             if kw == "set":
                 return self.parse_set()
+            if kw == "clear" and self.match_keyword("clear", "the", "menu"):
+                self.consume_keyword("clear", "the", "menu")
+                mname = self.expect_name().value
+                return MenuClear(line, mname)
             if kw == "clear":
                 self.advance()
                 var = self.expect("IDENT").value
@@ -1756,7 +1777,10 @@ class Parser:
                 return self._with_align(AddControl(line, "tab", name, target, text))
             if self.match_keyword("a", "menu", "item", "saying"):
                 self.consume_keyword("a", "menu", "item", "saying")
-                text = self.expect("STRING").value
+                if self.peek().type == "STRING":
+                    text = self.expect("STRING").value
+                else:
+                    text = self.parse_expression()
                 shortcut = None
                 if self.match_keyword("with", "shortcut"):
                     self.consume_keyword("with", "shortcut")
@@ -1765,6 +1789,16 @@ class Parser:
                 menu = self.expect_name().value
                 body = self.parse_block()
                 return MenuItemDef(line, menu, text, body, shortcut)
+            if self.match_keyword("a", "submenu", "called"):
+                self.consume_keyword("a", "submenu", "called")
+                name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
+                self.consume_keyword("to")
+                menu = self.expect_name().value
+                return AddSubmenu(line, menu, name, label)
             if self.match_keyword("a", "menu", "separator"):
                 self.consume_keyword("a", "menu", "separator")
                 self.consume_keyword("to")
@@ -2416,6 +2450,18 @@ class Parser:
             return ColorDialog(line)
         if (tok.type == "KEYWORD" and tok.value == "the"
                 and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "menu"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "item"
+                and self.peek(3).type in ("KEYWORD", "IDENT")
+                and str(self.peek(3).value).lower() == "text"):
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+            return MenuLabelText(line)
+        if (tok.type == "KEYWORD" and tok.value == "the"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
                 and str(self.peek(1).value).lower() == "file"):
             self.advance()
             self.advance()
@@ -2617,6 +2663,7 @@ class Interpreter:
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
+        self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
         for node in nodes:
@@ -3779,11 +3826,23 @@ class Interpreter:
             menu = self.menus.get(node.menu)
             if menu is None:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
-            label = node.label
+            label = node.label if isinstance(node.label, str) \
+                else self._to_text(self.eval(node.label, env))
             if node.shortcut:
                 label = label + "\t" + node.shortcut
             item = menu.Append(-1, label)
             def menu_handler(event, node=node, env=env):
+                try:
+                    obj = event.GetEventObject()
+                    if hasattr(obj, "FindItemById"):
+                        itm = obj.FindItemById(event.GetId())
+                        self.last_menu_label = (
+                            itm.GetItemLabelText() if itm is not None
+                            else (event.GetString() or ""))
+                    else:
+                        self.last_menu_label = event.GetString() or ""
+                except Exception:
+                    pass
                 try:
                     for n in node.body:
                         self.execute(n, env)
@@ -3797,6 +3856,19 @@ class Interpreter:
             if menu is None:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
             menu.AppendSeparator()
+        elif isinstance(node, AddSubmenu):
+            parent = self.menus.get(node.menu)
+            if parent is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            sub = wx.Menu()
+            parent.AppendSubMenu(sub, node.label or node.name)
+            self.menus[node.name] = sub
+        elif isinstance(node, MenuClear):
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
+            for itm in list(menu.GetMenuItems()):
+                menu.Remove(itm)
         elif isinstance(node, MsgBox):
             self._ensure_app(node.line)
             msg = self._to_text(self.eval(node.message, env))
@@ -4450,6 +4522,8 @@ class Interpreter:
                 return xy[0] + 1
             raise SEPLRuntimeError(
                 f"'{cname}' has no caret position", node.line)
+        if isinstance(node, MenuLabelText):
+            return self.last_menu_label
         if isinstance(node, ReadControlText):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
