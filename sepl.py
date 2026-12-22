@@ -3018,16 +3018,11 @@ class Interpreter:
                 def _syntax_pass(w=w):
                     _syntax_pass_range(0, w.GetLineCount() - 1, w)
 
-                gutter_cache = {}
-
-                def _update_gutter(event, w=w, cache=gutter_cache):
+                def _update_gutter(event, w=w):
                     first = w.GetFirstVisibleLine()
                     count = w.LinesOnScreen() + 1
                     for i in range(first, min(first + count, w.GetLineCount())):
-                        s = "%05d" % (i + 1)
-                        if cache.get(i) != s:
-                            w.MarginSetText(i, s)
-                            cache[i] = s
+                        w.MarginSetText(i, "%05d" % (i + 1))
                     event.Skip()
                 w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
                 w.IndicatorSetStyle(0, stc.STC_INDIC_TEXTFORE)
@@ -3035,9 +3030,17 @@ class Interpreter:
                 w.IndicatorSetStyle(1, stc.STC_INDIC_TEXTFORE)
                 w.IndicatorSetForeground(1, wx.Colour("#a6e22e"))
                 _syntax_pass()
-                syntax_pending = {"scheduled": False}
 
                 dirty_lines = {"first": -1, "last": -1}
+                syntax_timer = wx.Timer(w)
+
+                def _run_syntax_timer(event, d=dirty_lines):
+                    f, l = d["first"], d["last"]
+                    d["first"] = d["last"] = -1
+                    if f >= 0:
+                        _syntax_pass_range(f, l)
+
+                w.Bind(wx.EVT_TIMER, _run_syntax_timer, syntax_timer)
                 text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
                              | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
                              | getattr(stc, 'STC_MOD_DELETETEXT', 2)
@@ -3045,31 +3048,21 @@ class Interpreter:
                              | getattr(stc, 'STC_PERFORMED_UNDO', 32)
                              | getattr(stc, 'STC_PERFORMED_REDO', 64))
 
-                def _syntax_watch(event, w=w, pending=syntax_pending,
-                                  dirty=dirty_lines, cache=gutter_cache):
+                def _syntax_watch(event, w=w, timer=syntax_timer,
+                                  dirty=dirty_lines):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
                     if mt & text_bits:
-                        cache.clear()
                         fl = w.LineFromPosition(event.GetPosition())
                         ll = fl + max(0, event.GetLinesAdded())
                         if dirty["first"] < 0 or fl < dirty["first"]:
                             dirty["first"] = fl
                         if ll > dirty["last"]:
                             dirty["last"] = ll
-                        if not pending["scheduled"]:
-                            pending["scheduled"] = True
-
-                            def _run_syntax(p=pending, d=dirty):
-                                p["scheduled"] = False
-                                f, l = d["first"], d["last"]
-                                d["first"] = d["last"] = -1
-                                if f >= 0:
-                                    _syntax_pass_range(f, l)
-
-                            wx.CallAfter(_run_syntax)
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
                     event.Skip()
                 w.Bind(stc.EVT_STC_MODIFIED, _syntax_watch)
                 w.SetProperty("fold", "1")
@@ -3780,28 +3773,29 @@ class Interpreter:
                 widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, nb_page_handler)
             elif wtype == "codeeditor":
                 import wx.stc as stc
-                pending = {"scheduled": False}
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+                edit_timer = wx.Timer(widget)
 
-                def stc_text_handler(event, node=node, env=env,
-                                     pending=pending):
+                def stc_text_handler(event, timer=edit_timer,
+                                     text_bits=text_bits):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
-                    if mt & (getattr(stc, 'STC_MOD_INSERTTEXT', 1) | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
-                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
-                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
-                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
-                             | getattr(stc, 'STC_PERFORMED_REDO', 64)) and not pending["scheduled"]:
-                        pending["scheduled"] = True
-
-                        def run(handler=handler, pending=pending):
-                            pending["scheduled"] = False
-                            handler(None)
-
-                        wx.CallAfter(run)
+                    if mt & text_bits:
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
                     event.Skip()
 
+                def edit_timer_run(event, handler=handler):
+                    handler(None)
+
+                widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif wtype in ("textbox", "textarea"):
                 widget.Bind(wx.EVT_TEXT, handler)
@@ -3845,28 +3839,29 @@ class Interpreter:
                 widget.Bind(wx.EVT_UPDATEUI, handler)
             elif wtype == "codeeditor" and event_word in ("changed", "textchanged"):
                 import wx.stc as stc
-                pending = {"scheduled": False}
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+                edit_timer = wx.Timer(widget)
 
-                def stc_text_handler(event, node=node, env=env,
-                                     pending=pending):
+                def stc_text_handler(event, timer=edit_timer,
+                                     text_bits=text_bits):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
-                    if mt & (getattr(stc, 'STC_MOD_INSERTTEXT', 1) | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
-                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
-                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
-                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
-                             | getattr(stc, 'STC_PERFORMED_REDO', 64)) and not pending["scheduled"]:
-                        pending["scheduled"] = True
-
-                        def run(handler=handler, pending=pending):
-                            pending["scheduled"] = False
-                            handler(None)
-
-                        wx.CallAfter(run)
+                    if mt & text_bits:
+                        timer.Stop()
+                        timer.Start(300, wx.TIMER_ONE_SHOT)
                     event.Skip()
 
+                def edit_timer_run(event, handler=handler):
+                    handler(None)
+
+                widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif event_word in generic:
                 widget.Bind(generic[event_word], handler)
