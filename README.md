@@ -679,276 +679,276 @@ JIT) from its toolbar.
 ## 19. Fill-in-the-blanks templates
 
 Copy a template, replace every `___` with your own words, and it runs.
-Everything between `[` and `]` is one instruction.
+Each line below is one instruction.
 
 ### The basics
 
 ```
-[ say ___ ]
-[ say ___ in ___ ]                          # color: red, green, blue, yellow, cyan, magenta, gray ...
-[ cls ]
-[ ___ = ___ ]                               # put a value into a variable
-[ define ___ as ___ ]                       # a constant that never changes
-[ ask "___" ]                               # console: the answer goes into `answer`
-[ ask for a number called ___ ]
-[ ask for text called ___ ]
-[ ___ = convert ___ to number | text | boolean ]  # pick one of the three
+say ___
+say ___ in ___                          # color: red, green, blue, yellow, cyan, magenta, gray ...
+cls
+___ = ___                               # put a value into a variable
+define ___ as ___                       # a constant that never changes
+ask "___"                               # console: the answer goes into `answer`
+ask for a number called ___
+ask for text called ___
+___ = convert ___ to number | text | boolean  # pick one of the three
 ```
 
 ### Decisions and loops
 
 ```
-[ if ___:
+if ___:
       ___
 otherwise:
-      ___ ]
-[ if ___:
+      ___
+if ___:
       ___
 otherwise if ___:
-      ___ ]
+      ___
 
-[ repeat ___ times:
-      ___ ]
-[ repeat while ___:
-      ___ ]
-[ repeat until ___:
-      ___ ]
-[ for each ___ in ___:
-      ___ ]
+repeat ___ times:
+      ___
+repeat while ___:
+      ___
+repeat until ___:
+      ___
+for each ___ in ___:
+      ___
 
-[ skip this repetition ]                    # next turn of the loop
-[ stop repeating ]                          # leave the loop
+skip this repetition                    # next turn of the loop
+stop repeating                          # leave the loop
 ```
 
 ### Tasks
 
 ```
-[ define a task called ___:
-      ___ ]
-[ define a task called ___:
+define a task called ___:
+      ___
+define a task called ___:
       receive ___
-      ___ ]
-[ define a task called ___:
+      ___
+define a task called ___:
       receive ___ with default value ___
-      ___ ]
-[ return ___ ]
-[ ___ = ___( ___ ) ]                        # call and use the result
-[ call ___( ___ ) ]                         # call and ignore the result
+      ___
+return ___
+___ = ___( ___ )                        # call and use the result
+call ___( ___ )                         # call and ignore the result
 ```
 
 ### Lists and dictionaries
 
 ```
-[ ___ = [ ___, ___ ] ]                      # a list
-[ add ___ to ___ ]                          # add a value to a list
-[ remove ___ from ___ ]                     # remove a value from a list
-[ item ___ in ___ ]                         # read item number ___ (starts at 1)
-[ set item ___ in ___ to ___ ]              # change item number ___
+___ = [ ___, ___ ]                      # a list
+add ___ to ___                          # add a value to a list
+remove ___ from ___                     # remove a value from a list
+item ___ in ___                         # read item number ___ (starts at 1)
+set item ___ in ___ to ___              # change item number ___
 
-[ ___ = { "___": ___ } ]                    # a dictionary
-[ add key ___ with value ___ to ___ ]
-[ remove key ___ from ___ ]
-[ "___" from ___ ]                          # read a value by key
+___ = { "___": ___ }                    # a dictionary
+add key ___ with value ___ to ___
+remove key ___ from ___
+"___" from ___                          # read a value by key
 ```
 
 ### Files, folders and the clock
 
 ```
-[ write ___ to the file ___ ]
-[ append ___ to the file ___ ]
-[ ___ = read the file ___ ]
-[ if the file ___ exists:
-      ___ ]
-[ copyFile( ___, ___ ) ]
-[ moveFile( ___, ___ ) ]
-[ deleteFile( ___ ) ]
-[ makeDirectory( ___ ) ]
-[ removeDirectory( ___ ) ]
-[ listDirectory( ___ ) ]
-[ ___ = clock() ]                           # time in seconds; subtract two for elapsed time
+write ___ to the file ___
+append ___ to the file ___
+___ = read the file ___
+if the file ___ exists:
+      ___
+copyFile( ___, ___ )
+moveFile( ___, ___ )
+deleteFile( ___ )
+makeDirectory( ___ )
+removeDirectory( ___ )
+listDirectory( ___ )
+___ = clock()                           # time in seconds; subtract two for elapsed time
 ```
 
 ### Databases
 
 ```
-[ ___ = open the database "___" ]
-[ create a table called ___ in ___:
+___ = open the database "___"
+create a table called ___ in ___:
       add a text column called ___
-      add a number column called ___ ]
-[ add a new ___ to ___ with ___ = ___, ___ = ___ ]
-[ query ___ with "___" parameters [___] ]   # rows land in `queryResult`
-[ find all ___ in ___ ]                     # all rows
-[ change the ___.___ to ___ ]               # update the current database
+      add a number column called ___
+add a new ___ to ___ with ___ = ___, ___ = ___
+query ___ with "___" parameters [___]   # rows land in `queryResult`
+find all ___ in ___                     # all rows
+change the ___.___ to ___               # update the current database
 ```
 
 ### Classes and objects
 
 ```
-[ define a class called ___:
+define a class called ___:
       give it a property called ___
-      ___ ]
-[ define a class called ___ extends ___:    # inherit from another class
-      ___ ]
-[ constructor:
+      ___
+define a class called ___ extends ___:    # inherit from another class
+      ___
+constructor:
       receive ___
-      ___ ]
-[ create a ___ called ___ ]
-[ create a ___ called ___( ___ ) ]          # with constructor arguments
-[ ___ . ___ = ___ ]                         # set a property
-[ ___ . ___( ___ ) ]                        # call a method
+      ___
+create a ___ called ___
+create a ___ called ___( ___ )          # with constructor arguments
+___ . ___ = ___                         # set a property
+___ . ___( ___ )                        # call a method
 ```
 
 ### Modules and imports
 
 ```
-[ use the ___ module ]                      # a SEPL file named ___.se
-[ import ___ ]                              # a Python module
-[ import ___ as ___ ]
-[ from ___ import ___ ]
-[ from ___ import * ]
+use the ___ module                      # a SEPL file named ___.se
+import ___                              # a Python module
+import ___ as ___
+from ___ import ___
+from ___ import *
 ```
 
 ### Errors
 
 ```
-[ try:
+try:
       ___
 if an error occurs:
-      ___ ]
-[ try:
+      ___
+try:
       ___
 if an error occurs as ___:
-      ___ ]
-[ raise an error saying "___" ]
+      ___
+raise an error saying "___"
 ```
 
 ### Windows and layouts
 
 ```
-[ create a window called ___ ]
-[ set its title to "___" ]
-[ set its size to ___ by ___ ]
-[ set ___ position to ___ by ___ ]          # left, top
-[ center the window ___ ]
-[ autofit the window ___ ]
-[ show ___ ]                                # windows start hidden
-[ close the window ___ ]
-[ run the event loop ]                      # keep the app open
+create a window called ___
+set its title to "___"
+set its size to ___ by ___
+set ___ position to ___ by ___          # left, top
+center the window ___
+autofit the window ___
+show ___                                # windows start hidden
+close the window ___
+run the event loop                      # keep the app open
 
-[ create a vertical layout called ___ in ___ ]
-[ create a horizontal layout called ___ in ___ ]
-[ create a grid layout called ___ in ___ ]
-[ create a scrollable layout called ___ in ___ ]
-[ create a tab layout called ___ in ___ ]
-[ add a tab called ___ saying "___" to ___ ]
+create a vertical layout called ___ in ___
+create a horizontal layout called ___ in ___
+create a grid layout called ___ in ___
+create a scrollable layout called ___ in ___
+create a tab layout called ___ in ___
+add a tab called ___ saying "___" to ___
 ```
 
 ### Widgets
 
 ```
-[ add a label called ___ to ___ ]
-[ add a heading saying "___" to ___ ]
-[ add a text box called ___ to ___ ]
-[ add a text area called ___ to ___ ]
-[ add a button called ___ to ___ ]
-[ add a checkbox called ___ to ___ ]
-[ add a dropdown called ___ to ___ ]
-[ add a slider called ___ to ___ ]
-[ add a spinner called ___ to ___ ]
-[ add a progress bar called ___ to ___ ]
-[ add a list called ___ to ___ ]
-[ add a list view called ___ to ___ ]
-[ add a column saying "___" to ___ ]
-[ add a row with [ ___, ___ ] to ___ ]
-[ add a tree called ___ to ___ ]
-[ add a branch called ___ saying "___" to ___ ]
-[ add a leaf saying "___" to ___ ]
-[ add a code editor called ___ to ___ ]
-[ add a markdown viewer called ___ to ___ ]
-[ add a web view called ___ to ___ ]
-[ add a separator to ___ ]
-[ add ___ to ___ aligned left | right | center | top | bottom ]  # pick one
+add a label called ___ to ___
+add a heading saying "___" to ___
+add a text box called ___ to ___
+add a text area called ___ to ___
+add a button called ___ to ___
+add a checkbox called ___ to ___
+add a dropdown called ___ to ___
+add a slider called ___ to ___
+add a spinner called ___ to ___
+add a progress bar called ___ to ___
+add a list called ___ to ___
+add a list view called ___ to ___
+add a column saying "___" to ___
+add a row with [ ___, ___ ] to ___
+add a tree called ___ to ___
+add a branch called ___ saying "___" to ___
+add a leaf saying "___" to ___
+add a code editor called ___ to ___
+add a markdown viewer called ___ to ___
+add a web view called ___ to ___
+add a separator to ___
+add ___ to ___ aligned left | right | center | top | bottom  # pick one
 ```
 
 ### Reading and changing widgets
 
 ```
-[ text in ___ ]                             # what a box holds
-[ value in ___ ]                            # checkbox/slider/spinner/progressbar/dropdown
-[ selection in ___ ]                        # the chosen item in a list
-[ caret line in ___ ]
-[ caret column in ___ ]
-[ set ___ text to ___ ]
-[ set ___ caption to "___" ]
-[ set ___ value to ___ ]
-[ set ___ items to [ ___, ___ ] ]
-[ set ___ title to "___" ]                  # the current tab's caption
-[ set ___ font to "___" size ___ bold italic ]   # bold and italic are optional
-[ set ___ background to "___" ]
-[ set ___ theme to "light" | "dark" | "monokai" | "qbasic" ]
-[ set ___ language to "sepl" | "python" | "plaintext" | "markdown" ]
-[ go to line ___ in ___ ]
-[ undo in ___ | redo in ___ | cut in ___ | copy in ___ | paste in ___ | select all in ___ ]
+text in ___                             # what a box holds
+value in ___                            # checkbox/slider/spinner/progressbar/dropdown
+selection in ___                        # the chosen item in a list
+caret line in ___
+caret column in ___
+set ___ text to ___
+set ___ caption to "___"
+set ___ value to ___
+set ___ items to [ ___, ___ ]
+set ___ title to "___"                  # the current tab's caption
+set ___ font to "___" size ___ bold italic   # bold and italic are optional
+set ___ background to "___"
+set ___ theme to "light" | "dark" | "monokai" | "qbasic"
+set ___ language to "sepl" | "python" | "plaintext" | "markdown"
+go to line ___ in ___
+undo in ___ | redo in ___ | cut in ___ | copy in ___ | paste in ___ | select all in ___
 ```
 
 ### Events (use `when` for all widgets and windows)
 
 ```
-[ when ___ is clicked:
-      ___ ]
-[ when ___ is changed:
-      ___ ]
-[ when ___ is entered:
-      ___ ]
-[ when ___ is focused: | when ___ is unfocused: ]
-[ when ___ is doubleclicked: ]
-[ when ___ is keypressed: ]
-[ when ___ is resized: ]
-[ when ___ is closed: ]                     # windows; use `cancel the close` to stay open
-[ when ___ is textchanged: ]                # code editors, after typing pauses
-[ when ___ is caretmoved: ]                 # code editors, when the cursor moves
-[ cancel the close ]
+when ___ is clicked:
+      ___
+when ___ is changed:
+      ___
+when ___ is entered:
+      ___
+when ___ is focused: | when ___ is unfocused:
+when ___ is doubleclicked:
+when ___ is keypressed:
+when ___ is resized:
+when ___ is closed:                     # windows; use `cancel the close` to stay open
+when ___ is textchanged:                # code editors, after typing pauses
+when ___ is caretmoved:                 # code editors, when the cursor moves
+cancel the close
 ```
 
 ### Menus, toolbar and statusbar
 
 ```
-[ add a menu called ___ saying "___" ]      # "&File" makes Alt+F the shortcut
-[ add a menu item saying "___" to ___:      # what to do goes on the next line
-      ___ ]
-[ add a menu item saying "___" with shortcut "___" to ___:
-      ___ ]
-[ add a submenu called ___ saying "___" to ___ ]
-[ add a menu separator to ___ ]
-[ clear the menu ___ ]
+add a menu called ___ saying "___"      # "&File" makes Alt+F the shortcut
+add a menu item saying "___" to ___:      # what to do goes on the next line
+      ___
+add a menu item saying "___" with shortcut "___" to ___:
+      ___
+add a submenu called ___ saying "___" to ___
+add a menu separator to ___
+clear the menu ___
 
-[ add a toolbar called ___ on ___ ]
-[ add a tool called ___ saying "___" with icon "___" to ___:
-      ___ ]
-[ add a separator to ___ ]
+add a toolbar called ___ on ___
+add a tool called ___ saying "___" with icon "___" to ___:
+      ___
+add a separator to ___
 
-[ add a statusbar called ___ on ___ with ___ fields ]
-[ set ___ text to "___" ]
-[ set ___ text to "___" in field ___ ]
+add a statusbar called ___ on ___ with ___ fields
+set ___ text to "___"
+set ___ text to "___" in field ___
 ```
 
 ### Dialogs and message boxes
 
 ```
-[ ask a question saying "___" ]             # returns the typed text
-[ ask ok cancel saying "___" ]
-[ ask yes no cancel saying "___" ]          # returns "yes", "no" or "cancel"
-[ ask retry cancel saying "___" ]
-[ ask for text saying "___" ]
-[ ask for a number saying "___" ]
-[ ask for password saying "___" ]
-[ ask for long text saying "___" ]
-[ ask from choices [ ___, ___ ] saying "___" ]
-[ the file to open ]                        # returns the picked path
-[ the file to save ]
-[ show an info saying "___" ]
-[ show a warning saying "___" ]
-[ show an error saying "___" ]
+ask a question saying "___"             # returns the typed text
+ask ok cancel saying "___"
+ask yes no cancel saying "___"          # returns "yes", "no" or "cancel"
+ask retry cancel saying "___"
+ask for text saying "___"
+ask for a number saying "___"
+ask for password saying "___"
+ask for long text saying "___"
+ask from choices [ ___, ___ ] saying "___"
+the file to open                        # returns the picked path
+the file to save
+show an info saying "___"
+show a warning saying "___"
+show an error saying "___"
 ```
 
 Happy coding!
