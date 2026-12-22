@@ -107,6 +107,12 @@ KEYWORDS = {
     "brightyellow", "brightmagenta", "brightcyan", "brightwhite",
 }
 
+_IDENT_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_IDENT_CONT = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")
+_DIGITS = frozenset("0123456789")
+_WS = frozenset(" \t")
+_SINGLE_OPS = frozenset("+-*/%^=<>!():")
+
 ANSI_COLORS = {
     "black": 30, "red": 31, "green": 32, "yellow": 33,
     "blue": 34, "magenta": 35, "cyan": 36, "white": 37,
@@ -135,10 +141,13 @@ class Lexer:
     def tokenize(self) -> List[Token]:
         for i, line in enumerate(self.lines, start=1):
             self._tokenize_line(line, i)
-        while len(self.indent_stack) > 1:
-            self.indent_stack.pop()
-            self.tokens.append(Token("DEDENT", None, len(self.lines), 0))
-        self.tokens.append(Token("EOF", None, len(self.lines), 0))
+        nlines = len(self.lines)
+        tokens_append = self.tokens.append
+        stack = self.indent_stack
+        while len(stack) > 1:
+            stack.pop()
+            tokens_append(Token("DEDENT", None, nlines, 0))
+        tokens_append(Token("EOF", None, nlines, 0))
         return self.tokens
 
     def _tokenize_line(self, line: str, line_num: int):
@@ -169,9 +178,12 @@ class Lexer:
                     )
 
         pos = indent
-        while pos < len(line):
+        n = len(line)
+        tokens_append = self.tokens.append
+        Token_ = Token
+        while pos < n:
             ch = line[pos]
-            if ch in " \t":
+            if ch in _WS:
                 pos += 1
                 continue
             if ch == "#":
@@ -179,51 +191,57 @@ class Lexer:
             if ch == '"':
                 end = pos + 1
                 buf = []
-                while end < len(line) and line[end] != '"':
-                    if line[end] == "\\" and end + 1 < len(line):
-                        buf.append(line[end + 1])
+                buf_append = buf.append
+                while end < n and line[end] != '"':
+                    c = line[end]
+                    if c == "\\" and end + 1 < n:
+                        buf_append(line[end + 1])
                         end += 2
                     else:
-                        buf.append(line[end])
+                        buf_append(c)
                         end += 1
-                if end >= len(line):
+                if end >= n:
                     raise SEPLParseError("Unterminated string", line_num, line.strip(),
                                          "Add closing quote")
-                self.tokens.append(Token("STRING", "".join(buf), line_num, pos))
+                tokens_append(Token_("STRING", "".join(buf), line_num, pos))
                 pos = end + 1
                 continue
-            if ch.isdigit() or (ch == "-" and pos + 1 < len(line) and line[pos+1].isdigit()
-                                and (pos == 0 or line[pos-1] in " (,=<>+-*/%")):
+            if ch in _DIGITS or (ch == "-" and pos + 1 < n and line[pos + 1] in _DIGITS
+                                 and (pos == 0 or line[pos - 1] in " (,=<>+-*/%")):
                 start = pos
                 if ch == "-":
                     pos += 1
-                while pos < len(line) and (line[pos].isdigit() or line[pos] == "."):
+                while pos < n and (line[pos] in _DIGITS or line[pos] == "."):
                     pos += 1
                 val = line[start:pos]
                 num = float(val) if "." in val else int(val)
-                self.tokens.append(Token("NUMBER", num, line_num, start))
+                tokens_append(Token_("NUMBER", num, line_num, start))
                 continue
-            if ch.isalpha():
+            if ch in _IDENT_START:
                 start = pos
-                while pos < len(line) and (line[pos].isalnum() or line[pos] == "_"):
+                while pos < n and line[pos] in _IDENT_CONT:
                     pos += 1
                 word = line[start:pos]
                 low = word.lower()
                 if low in KEYWORDS:
-                    self.tokens.append(Token("KEYWORD", low, line_num, start))
+                    tokens_append(Token_("KEYWORD", low, line_num, start))
                 else:
-                    self.tokens.append(Token("IDENT", word, line_num, start))
+                    tokens_append(Token_("IDENT", word, line_num, start))
                 continue
-            if line[pos:pos+2] in ("==", "!=", ">=", "<=", "->"):
-                self.tokens.append(Token("OP", line[pos:pos+2], line_num, pos))
+            if pos + 1 < n and line[pos:pos + 2] in ("==", "!=", ">=", "<=", "->"):
+                op = line[pos:pos + 2]
+                tokens_append(Token_("OP", op, line_num, pos))
                 pos += 2
                 continue
             if ch in "+-*/%^=<>()[],:{}.":
                 if ch == "(":
                     self.paren_depth += 1
                 elif ch == ")":
-                    self.paren_depth = max(0, self.paren_depth - 1)
-                self.tokens.append(Token("OP" if ch in "+-*/%^=<>!():" else "PUNCT", ch, line_num, pos))
+                    pd = self.paren_depth - 1
+                    self.paren_depth = pd if pd > 0 else 0
+                tokens_append(
+                    Token_("OP" if ch in _SINGLE_OPS else "PUNCT", ch, line_num, pos)
+                )
                 pos += 1
                 continue
             raise SEPLParseError(
@@ -661,6 +679,19 @@ class ReadControlValue(Node):
 class ReadSelection(Node):
     control: str
 
+
+@dataclass
+class ReadCaret(Node):
+    control: str
+    part: str
+
+
+@dataclass
+class SetStatusField(Node):
+    control: str
+    value: Any
+    field: int
+
 @dataclass
 class AutofitWindow(Node):
     window: str
@@ -687,6 +718,7 @@ class MenuCreate(Node):
 class CreateStatusbar(Node):
     name: str
     window: Optional[str] = None
+    fields: int = 1
 
 
 @dataclass
@@ -917,13 +949,16 @@ class Parser:
 
     def peek(self, offset: int = 0) -> Token:
         idx = self.pos + offset
-        if idx >= len(self.tokens):
-            return self.tokens[-1]
-        return self.tokens[idx]
+        tokens = self.tokens
+        if idx >= len(tokens):
+            return tokens[-1]
+        return tokens[idx]
 
     def advance(self) -> Token:
-        tok = self.tokens[self.pos]
-        self.pos += 1
+        tokens = self.tokens
+        pos = self.pos
+        tok = tokens[pos]
+        self.pos = pos + 1
         return tok
 
     def expect(self, type_: str, value: Any = None) -> Token:
@@ -947,9 +982,14 @@ class Parser:
         return self.advance()
 
     def match_keyword(self, *words: str) -> bool:
+        tokens = self.tokens
+        pos = self.pos
+        n = len(tokens)
         for i, w in enumerate(words):
-            tok = self.peek(i)
-            if tok.type not in ("KEYWORD", "IDENT"):
+            idx = pos + i
+            tok = tokens[idx] if idx < n else tokens[-1]
+            ttype = tok.type
+            if ttype != "KEYWORD" and ttype != "IDENT":
                 return False
             if str(tok.value).lower() != w.lower():
                 return False
@@ -967,13 +1007,19 @@ class Parser:
 
     def parse(self) -> List[Node]:
         stmts = []
-        while self.peek().type != "EOF":
-            if self.peek().type in ("INDENT", "DEDENT"):
+        stmts_append = stmts.append
+        tokens = self.tokens
+        while True:
+            tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+            ttype = tok.type
+            if ttype == "EOF":
+                break
+            if ttype == "INDENT" or ttype == "DEDENT":
                 self.advance()
                 continue
             stmt = self.parse_statement()
             if stmt is not None:
-                stmts.append(stmt)
+                stmts_append(stmt)
         return stmts
 
     def parse_block(self) -> List[Node]:
@@ -988,11 +1034,18 @@ class Parser:
             )
         self.advance()
         stmts = []
-        while self.peek().type not in ("DEDENT", "EOF"):
+        stmts_append = stmts.append
+        tokens = self.tokens
+        while True:
+            tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+            ttype = tok.type
+            if ttype == "DEDENT" or ttype == "EOF":
+                break
             stmt = self.parse_statement()
             if stmt is not None:
-                stmts.append(stmt)
-        if self.peek().type == "DEDENT":
+                stmts_append(stmt)
+        tok = tokens[self.pos] if self.pos < len(tokens) else tokens[-1]
+        if tok.type == "DEDENT":
             self.advance()
         return stmts
 
@@ -1448,10 +1501,19 @@ class Parser:
             self.consume_keyword("a", "statusbar", "called")
             name = self.expect_name().value
             win = None
+            fields = 1
+            if self.match_keyword("with"):
+                self.consume_keyword("with")
+                fields = int(self.expect("NUMBER").value)
+                self.consume_keyword("fields")
             if self.match_keyword("on"):
                 self.consume_keyword("on")
                 win = self.expect("IDENT").value
-            return CreateStatusbar(line, name, win)
+            if self.match_keyword("with"):
+                self.consume_keyword("with")
+                fields = int(self.expect("NUMBER").value)
+                self.consume_keyword("fields")
+            return CreateStatusbar(line, name, win, fields)
         if self.match_keyword("a", "toolbar", "called"):
             self.consume_keyword("a", "toolbar", "called")
             name = self.expect_name().value
@@ -1848,6 +1910,12 @@ class Parser:
                 self.consume_keyword("text")
                 self.consume_keyword("to")
                 val = self.parse_expression()
+                if self.match_keyword("in") and self.peek(1).type == "IDENT" \
+                        and str(self.peek(1).value).lower() == "field":
+                    self.consume_keyword("in")
+                    self.advance()
+                    field = int(self.expect("NUMBER").value)
+                    return SetStatusField(line, name, val, field)
                 return SetControlProperty(line, name, "text", val)
             if self.match_keyword("layout", "to"):
                 self.consume_keyword("layout", "to")
@@ -2303,6 +2371,15 @@ class Parser:
             path = self.parse_expression()
             self.consume_keyword("exists")
             return FileExists(line, path)
+        if tok.type in ("IDENT", "KEYWORD") and tok.value == "caret" \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() in ("line", "column", "col"):
+            self.advance()
+            part = str(self.advance().value).lower()
+            part = "column" if part in ("column", "col") else "line"
+            self.consume_keyword("in")
+            cname = self.expect_name().value
+            return ReadCaret(line, cname, part)
         if tok.type == "KEYWORD" and tok.value == "text":
             self.advance()
             self.consume_keyword("in")
@@ -2494,9 +2571,10 @@ class Interpreter:
             self.execute(node, self.globals)
 
     def execute(self, node: Node, env: Dict[str, Any]):
+        exec_ = self.execute
         if isinstance(node, Program):
             for n in node.body:
-                self.execute(n, env)
+                exec_(n, env)
         elif isinstance(node, ModuleDef):
             mod = SEPLModule(node.name, self)
             self.modules[node.name] = mod
@@ -2968,12 +3046,13 @@ class Interpreter:
                              | getattr(stc, 'STC_PERFORMED_REDO', 64))
 
                 def _syntax_watch(event, w=w, pending=syntax_pending,
-                                  dirty=dirty_lines):
+                                  dirty=dirty_lines, cache=gutter_cache):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
                     if mt & text_bits:
+                        cache.clear()
                         fl = w.LineFromPosition(event.GetPosition())
                         ll = fl + max(0, event.GetLinesAdded())
                         if dirty["first"] < 0 or fl < dirty["first"]:
@@ -3022,6 +3101,10 @@ class Interpreter:
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
                 self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
                 return
             elif node.control_type == "markdownviewer":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -3035,6 +3118,10 @@ class Interpreter:
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
                 self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
                 return
             elif node.control_type == "webview":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -3046,6 +3133,10 @@ class Interpreter:
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
                 self.widget_types[new_name] = node.control_type
+                parent_nb = container.GetParent()
+                if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
+                    container.Layout()
                 return
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
@@ -3080,6 +3171,9 @@ class Interpreter:
             if new_name and node.control_type != "tab":
                 self.widget_types[new_name] = node.control_type
             if isinstance(container, wx.Panel) and container.GetSizer() is not None:
+                parent_nb = container.GetParent()
+                if isinstance(parent_nb, wx.Notebook):
+                    container.SetSize(parent_nb.GetClientSize())
                 container.Layout()
         elif isinstance(node, SetControlProperty):
             cname = self._resolve_widget_name(node.control, env)
@@ -3196,6 +3290,20 @@ class Interpreter:
                 raise SEPLRuntimeError(
                     f"Unknown property '{node.prop}'", node.line
                 )
+        elif isinstance(node, SetStatusField):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None or self.widget_types.get(cname) != "statusbar":
+                raise SEPLRuntimeError(
+                    f"Statusbar '{node.control}' not found", node.line)
+            field = int(node.field) - 1
+            if field < 0 or field >= widget.GetFieldsCount():
+                raise SEPLRuntimeError(
+                    f"Field {node.field} does not exist on '{node.control}'",
+                    node.line,
+                    correction=f"The statusbar has "
+                               f"{widget.GetFieldsCount()} field(s)")
+            widget.SetStatusText(str(self.eval(node.value, env)), field)
         elif isinstance(node, WhenClicked):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
@@ -3298,7 +3406,10 @@ class Interpreter:
             self._ensure_app(node.line)
             win_name = node.window or self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
-            statusbar = win.CreateStatusBar()
+            fields = max(1, int(getattr(node, "fields", 1) or 1))
+            statusbar = win.CreateStatusBar(fields)
+            if fields > 1:
+                statusbar.SetStatusWidths([-1] + [170] * (fields - 1))
             self.widgets[node.name] = statusbar
             self.widget_types[node.name] = "statusbar"
         elif isinstance(node, CreateToolbar):
@@ -3721,6 +3832,17 @@ class Interpreter:
                         pass
                     event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
+            elif wtype in ("codeeditor", "markdowneditor") \
+                    and event_word == "caretmoved":
+                import wx.stc as stc
+
+                def caret_ui_handler(event, handler=handler):
+                    handler(event)
+                    event.Skip()
+
+                widget.Bind(stc.EVT_STC_UPDATEUI, caret_ui_handler)
+            elif wtype in ("textbox", "textarea") and event_word == "caretmoved":
+                widget.Bind(wx.EVT_UPDATEUI, handler)
             elif wtype == "codeeditor" and event_word in ("changed", "textchanged"):
                 import wx.stc as stc
                 pending = {"scheduled": False}
@@ -3753,8 +3875,8 @@ class Interpreter:
                     f"Unknown event '{event_word}'", line,
                     correction=("Use clicked, entered, changed, focused, "
                                 "unfocused, doubleclicked, keypressed, "
-                                "textchanged, hover, unhovered, resized "
-                                "or closed")
+                                "textchanged, caretmoved, hover, "
+                                "unhovered, resized or closed")
                 )
 
     def _resolve_bitmap(self, icon: Optional[str], line: int):
@@ -4049,6 +4171,26 @@ class Interpreter:
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return self.eval(node.key, env) in d
+        if isinstance(node, ReadCaret):
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
+            if wtype in ("codeeditor", "markdowneditor"):
+                if node.part == "line":
+                    return widget.GetCurrentLine() + 1
+                return widget.GetColumn(widget.GetCurrentPos()) + 1
+            if wtype in ("textbox", "textarea"):
+                pos = widget.GetInsertionPoint()
+                xy = widget.PositionToXY(pos)
+                if xy is None:
+                    return 1
+                if node.part == "line":
+                    return xy[1] + 1
+                return xy[0] + 1
+            raise SEPLRuntimeError(
+                f"'{cname}' has no caret position", node.line)
         if isinstance(node, ReadControlText):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)

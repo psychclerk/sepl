@@ -21,7 +21,7 @@ create a window called editorWindow
 set its title to "SEPL Editor - untitled"
 set its size to 1000 by 700
 
-create a statusbar called statusBar on editorWindow
+create a statusbar called statusBar on editorWindow with 2 fields
 set statusBar text to "Ready"
 
 create a horizontal layout called mainRow
@@ -37,6 +37,11 @@ add a list called navList to navCol
 set navCol width to 280
 
 # ---- helpers ----
+
+define a task called updateCaret:
+    cl = caret line in currentEditor
+    cc = caret column in currentEditor
+    set statusBar text to "Ln " + cl + ", Col " + cc in field 2
 
 define a task called updateTitle:
     currentFile = item currentTab in tabFiles
@@ -90,6 +95,8 @@ define a task called addTab:
     bind edName to textchanged:
         set statusBar text to "Modified"
         call refreshNav()
+    bind edName to caretmoved:
+        call updateCaret()
     return tabCount
 
 define a task called doSave:
@@ -165,6 +172,7 @@ when fileTabs is changed:
     call updateTitle()
     set statusBar text to "Tab " + currentTab
     call refreshNav()
+    call updateCaret()
 
 # ---- function navigator ----
 
@@ -322,6 +330,10 @@ bind edit1 to textchanged:
     set statusBar text to "Modified"
     call refreshNav()
 
+bind edit1 to caretmoved:
+    call updateCaret()
+
+call updateCaret()
 call refreshNav()
 show editorWindow
 run the event loop
