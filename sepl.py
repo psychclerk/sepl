@@ -2507,12 +2507,13 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _safe_ident(name: str, line: int) -> str:
-    if not _IDENT_RE.match(name):
-        raise SEPLRuntimeError(
-            f"Unsafe SQL identifier '{name}'", line,
-            correction="Use only letters, digits and underscores"
-        )
-    return name
+    # C-level check; faster than the compiled regex on the hot path.
+    if name.isidentifier():
+        return name
+    raise SEPLRuntimeError(
+        f"Unsafe SQL identifier '{name}'", line,
+        correction="Use only letters, digits and underscores"
+    )
 
 
 class SEPLObject:
@@ -2589,6 +2590,124 @@ class Interpreter:
 
     def execute(self, node: Node, env: Dict[str, Any]):
         exec_ = self.execute
+        t = type(node)
+        if t is Assign:
+            target = node.target
+            if isinstance(target, str):
+                if target in self.constants:
+                    raise SEPLRuntimeError(
+                        f"Cannot reassign constant '{target}'", node.line
+                    )
+                val = self.eval(node.value, env)
+                if target not in env and target in self.globals:
+                    self.globals[target] = val
+                else:
+                    env[target] = val
+                if isinstance(val, sqlite3.Connection):
+                    self.databases[target] = val
+                    self.last_database = target
+            else:
+                val = self.eval(node.value, env)
+                self.assign_target(target, val, env)
+            return
+        if t is Say:
+            val = self.eval(node.value, env)
+            text = self._to_text(val)
+            if node.color:
+                code = ANSI_COLORS.get(node.color)
+                if code is not None:
+                    text = f"\033[{code}m{text}\033[0m"
+            self.stdout_fn(text)
+            return
+        if t is Return:
+            val = self.eval(node.value, env) if node.value else None
+            raise ReturnSignal(val)
+        if t is Skip:
+            raise SkipSignal()
+        if t is StopLoop:
+            raise StopLoopSignal()
+        if t is ListAdd:
+            val = self.eval(node.value, env)
+            lst = self._resolve_container(node.list_var, env, node.line)
+            if not isinstance(lst, list):
+                raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
+            lst.append(val)
+            return
+        if t is DictSet:
+            key = self.eval(node.key, env)
+            val = self.eval(node.value, env)
+            d = self._resolve_container(node.dict_var, env, node.line)
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
+            d[key] = val
+            return
+        if t is If:
+            truthy = self._truthy
+            ev = self.eval
+            for cond, body in node.branches:
+                if truthy(ev(cond, env)):
+                    for n in body:
+                        exec_(n, env)
+                    return
+            if node.otherwise:
+                for n in node.otherwise:
+                    exec_(n, env)
+            return
+        if t is RepeatWhile:
+            ev = self.eval
+            truthy = self._truthy
+            cond = node.condition
+            body = node.body
+            while truthy(ev(cond, env)):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is RepeatTimes:
+            count = int(self.eval(node.count, env))
+            body = node.body
+            for _ in range(count):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is RepeatUntil:
+            ev = self.eval
+            truthy = self._truthy
+            cond = node.condition
+            body = node.body
+            while not truthy(ev(cond, env)):
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
+        if t is ForEach:
+            coll = self.eval(node.collection, env)
+            items = list(coll.keys()) if isinstance(coll, dict) else list(coll)
+            var = node.var
+            body = node.body
+            for item in items:
+                env[var] = item
+                try:
+                    for n in body:
+                        exec_(n, env)
+                except SkipSignal:
+                    continue
+                except StopLoopSignal:
+                    break
+            return
         if isinstance(node, Program):
             for n in node.body:
                 exec_(n, env)
