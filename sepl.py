@@ -3087,7 +3087,11 @@ class Interpreter:
                     win.Destroy()
                 except Exception:
                     pass
-            del self.windows[node.name]
+            try:
+                if win.IsBeingDeleted():
+                    del self.windows[node.name]
+            except Exception:
+                self.windows.pop(node.name, None)
             if self.current_window_name == node.name:
                 self.current_window_name = None
             if getattr(self, "_evloop_window", None) is win:
@@ -4623,20 +4627,27 @@ class Interpreter:
                 "resized": wx.EVT_SIZE,
             }
             if event_word == "closed":
-                def close_handler(event, node=node, env=env):
+                def close_handler(event, node=node, env=env,
+                                  widget=widget, interp=self):
                     try:
                         for n in node.body:
-                            self.execute(n, env)
+                            interp.execute(n, env)
                     except Exception as exc:
-                        self._handle_event_exception(exc)
-                    if getattr(self, "_close_vetoed", False):
-                        self._close_vetoed = False
+                        interp._handle_event_exception(exc)
+                    if getattr(interp, "_close_vetoed", False):
+                        interp._close_vetoed = False
                         try:
                             event.Veto()
                         except Exception:
                             pass
-                    else:
-                        event.Skip()
+                        return
+                    try:
+                        widget.Destroy()
+                    except Exception:
+                        try:
+                            event.Skip()
+                        except Exception:
+                            pass
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif wtype in ("codeeditor", "markdowneditor") \
                     and event_word == "caretmoved":
