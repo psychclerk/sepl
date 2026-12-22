@@ -1,52 +1,69 @@
 # ============================================================
-# SEPL Editor Pro - a professional code editor written in SEPL
-# Features: Scintilla editing with themes, syntax highlighting,
-# line-number gutter, code folding, find & replace window and
-# a function navigator. Toolbar, menus, dirty-state guards.
+# SEPL Editor Pro - a professional multi-tab code editor in SEPL
+# Features: 4 file tabs, Scintilla editing with themes and
+# syntax highlighting, line-number gutter, code folding,
+# find & replace window, function navigator, run button,
+# save/save-as, dirty-state guards per tab.
 # Run with: python3 sepl.py editor.se
 # ============================================================
 
-currentFile = ""
-savedText = ""
+tabFiles = ["", "", "", ""]
+tabSaved = ["", "", "", ""]
+currentTab = 1
+currentEditor = "edit1"
 findPos = 0
 navItems = []
 navLines = []
 
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
-set its size to 900 by 650
+set its size to 1000 by 700
 
 create a statusbar called statusBar on editorWindow
 set statusBar text to "Ready"
 
 create a horizontal layout called mainRow
-add a code editor called editor to mainRow
+create a tab layout called fileTabs in mainRow
+add a tab called tab1 saying "untitled 1" to fileTabs
+add a tab called tab2 saying "untitled 2" to fileTabs
+add a tab called tab3 saying "untitled 3" to fileTabs
+add a tab called tab4 saying "untitled 4" to fileTabs
+add a code editor called edit1 to tab1
+add a code editor called edit2 to tab2
+add a code editor called edit3 to tab3
+add a code editor called edit4 to tab4
 create a vertical layout called navCol in mainRow
 add a label called navLabel to navCol
 set navLabel caption to "Functions:"
 add a list called navList to navCol
-set editor theme to "monokai"
-set editor language to "python"
+set edit1 theme to "monokai"
+set edit1 language to "python"
+set edit2 theme to "monokai"
+set edit2 language to "python"
+set edit3 theme to "monokai"
+set edit3 language to "python"
+set edit4 theme to "monokai"
+set edit4 language to "python"
 
 # ---- helpers ----
 
 define a task called updateTitle:
+    currentFile = item currentTab in tabFiles
     if currentFile == "":
         set its title to "SEPL Editor - untitled"
     otherwise:
         set its title to "SEPL Editor - " + currentFile
 
 define a task called markSaved:
-    savedText = text in editor
+    set item currentTab in tabSaved to text in currentEditor
     call updateTitle()
-    call refreshNav()
 
 define a task called refreshNav:
     nl = newline()
     navItems = []
     navLines = []
     lineNo = 1
-    for each ln in split(text in editor, nl):
+    for each ln in split(text in currentEditor, nl):
         t = trim(ln)
         if startsWith(t, "def ") or startsWith(t, "class "):
             add t to navItems
@@ -55,44 +72,79 @@ define a task called refreshNav:
     set navList items to navItems
 
 define a task called doSave:
+    currentFile = item currentTab in tabFiles
     if currentFile == "":
-        saveIt = the file to save
-        if saveIt != "":
-            write text in editor to the file saveIt
-            currentFile = saveIt
-            call markSaved()
-            set statusBar text to "Saved " + saveIt
+        call actionSaveAs()
     otherwise:
-        write text in editor to the file currentFile
+        write text in currentEditor to the file currentFile
         call markSaved()
         set statusBar text to "Saved " + currentFile
 
+define a task called actionSaveAs:
+    saveIt = the file to save
+    if saveIt != "":
+        write text in currentEditor to the file saveIt
+        set item currentTab in tabFiles to saveIt
+        set fileTabs title to "untitled " + currentTab
+        call markSaved()
+        set statusBar text to "Saved " + saveIt
+
 define a task called actionNew:
-    if text in editor != savedText:
-        answer = ask yes no cancel saying "Editor has unsaved changes. Save them?"
+    if text in currentEditor != item currentTab in tabSaved:
+        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
         if answer == "yes":
             call doSave()
         if answer == "cancel":
             return
-    set editor text to ""
-    currentFile = ""
+    set currentEditor text to ""
+    set item currentTab in tabFiles to ""
+    set fileTabs title to "untitled " + currentTab
     call markSaved()
-    set statusBar text to "New file"
+    set statusBar text to "New file in tab " + currentTab
 
 define a task called actionOpen:
+    if text in currentEditor != item currentTab in tabSaved:
+        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+        if answer == "yes":
+            call doSave()
+        if answer == "cancel":
+            return
     pickedFile = the file to open
     if pickedFile != "":
-        set editor text to read the file pickedFile
-        currentFile = pickedFile
+        set currentEditor text to read the file pickedFile
+        set item currentTab in tabFiles to pickedFile
+        set fileTabs title to pickedFile
         call markSaved()
         set statusBar text to "Opened " + pickedFile
 
+define a task called actionRun:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        show a warning saying "Save the file before running it"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        call doSave()
+    set statusBar text to "Running " + currentFile + "..."
+    call runProgram(currentFile)
+
 define a task called actionExit:
-    if text in editor != savedText:
-        answer = ask yes no cancel saying "Editor has unsaved changes. Save them?"
-        if answer == "cancel":
-            return
+    tabNo = 1
+    repeat 4 times:
+        if item tabNo in tabFiles != item tabNo in tabSaved:
+            answer = ask yes no cancel saying "Tab " + tabNo + " has unsaved changes. Save them?"
+            if answer == "cancel":
+                return
+        tabNo = tabNo + 1
     close the window editorWindow
+
+# ---- tab switching ----
+
+when fileTabs is changed:
+    currentTab = value in fileTabs
+    currentEditor = "edit" + currentTab
+    call updateTitle()
+    set statusBar text to "Tab " + currentTab
+    call refreshNav()
 
 # ---- function navigator ----
 
@@ -101,7 +153,7 @@ when navList is changed:
     if picked != "":
         navIdx = indexOf(navItems, picked)
         if navIdx > 0:
-            go to line item navIdx in navLines in editor
+            go to line item navIdx in navLines in currentEditor
             set statusBar text to "Jumped to " + picked
 
 # ---- find and replace ----
@@ -130,21 +182,21 @@ define a task called showFindReplace:
         if needle == "":
             show a warning saying "Type what to find first"
         otherwise:
-            at = position(text in editor, needle, findPos + 1)
+            at = position(text in currentEditor, needle, findPos + 1)
             if at > 0:
                 findPos = at
-                go to line lineAt(text in editor, at) in editor
+                go to line lineAt(text in currentEditor, at) in currentEditor
                 set statusBar text to "Found at character " + at
             otherwise:
                 show an info saying "No more matches"
     when replaceBtn is clicked:
         needle = text in findBox
         if needle != "":
-            at = position(text in editor, needle, findPos + 1)
+            at = position(text in currentEditor, needle, findPos + 1)
             if at > 0:
-                before = substring(text in editor, 1, at - 1)
-                after = substring(text in editor, at + length(needle), length(text in editor))
-                set editor text to before + text in replBox + after
+                before = substring(text in currentEditor, 1, at - 1)
+                after = substring(text in currentEditor, at + length(needle), length(text in currentEditor))
+                set currentEditor text to before + text in replBox + after
                 set statusBar text to "Replaced"
                 call refreshNav()
             otherwise:
@@ -152,8 +204,8 @@ define a task called showFindReplace:
     when replaceAllBtn is clicked:
         needle = text in findBox
         if needle != "":
-            total = count(split(text in editor, needle)) - 1
-            set editor text to replace(text in editor, needle, text in replBox)
+            total = count(split(text in currentEditor, needle)) - 1
+            set currentEditor text to replace(text in currentEditor, needle, text in replBox)
             set statusBar text to "Replaced " + total + " occurrence(s)"
             call refreshNav()
     when closeFindBtn is clicked:
@@ -170,12 +222,10 @@ add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
 add a menu item saying "&Save" with shortcut "Ctrl+S" to fileMenu:
     call doSave()
 add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
-    saveIt = the file to save
-    if saveIt != "":
-        write text in editor to the file saveIt
-        currentFile = saveIt
-        call markSaved()
-        set statusBar text to "Saved " + saveIt
+    call actionSaveAs()
+add a menu separator to fileMenu
+add a menu item saying "&Run" with shortcut "Ctrl+R" to fileMenu:
+    call actionRun()
 add a menu separator to fileMenu
 add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to fileMenu:
     call showFindReplace()
@@ -185,31 +235,31 @@ add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
 
 create a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
-    set editor theme to "light"
+    set currentEditor theme to "light"
 add a menu item saying "&Dark theme" to viewMenu:
-    set editor theme to "dark"
+    set currentEditor theme to "dark"
 add a menu item saying "&Monokai theme" to viewMenu:
-    set editor theme to "monokai"
+    set currentEditor theme to "monokai"
 add a menu item saying "&QBasic theme" to viewMenu:
-    set editor theme to "qbasic"
+    set currentEditor theme to "qbasic"
 add a menu separator to viewMenu
 add a menu item saying "&Font: Courier New 12" to viewMenu:
-    set editor font to "Courier New" size 12
+    set currentEditor font to "Courier New" size 12
 add a menu item saying "Font: C&onsolas 12" to viewMenu:
-    set editor font to "Consolas" size 12
+    set currentEditor font to "Consolas" size 12
 add a menu item saying "Font: Courier New 1&4" to viewMenu:
-    set editor font to "Courier New" size 14
+    set currentEditor font to "Courier New" size 14
 add a menu separator to viewMenu
 add a menu item saying "&Python highlighting" to viewMenu:
-    set editor language to "python"
+    set currentEditor language to "python"
 add a menu item saying "&SEPL highlighting" to viewMenu:
-    set editor language to "sepl"
+    set currentEditor language to "sepl"
 add a menu item saying "&Plain text" to viewMenu:
-    set editor language to "plaintext"
+    set currentEditor language to "plaintext"
 
 create a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
-    show an info saying "SEPL Editor Pro\n\nA code editor written in SEPL itself.\nPowered by the SEPL GUI API."
+    show an info saying "SEPL Editor Pro\n\nA multi-tab code editor written in SEPL itself.\nPowered by the SEPL GUI API."
 
 # ---- toolbar ----
 
@@ -220,7 +270,11 @@ add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O"
     call actionOpen()
 add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
     call doSave()
+add a tool called toolSaveAs saying "Save As" with icon "save-as" to mainToolbar:
+    call actionSaveAs()
 add a separator to mainToolbar
+add a tool called toolRun saying "Run" with icon "run" with shortcut "Ctrl+R" to mainToolbar:
+    call actionRun()
 add a tool called toolFind saying "Find" with icon "find" with shortcut "Ctrl+F" to mainToolbar:
     call showFindReplace()
 add a separator to mainToolbar
@@ -229,7 +283,16 @@ add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q"
 
 # ---- live indicator and navigator ----
 
-bind editor to textchanged:
+bind edit1 to textchanged:
+    set statusBar text to "Modified"
+    call refreshNav()
+bind edit2 to textchanged:
+    set statusBar text to "Modified"
+    call refreshNav()
+bind edit3 to textchanged:
+    set statusBar text to "Modified"
+    call refreshNav()
+bind edit4 to textchanged:
     set statusBar text to "Modified"
     call refreshNav()
 

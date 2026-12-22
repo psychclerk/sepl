@@ -416,6 +416,13 @@ class ListAdd(Node):
     value: Node
     list_var: str
 
+@dataclass
+class ListSetItem(Node):
+    list_var: str
+    index: Node
+    value: Node
+
+
 
 @dataclass
 class ListRemove(Node):
@@ -1793,6 +1800,18 @@ class Parser:
     def parse_set(self) -> Node:
         line = self.peek().line
         self.consume_keyword("set")
+        if self.match_keyword("item"):
+            save_pos = self.pos
+            self.consume_keyword("item")
+            try:
+                idx_expr = self.parse_expression()
+                self.consume_keyword("in")
+                lst = self.expect("IDENT").value
+                self.consume_keyword("to")
+                val = self.parse_expression()
+                return ListSetItem(line, lst, idx_expr, val)
+            except SEPLParseError:
+                self.pos = save_pos
         if self.peek().type in ("STRING", "NUMBER"):
             key = self.parse_expression()
             self.consume_keyword("in")
@@ -1860,6 +1879,10 @@ class Parser:
                     else:
                         break
                 return SetWidgetFont(line, name, font_name, font_size, bold, italic)
+            if self.match_keyword("title", "to"):
+                self.consume_keyword("title", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "title", val)
             if self.match_keyword("theme", "to"):
                 self.consume_keyword("theme", "to")
                 val = self.parse_expression()
@@ -2669,6 +2692,16 @@ class Interpreter:
             if not isinstance(lst, list):
                 raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
             lst.append(val)
+        elif isinstance(node, ListSetItem):
+            lst = self._resolve_container(node.list_var, env, node.line)
+            if not isinstance(lst, list):
+                raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
+            pos = int(self.eval(node.index, env))
+            if pos < 1 or pos > len(lst):
+                raise SEPLRuntimeError(
+                    f"Item {pos} does not exist in this list.", node.line
+                )
+            lst[pos - 1] = self.eval(node.value, env)
         elif isinstance(node, ListRemove):
             val = self.eval(node.value, env)
             lst = self._resolve_container(node.list_var, env, node.line)
@@ -2947,6 +2980,7 @@ class Interpreter:
             if node.name and node.control_type != "tab":
                 self.widget_types[node.name] = node.control_type
         elif isinstance(node, SetControlProperty):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
@@ -2989,6 +3023,7 @@ class Interpreter:
                         f"Cannot set a value on '{node.control}'", node.line
                     )
             elif node.prop == "theme":
+                node.control = self._resolve_widget_name(node.control, env)
                 name_l = str(val).lower()
                 if name_l not in EDITOR_THEMES:
                     raise SEPLRuntimeError(
@@ -2999,6 +3034,7 @@ class Interpreter:
                 state["theme"] = name_l
                 self._apply_editor_theme(widget, name_l, state.get("language"))
             elif node.prop == "language":
+                node.control = self._resolve_widget_name(node.control, env)
                 import wx.stc as stc
                 lexers = {
                     "plaintext": stc.STC_LEX_NULL,
@@ -3018,6 +3054,8 @@ class Interpreter:
                 widget.SetProperty("fold", "1")
                 widget.SetProperty("fold.compact", "0")
                 self._apply_editor_theme(widget, state.get("theme", "light"), lang_l)
+            elif node.prop == "title" and wtype == "notebook":
+                widget.SetPageText(widget.GetSelection(), str(val))
             elif node.prop == "items":
                 if isinstance(val, list):
                     items = [self._to_text(v) for v in val]
@@ -3034,24 +3072,28 @@ class Interpreter:
                     f"Unknown property '{node.prop}'", node.line
                 )
         elif isinstance(node, WhenClicked):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "clicked", node, env, node.line, node.control)
         elif isinstance(node, WhenEntered):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "entered", node, env, node.line, node.control)
         elif isinstance(node, WhenChanged):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "changed", node, env, node.line, node.control)
         elif isinstance(node, BindEvent):
+            node.widget = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(node.widget)
             wtype = self.widget_types.get(node.widget, "")
             if widget is None and node.widget in self.windows:
@@ -3190,6 +3232,7 @@ class Interpreter:
             tree, parent_item = self._tree_target(node.target, node.line)
             tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
         elif isinstance(node, SetWidgetFont):
+            node.widget = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(node.widget)
             if widget is None:
                 widget = self.windows.get(node.widget)
@@ -3229,6 +3272,7 @@ class Interpreter:
                     font.SetStyle(wx.FONTSTYLE_ITALIC)
                 widget.SetFont(font)
         elif isinstance(node, SetWidgetColour):
+            node.widget = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(node.widget)
             if widget is None:
                 widget = self.windows.get(node.widget)
@@ -3521,6 +3565,7 @@ class Interpreter:
 
     def _resolve_bitmap(self, icon: Optional[str], line: int):
         art_map = {
+            "run": wx.ART_GO_FORWARD,
             "open": wx.ART_FILE_OPEN,
             "save": wx.ART_FILE_SAVE,
             "save-as": wx.ART_FILE_SAVE_AS,
@@ -3654,6 +3699,16 @@ class Interpreter:
         widget.Colourise(0, widget.GetTextLength())
         widget.StartStyling(0)
 
+    def _resolve_widget_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.widgets or name in self.windows:
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and (val in self.widgets or val in self.windows):
+            return val
+        return name
+
     def _resolve_container(self, name: str, env: Dict[str, Any], line: int = 0):
         if name in env:
             return env[name]
@@ -3775,6 +3830,7 @@ class Interpreter:
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return self.eval(node.key, env) in d
         if isinstance(node, ReadControlText):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
@@ -3805,6 +3861,7 @@ class Interpreter:
                 return widget.GetString(sel)
             return widget.GetLabel()
         if isinstance(node, GotoLine):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
@@ -3814,6 +3871,7 @@ class Interpreter:
             widget.EnsureCaretVisible()
             return None
         if isinstance(node, (ReadControlValue, ReadSelection)):
+            node.control = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(node.control)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
@@ -4346,6 +4404,7 @@ STDLIB = {
     "substring": lambda s, start, count: str(s)[max(0, int(start) - 1):max(0, int(start) - 1) + int(count)],
     "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
+    "runProgram": lambda p: execute_file(p),
     # lists
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],
