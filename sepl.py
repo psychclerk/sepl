@@ -3452,7 +3452,9 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                if sizer.GetOrientation() == wx.VERTICAL:
+                is_vertical = (isinstance(sizer, wx.BoxSizer)
+                               and sizer.GetOrientation() == wx.VERTICAL)
+                if is_vertical:
                     sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
@@ -3700,7 +3702,8 @@ class Interpreter:
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
-                vertical = sizer.GetOrientation() == wx.VERTICAL
+                vertical = (isinstance(sizer, wx.BoxSizer)
+                            and sizer.GetOrientation() == wx.VERTICAL)
                 hflags = {"left": wx.ALIGN_LEFT,
                           "right": wx.ALIGN_RIGHT,
                           "center": wx.ALIGN_CENTER_HORIZONTAL}

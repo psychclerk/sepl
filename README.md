@@ -730,7 +730,7 @@ Notes:
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
 | `examples/test.se` | The regression suite (114 checks); run it after any change |
-| `examples/showcase.se` | A windowed tour of the whole GUI API |
+| `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
 | `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
 | `examples/bench.se` | A speed benchmark; prints the total time |
 

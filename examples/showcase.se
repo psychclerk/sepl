@@ -1,280 +1,253 @@
 Note that ============================================================
 Note that SEPL GUI Showcase
 Note that A complete tour of the SEPL GUI API
-Note that Run with: python3 sepl.py showcase.se
+Note that Every widget is demonstrated, organized in tabs
+Note that Run with: python3 sepl.py examples/showcase.se
 Note that ============================================================
-
-say "Starting the SEPL GUI showcase..." in cyan
-
-Note that ---- Window ----
-Note that A window starts hidden; use `show` when it is ready.
 
 create a window called mainWindow
 set its title to "SEPL GUI Showcase"
-set its size to 720 by 560
+set its size to 940 by 660
+center the window mainWindow
 
-Note that ---- Status bar ----
-Note that A one-line strip at the bottom of the window.
+add a statusbar called statusBar on mainWindow with 2 fields
+set statusBar text to "Welcome! Click around - every event is shown here."
 
-add a statusbar called statusBar on mainWindow
-set statusBar text to "Ready. Use the File menu (Alt+F) or the buttons below."
+create a vertical layout called mainCol in mainWindow
+create a tab layout called mainTabs in mainCol
 
-Note that ---- Menu bar ----
-Note that `saying` sets the visible label; a leading & marks the
-Note that keyboard mnemonic (Alt+F opens File). `with shortcut`
-Note that attaches a keyboard accelerator like Ctrl+O.
+Note that ============================================================
+Note that TAB 1: Input controls
+Note that ============================================================
 
-add a menu called fileMenu saying "&File"
-add a menu item saying "&Open file..." with shortcut "Ctrl+O" to fileMenu:
-    pickedFile = the file to open
-    set statusLabel caption to "Opened: " + pickedFile
-    set statusBar text to "Opened " + pickedFile
-add a menu item saying "&Save file..." with shortcut "Ctrl+S" to fileMenu:
-    saveFile = the file to save
-    set statusLabel caption to "Saved to: " + saveFile
-    set statusBar text to "Saved " + saveFile
-add a menu separator to fileMenu
-add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
-    close the window mainWindow
+add a tab called controlsTab saying "Controls" to mainTabs
+create a vertical layout called controlsCol in controlsTab
+add a heading saying "Input controls" to controlsCol
+create a grid layout called controlsGrid in controlsCol
 
-add a menu called dialogsMenu saying "&Dialogs"
-add a menu item saying "Pick a &folder..." to dialogsMenu:
-    pickedFolder = the folder to choose
-    set statusLabel caption to "Folder: " + pickedFolder
-add a menu item saying "Pick a &color..." to dialogsMenu:
-    pickedColor = the color to choose
-    set statusLabel caption to "Color: " + pickedColor
-add a menu item saying "&About" to dialogsMenu:
-    show an info saying "SEPL GUI Showcase - Structured English Programming Language"
+add a label called nameLabel to controlsGrid
+set nameLabel caption to "Your name (text box):"
+add a text box called nameBox to controlsGrid
+set nameBox text to "type here and press Enter"
 
-Note that ---- Header ----
+add a label called notesLabel to controlsGrid
+set notesLabel caption to "Notes (text area):"
+add a text area called notesBox to controlsGrid
 
-add a heading saying "SEPL GUI Showcase" to mainWindow
+add a label called agreeLabel to controlsGrid
+set agreeLabel caption to "I agree (check box):"
+add a checkbox called agreeBox to controlsGrid
 
-Note that ---- Toolbar ----
-Note that Tools carry a bitmap icon (built-in art name or an image
-Note that file path), a text label and an optional shortcut.
+add a label called fruitLabel to controlsGrid
+set fruitLabel caption to "Favorite fruit (drop down):"
+add a dropdown called fruitChoice to controlsGrid
+set fruitChoice items to ["Apple", "Banana", "Cherry", "Date"]
 
-add a toolbar called mainToolbar on mainWindow
-add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O" to mainToolbar:
-    pickedFile = the file to open
-    set statusLabel caption to "Opened: " + pickedFile
-    set statusBar text to "Opened " + pickedFile
-add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
-    saveFile = the file to save
-    set statusLabel caption to "Saved to: " + saveFile
-    set statusBar text to "Saved " + saveFile
-add a separator to mainToolbar
-add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
-    close the window mainWindow
+add a label called volumeLabel to controlsGrid
+set volumeLabel caption to "Volume (slider):"
+add a slider called volumeSlider to controlsGrid
+set volumeSlider value to 40
 
-Note that ---- Name row: horizontal box ----
-Note that A horizontal layout arranges its controls left to right.
+add a label called countLabel to controlsGrid
+set countLabel caption to "Count (spinner):"
+add a spinner called countSpinner to controlsGrid
 
-create a vertical layout called formLayout
-create a horizontal layout called nameRow in formLayout
-add a label called nameLabel to nameRow
-set nameLabel caption to "Your name: "
-add a text box called nameBox to nameRow
-set nameBox text to "Ada"
-add a label called greetingLabel to nameRow
-set greetingLabel caption to ""
+add a label called barLabel to controlsGrid
+set barLabel caption to "Progress (progress bar):"
+add a progress bar called demoBar to controlsGrid
+set demoBar value to 65
 
-Note that ---- Multi-line text ----
-
-add a text area called notesArea to formLayout
-set notesArea text to "Multi-line text area. Everything set here can be read back with: text in notesArea"
-
-Note that ---- Choices ----
-Note that Checkboxes hold true/false, dropdowns pick one of many,
-Note that lists show all options with a selectable highlight.
-
-add a checkbox called agreeBox saying "I agree to the terms" to formLayout
-set agreeBox value to true
-add a label called fruitLabel to formLayout
-set fruitLabel caption to "Favorite fruit:"
-add a dropdown called fruitChoice to formLayout
-set fruitChoice items to ["apple", "banana", "cherry", "date"]
-set fruitChoice value to "banana"
-add a label called colorLabel to formLayout
-set colorLabel caption to "Pick a color from the list:"
-add a list called colorList to formLayout
+add a heading saying "A simple list" to controlsCol
+add a list called colorList to controlsCol
 set colorList items to ["red", "green", "blue", "yellow"]
 set colorList value to "green"
 
-Note that ---- List view ----
-Note that A report-style table with named columns and row values.
+create a horizontal layout called controlsBtnRow in controlsCol
+add a button called okBtn to controlsBtnRow
+set okBtn caption to "OK"
+add a button called applyBtn to controlsBtnRow
+set applyBtn caption to "Apply"
+add a button called cancelBtn to controlsBtnRow aligned right
+set cancelBtn caption to "Cancel"
+add a separator to controlsCol
 
-add a list view called priceList to formLayout
+add a label called styledLabel to controlsCol
+set styledLabel caption to "Fonts and colors work too"
+set styledLabel font to "Arial" size 14 bold italic
+set styledLabel background to "yellow"
+
+Note that ============================================================
+Note that TAB 2: Lists and tree
+Note that ============================================================
+
+add a tab called listsTab saying "Lists and Tree" to mainTabs
+create a vertical layout called listsCol in listsTab
+add a heading saying "List view - a report table" to listsCol
+
+add a list view called priceList to listsCol
 add a column saying "Item" to priceList
 add a column saying "Price" to priceList
 add a row with ["Apples", "1.20"] to priceList
 add a row with ["Bananas", "0.90"] to priceList
 add a row with ["Cherries", "3.50"] to priceList
 
-Note that ---- Tree view ----
-Note that Branches can be named so leaves can be added under them.
-
-add a tree called categoryTree to formLayout
+add a heading saying "Tree view - branches and leaves" to listsCol
+add a tree called categoryTree to listsCol
 add a branch called fruitsBranch saying "Fruits" to categoryTree
 add a leaf saying "Apple" to fruitsBranch
 add a leaf saying "Banana" to fruitsBranch
 add a branch called vegBranch saying "Vegetables" to categoryTree
 add a leaf saying "Carrot" to vegBranch
 
-Note that ---- Fonts and colors ----
-Note that Any widget can be restyled; colors take names or #rrggbb.
+Note that ============================================================
+Note that TAB 3: Editors and viewers
+Note that ============================================================
 
-add a label called styleLabel to formLayout
-set styleLabel caption to "Styled text example"
-set styleLabel font to "Arial" size 14 bold italic
-set styleLabel color to "navy"
-set styleLabel background to "#f0f0f0"
+add a tab called editorsTab saying "Editors" to mainTabs
+create a vertical layout called editorsCol in editorsTab
+add a heading saying "Code editor (Scintilla)" to editorsCol
 
-Note that ---- Numeric input ----
-Note that The slider drives the progress bar below it via an event.
+add a code editor called codeDemo to editorsCol
+set codeDemo theme to "monokai"
+set codeDemo language to "python"
+set codeDemo font to "Courier New" size 12
+set codeDemo text to "def greet(name):" + newline() + "    return \"Hello \" + name" + newline() + "" + newline() + "print(greet(\"SEPL\"))"
 
-add a slider called volumeSlider to formLayout
-set volumeSlider value to 40
-add a spinner called countSpinner to formLayout
-set countSpinner value to 3
-add a progress bar called progressBar to formLayout
-set progressBar value to 40
-add a separator to formLayout
+add a heading saying "Markdown viewer" to editorsCol
+add a markdown viewer called docView to editorsCol
+set docView text to "## Markdown works" + newline() + "" + newline() + "This **renders** _markdown_ in a " + newline() + "built-in viewer." + newline() + "" + newline() + "- lists" + newline() + "- work" + newline() + "- too" + newline() + "" + newline() + "    x = 1 + 2"
 
-Note that ---- Status and button row: horizontal box ----
-Note that Both buttons sit side by side inside a horizontal layout.
+add a heading saying "Web view (embedded browser)" to editorsCol
+add a web view called webView to editorsCol
+set webView text to "<html><body style='font-family:sans-serif'><h2>Embedded HTML</h2><p>The web view renders local HTML or loads a URL with <code>set webView text to</code>.</p></body></html>"
 
-create a horizontal layout called buttonRow in formLayout
-add a label called statusLabel to buttonRow
-set statusLabel caption to "Ready. Interact with the controls above."
-add a button called greetButton to buttonRow
-set greetButton caption to "Greet me"
-add a button called dialogsButton to buttonRow
-set dialogsButton caption to "Run dialogs demo"
-set greetButton color to "#006400"
+Note that ============================================================
+Note that TAB 4: About SEPL
+Note that ============================================================
 
-Note that ---- Tabs ----
-Note that A tab layout shows one page at a time; each tab is a
-Note that container that other controls can be added to.
-
-create a notebook called mainTabs
-add a tab called settingsTab saying "Settings" to mainTabs
-add a checkbox called autoSaveBox saying "Enable autosave" to settingsTab
-add a spinner called autoSaveMinutes to settingsTab
 add a tab called aboutTab saying "About" to mainTabs
-add a label called aboutLabel to aboutTab
-set aboutLabel caption to "SEPL - Structured English Programming Language"
+create a vertical layout called aboutCol in aboutTab
+add a heading saying "SEPL - the Simple English Programming Language" to aboutCol
+add a label called aboutText to aboutCol
+set aboutText caption to "This whole application is a single SEPL source file."
+add a label called aboutTip to aboutCol
+set aboutTip caption to "Try the Dialogs menu, the toolbar, and every control above."
+set aboutTip font to "Arial" size 11 bold
+add a button called aboutBtn to aboutCol
+set aboutBtn caption to "Show an info box"
+add a separator to aboutCol
 
-Note that ---- Code editor tab ----
-Note that A Scintilla-based code editor with wrapping enabled.
+Note that ============================================================
+Note that Menus
+Note that ============================================================
 
-add a tab called codeTab saying "Code" to mainTabs
-add a code editor called codeEditor to codeTab
-set codeEditor text to "print('Hello from the SEPL code editor')"
-set codeEditor theme to "monokai"
-set codeEditor language to "python"
+add a menu called fileMenu saying "&File"
+add a menu item saying "&Quit" with shortcut "Ctrl+Q" to fileMenu:
+    close the window mainWindow
 
-Note that ---- Markdown and web tabs ----
+add a menu called dialogsMenu saying "&Dialogs"
+add a menu item saying "Ask a &question" to dialogsMenu:
+    who = ask a question saying "What is your name?"
+    set statusBar text to "Hello " + who + "!"
+add a menu item saying "Ask &OK / Cancel" to dialogsMenu:
+    result = ask ok cancel saying "Continue with the demo?"
+    set statusBar text to "You answered: " + result
+add a menu item saying "Ask &Yes / No / Cancel" to dialogsMenu:
+    result = ask yes no cancel saying "Save the changes?"
+    set statusBar text to "You answered: " + result
+add a menu item saying "Ask &Retry / Cancel" to dialogsMenu:
+    result = ask retry cancel saying "Retry the operation?"
+    set statusBar text to "You answered: " + result
+add a menu separator to dialogsMenu
+add a menu item saying "Ask for &text" to dialogsMenu:
+    result = ask for text saying "Enter a value"
+    set statusBar text to "You typed: " + result
+add a menu item saying "Ask for a &number" to dialogsMenu:
+    result = ask for a number saying "How many?"
+    set statusBar text to "Number: " + result
+add a menu item saying "Ask for a &password" to dialogsMenu:
+    result = ask for password saying "Password:"
+    set statusBar text to "Password entered (hidden)"
+add a menu item saying "Ask for &long text" to dialogsMenu:
+    result = ask for long text saying "Describe the issue:"
+    set statusBar text to "Notes received"
+add a menu item saying "Pick from &choices" to dialogsMenu:
+    result = ask from choices ["Red", "Green", "Blue"] saying "Pick one:"
+    set statusBar text to "You picked: " + result
+add a menu separator to dialogsMenu
+add a menu item saying "Open a &file..." with shortcut "Ctrl+O" to dialogsMenu:
+    pickedFile = the file to open
+    set statusBar text to "Picked: " + pickedFile
+add a menu item saying "&Save a file..." with shortcut "Ctrl+S" to dialogsMenu:
+    saveFile = the file to save
+    set statusBar text to "Save to: " + saveFile
+add a menu separator to dialogsMenu
+add a menu item saying "Show &info" to dialogsMenu:
+    show an info saying "SEPL: simple English, real programs."
+add a menu item saying "Show &warning" to dialogsMenu:
+    show a warning saying "Be careful out there."
+add a menu item saying "Show &error" to dialogsMenu:
+    show an error saying "Something went wrong (not really)."
 
-add a tab called markdownTab saying "Markdown" to mainTabs
-add a markdown viewer called markdownViewer to markdownTab
-set markdownViewer text to "# SEPL Markdown Viewer\n\nThis page is rendered by the **markdown viewer** widget.\n\n- Headings, *emphasis* and `code`\n- Lists render as HTML\n\n```\nprint('code blocks too')\n```"
+add a menu called helpMenu saying "&Help"
+add a menu item saying "&About" to helpMenu:
+    show an info saying "SEPL GUI Showcase - every widget in one window."
 
-Note that ---- Web tab ----
-Note that The web view renders HTML in the window.
+Note that ============================================================
+Note that Toolbar
+Note that ============================================================
 
-add a tab called webTab saying "Web" to mainTabs
-add a web view called webView to webTab
-set webView text to "<html><body><h1>SEPL WebView</h1><p>Embedded HTML.</p></body></html>"
+add a toolbar called mainToolbar on mainWindow
+add a tool called infoTool saying "Info" with icon "file" to mainToolbar:
+    show an info saying "Toolbar tools work like menu items."
+add a tool called warnTool saying "Warn" with icon "open" to mainToolbar:
+    show a warning saying "Toolbar warning!"
+add a separator to mainToolbar
+add a tool called quitTool saying "Quit" with icon "quit" to mainToolbar:
+    close the window mainWindow
 
-Note that ---- Events ----
-Note that clicked fires on buttons, entered fires on Enter in a
-Note that text box, changed fires when a choice or number moves.
-
-when greetButton is clicked:
-    greeting = "Hello, " + text in nameBox + "!"
-    set greetingLabel caption to greeting
-    set progressBar value to value in volumeSlider
-    if value in agreeBox:
-        show an info saying greeting
-    otherwise:
-        show a warning saying "Please agree to the terms first"
+Note that ============================================================
+Note that Events - every one updates the status bar
+Note that ============================================================
 
 when nameBox is entered:
-    set statusLabel caption to "Name entered: " + text in nameBox
-    set statusBar text to "Greeting ready for " + text in nameBox
-
+    set statusBar text to "You typed: " + text in nameBox
 when agreeBox is changed:
-    if value in agreeBox:
-        set statusLabel caption to "Terms accepted"
-    otherwise:
-        set statusLabel caption to "Terms declined"
-
+    set statusBar text to "Check box: " + value in agreeBox
 when fruitChoice is changed:
-    set statusLabel caption to "Fruit: " + value in fruitChoice
-
-when colorList is changed:
-    set statusLabel caption to "Color: " + value in colorList
-
+    set statusBar text to "Drop down: " + value in fruitChoice
 when volumeSlider is changed:
-    set progressBar value to value in volumeSlider
-    set statusLabel caption to "Volume: " + value in volumeSlider
-    set statusBar text to "Volume: " + value in volumeSlider + " of 100"
-
+    set statusBar text to "Slider: " + value in volumeSlider
 when countSpinner is changed:
-    set statusLabel caption to "Count: " + value in countSpinner
-
-when autoSaveBox is changed:
-    if value in autoSaveBox:
-        set statusLabel caption to "Autosave enabled"
-    otherwise:
-        set statusLabel caption to "Autosave disabled"
-
-when nameBox is focused:
-    set statusBar text to "Name box has focus"
-
-when categoryTree is changed:
-    set statusBar text to "Selected: " + value in categoryTree
-
+    set statusBar text to "Spinner: " + value in countSpinner
+when colorList is changed:
+    set statusBar text to "List selected: " + selection in colorList
 when priceList is changed:
-    set statusBar text to "Selected: " + value in priceList
+    set statusBar text to "Row selected in the list view"
+when categoryTree is changed:
+    set statusBar text to "Tree selected: " + selection in categoryTree
+when okBtn is clicked:
+    set demoBar value to 100
+    set statusBar text to "OK clicked - progress set to 100"
+when applyBtn is clicked:
+    set demoBar value to 50
+    set statusBar text to "Apply clicked - progress set to 50"
+when cancelBtn is clicked:
+    set demoBar value to 0
+    set statusBar text to "Cancel clicked - progress set to 0"
+when aboutBtn is clicked:
+    show an info saying "Built with SEPL - the Simple English Programming Language."
+when codeDemo is caretmoved:
+    set statusBar text to "Ln " + caret line in codeDemo + ", Col " + caret column in codeDemo in field 2
+when codeDemo is textchanged:
+    set statusBar text to "Code changed" in field 2
+when nameBox is keypressed:
+    set statusBar text to "Key pressed in the text box" in field 2
+when mainWindow is resized:
+    set statusBar text to "Window resized" in field 2
+when mainWindow is closed:
+    set statusBar text to "Goodbye!"
 
-when greetButton is doubleclicked:
-    set statusBar text to "Double-clicked!"
-
-when dialogsButton is clicked:
-    set statusBar text to "Running dialogs demo..."
-    pickedFolder = the folder to choose
-    set statusLabel caption to "Folder: " + pickedFolder
-    pickedColor = the color to choose
-    set statusLabel caption to "Color: " + pickedColor
-    userAge = ask for a number saying "Your age?"
-    set statusLabel caption to "Age: " + userAge
-    secret = ask for password saying "Type a secret"
-    if secret == nothing:
-        set statusLabel caption to "Secret cancelled"
-    otherwise:
-        set statusLabel caption to "Secret length: " + length(secret)
-    notes = ask for long text saying "Any comments?"
-    set statusLabel caption to "Comments: " + notes
-    picked = ask from choices ["red", "green", "blue"] saying "Pick a color"
-    set statusLabel caption to "Picked: " + picked
-    sure = ask ok cancel saying "Show a success message?"
-    if sure:
-        confirmed = ask warning saying "Are you really sure?"
-        if confirmed:
-            show an info saying "Enjoy the SEPL GUI API!"
-        otherwise:
-            show an error saying "Okay, maybe next time"
-    otherwise:
-        verdict = ask yes no cancel saying "Save the showcase settings?"
-        set statusLabel caption to "Verdict: " + verdict
-    again = ask retry cancel saying "Run the dialogs demo again?"
-    if again:
-        set statusLabel caption to "Run it again!"
-
-say "Showcase window is opening..." in green
 show mainWindow
 run the event loop
-say "Showcase closed." in cyan
+say "Showcase closed."
