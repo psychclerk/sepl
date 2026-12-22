@@ -654,6 +654,11 @@ class ReadControlValue(Node):
 class ReadSelection(Node):
     control: str
 
+@dataclass
+class GotoLine(Node):
+    control: str
+    line_node: Node
+
 
 @dataclass
 class WhenChanged(Node):
@@ -1151,6 +1156,15 @@ class Parser:
                 return Assign(line, name, value)
 
         if tok.type == "IDENT":
+            if (tok.value == "go" and self.peek(1).type == "KEYWORD"
+                    and self.peek(1).value == "to"):
+                self.advance()
+                self.advance()
+                self.consume_keyword("line")
+                line_expr = self.parse_expression()
+                self.consume_keyword("in")
+                control = self.expect_name().value
+                return GotoLine(line, control, line_expr)
             if self.peek(1).type == "OP" and self.peek(1).value == "=":
                 name = self.advance().value
                 self.advance()
@@ -2424,6 +2438,7 @@ class Interpreter:
         self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
         self.widget_types: Dict[str, str] = {}
+        self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
         self.tree_items: Dict[str, Any] = {}
@@ -2650,19 +2665,19 @@ class Interpreter:
             env[node.name] = {}
         elif isinstance(node, ListAdd):
             val = self.eval(node.value, env)
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if not isinstance(lst, list):
                 raise SEPLRuntimeError(f"'{node.list_var}' is not a list", node.line)
             lst.append(val)
         elif isinstance(node, ListRemove):
             val = self.eval(node.value, env)
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if val in lst:
                 lst.remove(val)
         elif isinstance(node, ListClear):
-            env[node.list_var].clear()
+            self._resolve_container(node.list_var, env, node.line).clear()
         elif isinstance(node, ListSort):
-            lst = env[node.list_var]
+            lst = self._resolve_container(node.list_var, env, node.line)
             if isinstance(lst, list):
                 try:
                     lst.sort(reverse=node.reverse)
@@ -2671,17 +2686,17 @@ class Interpreter:
         elif isinstance(node, DictSet):
             key = self.eval(node.key, env)
             val = self.eval(node.value, env)
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             d[key] = val
         elif isinstance(node, DictRemove):
             key = self.eval(node.key, env)
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if isinstance(d, dict) and key in d:
                 del d[key]
         elif isinstance(node, DictAddEntry):
-            d = env[node.dict_var]
+            d = self._resolve_container(node.dict_var, env, node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             d[self.eval(node.key, env)] = self.eval(node.value, env)
@@ -2834,10 +2849,8 @@ class Interpreter:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(0)
-                w.StyleSetFaceName(stc.STC_STYLE_DEFAULT, "Courier New")
-                w.StyleSetSize(stc.STC_STYLE_DEFAULT, 12)
-                w.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
-                w.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour("#8fbe8f"))
+                self.editor_state[node.name] = {"theme": "light", "language": None}
+                self._apply_editor_theme(w, "light", None)
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
                 def _update_gutter(event, w=w):
@@ -2975,42 +2988,36 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set a value on '{node.control}'", node.line
                     )
-            elif node.prop == "theme":
-                import wx.stc as stc
-                themes = {
-                    "light": ("white", "black"),
-                    "dark": ("#2e2e2e", "#f0f0f0"),
-                    "monokai": ("#272822", "#f8f8f2"),
-                    "qbasic": ("#0000a8", "#ffff55"),
-                }
-                name_l = str(val).lower()
-                if name_l not in themes:
-                    raise SEPLRuntimeError(
-                        f"Unknown theme '{val}'", node.line,
-                        correction="Use light, dark, monokai or qbasic"
-                    )
-                bg, fg = themes[name_l]
-                widget.StyleSetBackground(wx.stc.STC_STYLE_DEFAULT, wx.Colour(bg))
-                widget.StyleSetForeground(wx.stc.STC_STYLE_DEFAULT, wx.Colour(fg))
-                widget.StyleClearAll()
-            elif node.prop == "language":
-                import wx.stc as stc
-                lexers = {
-                    "plaintext": stc.STC_LEX_NULL,
-                    "text": stc.STC_LEX_NULL,
-                    "none": stc.STC_LEX_NULL,
-                    "python": stc.STC_LEX_PYTHON,
-                    "sepl": stc.STC_LEX_PYTHON,
-                }
-                lang_l = str(val).lower()
-                if lang_l not in lexers:
-                    raise SEPLRuntimeError(
-                        f"Unknown language '{val}'", node.line,
-                        correction="Use plaintext, python or sepl"
-                    )
-                widget.SetLexer(lexers[lang_l])
+            elif node.prop == "theme":
+                name_l = str(val).lower()
+                if name_l not in EDITOR_THEMES:
+                    raise SEPLRuntimeError(
+                        f"Unknown theme '{val}'", node.line,
+                        correction="Use light, dark, monokai or qbasic"
+                    )
+                state = self.editor_state.setdefault(node.control, {})
+                state["theme"] = name_l
+                self._apply_editor_theme(widget, name_l, state.get("language"))
+            elif node.prop == "language":
+                import wx.stc as stc
+                lexers = {
+                    "plaintext": stc.STC_LEX_NULL,
+                    "text": stc.STC_LEX_NULL,
+                    "none": stc.STC_LEX_NULL,
+                    "python": stc.STC_LEX_PYTHON,
+                    "sepl": stc.STC_LEX_PYTHON,
+                }
+                lang_l = str(val).lower()
+                if lang_l not in lexers:
+                    raise SEPLRuntimeError(
+                        f"Unknown language '{val}'", node.line,
+                        correction="Use plaintext, python or sepl"
+                    )
+                state = self.editor_state.setdefault(node.control, {})
+                state["language"] = lang_l
                 widget.SetProperty("fold", "1")
-                widget.SetProperty("fold.compact", "0")
+                widget.SetProperty("fold.compact", "0")
+                self._apply_editor_theme(widget, state.get("theme", "light"), lang_l)
             elif node.prop == "items":
                 if isinstance(val, list):
                     items = [self._to_text(v) for v in val]
@@ -3613,6 +3620,47 @@ class Interpreter:
             out.append("</ul>")
         return "<html><body>" + "".join(out) + "</body></html>"
 
+    def _apply_editor_theme(self, widget: Any, theme: str, language: Optional[str]):
+        import wx.stc as stc
+        preset = EDITOR_THEMES.get(theme, EDITOR_THEMES["light"])
+        widget.StyleSetBackground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["bg"]))
+        widget.StyleSetForeground(stc.STC_STYLE_DEFAULT, wx.Colour(preset["fg"]))
+        widget.StyleSetFaceName(stc.STC_STYLE_DEFAULT, "Courier New")
+        widget.StyleSetSize(stc.STC_STYLE_DEFAULT, 12)
+        widget.StyleClearAll()
+        widget.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_bg"]))
+        widget.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour(preset["gutter_fg"]))
+        if language in ("python", "sepl"):
+            widget.SetLexer(stc.STC_LEX_PYTHON)
+            if language == "python":
+                widget.SetKeyWords(0, PYTHON_KEYWORDS)
+            else:
+                widget.SetKeyWords(0, SEPL_KEYWORDS)
+            widget.StyleSetForeground(stc.STC_P_WORD, wx.Colour(preset["keyword"]))
+            widget.StyleSetBold(stc.STC_P_WORD, True)
+            widget.StyleSetForeground(stc.STC_P_STRING, wx.Colour(preset["string"]))
+            widget.StyleSetForeground(stc.STC_P_COMMENTLINE, wx.Colour(preset["comment"]))
+            widget.StyleSetItalic(stc.STC_P_COMMENTLINE, True)
+            widget.StyleSetForeground(stc.STC_P_NUMBER, wx.Colour(preset["number"]))
+            widget.StyleSetForeground(stc.STC_P_CLASSNAME, wx.Colour(preset["class"]))
+            widget.StyleSetBold(stc.STC_P_CLASSNAME, True)
+            widget.StyleSetForeground(stc.STC_P_DEFNAME, wx.Colour(preset["def"]))
+            widget.StyleSetBold(stc.STC_P_DEFNAME, True)
+            widget.StyleSetForeground(stc.STC_P_OPERATOR, wx.Colour(preset["operator"]))
+            widget.StyleSetForeground(stc.STC_P_DECORATOR, wx.Colour(preset["def"]))
+        else:
+            widget.SetLexer(stc.STC_LEX_NULL)
+            widget.SetKeyWords(0, "")
+        widget.Colourise(0, widget.GetTextLength())
+        widget.StartStyling(0)
+
+    def _resolve_container(self, name: str, env: Dict[str, Any], line: int = 0):
+        if name in env:
+            return env[name]
+        if name in self.globals:
+            return self.globals[name]
+        raise SEPLRuntimeError(f"'{name}' has not been defined", line)
+
     def _to_text(self, val: Any) -> str:
         if val is None:
             return "nothing"
@@ -3756,6 +3804,15 @@ class Interpreter:
                     return None
                 return widget.GetString(sel)
             return widget.GetLabel()
+        if isinstance(node, GotoLine):
+            widget = self.widgets.get(node.control)
+            if widget is None:
+                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            lineno = int(self.eval(node.line_node, env))
+            widget.GotoLine(max(0, lineno - 1))
+            widget.SetFocus()
+            widget.EnsureCaretVisible()
+            return None
         if isinstance(node, (ReadControlValue, ReadSelection)):
             widget = self.widgets.get(node.control)
             if widget is None:
@@ -4240,6 +4297,33 @@ def _is_directory(path: str) -> bool:
 def _is_file(path: str) -> bool:
     return os.path.isfile(path)
 
+EDITOR_THEMES = {
+    "light": {"bg": "#ffffff", "fg": "#000000", "gutter_bg": "#f0f0f0",
+              "gutter_fg": "#666666", "keyword": "#0000ff", "string": "#008800",
+              "comment": "#888888", "number": "#aa0000", "class": "#660000",
+              "def": "#00007f", "operator": "#444444"},
+    "dark": {"bg": "#2e2e2e", "fg": "#f0f0f0", "gutter_bg": "#252526",
+             "gutter_fg": "#a0a0a0", "keyword": "#569cd6", "string": "#ce9178",
+             "comment": "#6a9955", "number": "#b5cea8", "class": "#4ec9b0",
+             "def": "#dcdcaa", "operator": "#d4d4d4"},
+    "monokai": {"bg": "#272822", "fg": "#f8f8f2", "gutter_bg": "#3e3d32",
+                "gutter_fg": "#909191", "keyword": "#f92672", "string": "#e6db74",
+                "comment": "#75715e", "number": "#ae81ff", "class": "#66d9ef",
+                "def": "#a6e22e", "operator": "#f8f8f2"},
+    "qbasic": {"bg": "#0000a8", "fg": "#ffff55", "gutter_bg": "#000080",
+               "gutter_fg": "#ffff55", "keyword": "#ffffff", "string": "#55ffff",
+               "comment": "#55ff55", "number": "#ffff55", "class": "#ffffff",
+               "def": "#ffffff", "operator": "#ffff55"},
+}
+
+PYTHON_KEYWORDS = ("and as assert async await break class continue def del elif else "
+                   "except False finally for from global if import in is lambda None "
+                   "nonlocal not or pass raise return True try while with yield")
+
+SEPL_KEYWORDS = ("if otherwise repeat times while until each in skip stop define as "
+                 "receive return call say set add remove create true false nothing "
+                 "and or not list dictionary show close when bind window")
+
 STDLIB = {
     # math
     "absolute": lambda x: abs(x),
@@ -4253,6 +4337,15 @@ STDLIB = {
     "lowercase": lambda s: str(s).lower(),
     "replace": lambda s, old, new: str(s).replace(old, new),
     "contains": lambda s, sub: sub in s,
+    "newline": lambda: "\n",
+    "trim": lambda s: str(s).strip(),
+    "split": lambda s, sep: str(s).split(sep),
+    "startsWith": lambda s, pre: str(s).startswith(pre),
+    "endsWith": lambda s, suf: str(s).endswith(suf),
+    "position": lambda s, sub, start=0: str(s).find(sub, max(0, int(start) - 1)) + 1,
+    "substring": lambda s, start, count: str(s)[max(0, int(start) - 1):max(0, int(start) - 1) + int(count)],
+    "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
+    "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     # lists
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],

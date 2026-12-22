@@ -1,13 +1,16 @@
 # ============================================================
 # SEPL Editor Pro - a professional code editor written in SEPL
-# Features: Scintilla editing with themes and languages,
-# toolbar with icons, full menus with shortcuts, dirty-state
-# guards, live modified indicator and file dialogs.
+# Features: Scintilla editing with themes, syntax highlighting,
+# line-number gutter, code folding, find & replace window and
+# a function navigator. Toolbar, menus, dirty-state guards.
 # Run with: python3 sepl.py editor.se
 # ============================================================
 
 currentFile = ""
 savedText = ""
+findPos = 0
+navItems = []
+navLines = []
 
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
@@ -16,11 +19,16 @@ set its size to 900 by 650
 create a statusbar called statusBar on editorWindow
 set statusBar text to "Ready"
 
-add a code editor called editor to editorWindow
+create a horizontal layout called mainRow
+add a code editor called editor to mainRow
+create a vertical layout called navCol in mainRow
+add a label called navLabel to navCol
+set navLabel caption to "Functions:"
+add a list called navList to navCol
 set editor theme to "monokai"
 set editor language to "python"
 
-# ---- Title and dirty-state helpers ----
+# ---- helpers ----
 
 define a task called updateTitle:
     if currentFile == "":
@@ -31,6 +39,20 @@ define a task called updateTitle:
 define a task called markSaved:
     savedText = text in editor
     call updateTitle()
+    call refreshNav()
+
+define a task called refreshNav:
+    nl = newline()
+    navItems = []
+    navLines = []
+    lineNo = 1
+    for each ln in split(text in editor, nl):
+        t = trim(ln)
+        if startsWith(t, "def ") or startsWith(t, "class "):
+            add t to navItems
+            add lineNo to navLines
+        lineNo = lineNo + 1
+    set navList items to navItems
 
 define a task called doSave:
     if currentFile == "":
@@ -72,7 +94,73 @@ define a task called actionExit:
             return
     close the window editorWindow
 
-# ---- File menu ----
+# ---- function navigator ----
+
+when navList is changed:
+    picked = value in navList
+    if picked != "":
+        navIdx = indexOf(navItems, picked)
+        if navIdx > 0:
+            go to line item navIdx in navLines in editor
+            set statusBar text to "Jumped to " + picked
+
+# ---- find and replace ----
+
+define a task called showFindReplace:
+    create a window called findWindow
+    set its title to "Find and Replace"
+    set its size to 440 by 220
+    add a label called findLabel to findWindow
+    set findLabel caption to "Find what:"
+    add a text box called findBox to findWindow
+    add a label called replLabel to findWindow
+    set replLabel caption to "Replace with:"
+    add a text box called replBox to findWindow
+    create a horizontal layout called frRow in findWindow
+    add a button called findNextBtn to frRow
+    set findNextBtn caption to "Find next"
+    add a button called replaceBtn to frRow
+    set replaceBtn caption to "Replace"
+    add a button called replaceAllBtn to frRow
+    set replaceAllBtn caption to "Replace all"
+    add a button called closeFindBtn to frRow
+    set closeFindBtn caption to "Done"
+    when findNextBtn is clicked:
+        needle = text in findBox
+        if needle == "":
+            show a warning saying "Type what to find first"
+        otherwise:
+            at = position(text in editor, needle, findPos + 1)
+            if at > 0:
+                findPos = at
+                go to line lineAt(text in editor, at) in editor
+                set statusBar text to "Found at character " + at
+            otherwise:
+                show an info saying "No more matches"
+    when replaceBtn is clicked:
+        needle = text in findBox
+        if needle != "":
+            at = position(text in editor, needle, findPos + 1)
+            if at > 0:
+                before = substring(text in editor, 1, at - 1)
+                after = substring(text in editor, at + length(needle), length(text in editor))
+                set editor text to before + text in replBox + after
+                set statusBar text to "Replaced"
+                call refreshNav()
+            otherwise:
+                show an info saying "No more matches"
+    when replaceAllBtn is clicked:
+        needle = text in findBox
+        if needle != "":
+            total = count(split(text in editor, needle)) - 1
+            set editor text to replace(text in editor, needle, text in replBox)
+            set statusBar text to "Replaced " + total + " occurrence(s)"
+            call refreshNav()
+    when closeFindBtn is clicked:
+        close the window findWindow
+    show findWindow
+
+# ---- menus ----
 
 create a menu called fileMenu saying "&File"
 add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
@@ -89,10 +177,11 @@ add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
         call markSaved()
         set statusBar text to "Saved " + saveIt
 add a menu separator to fileMenu
+add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to fileMenu:
+    call showFindReplace()
+add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
-
-# ---- View menu: themes and languages ----
 
 create a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
@@ -118,13 +207,11 @@ add a menu item saying "&SEPL highlighting" to viewMenu:
 add a menu item saying "&Plain text" to viewMenu:
     set editor language to "plaintext"
 
-# ---- Help menu ----
-
 create a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
     show an info saying "SEPL Editor Pro\n\nA code editor written in SEPL itself.\nPowered by the SEPL GUI API."
 
-# ---- Toolbar ----
+# ---- toolbar ----
 
 create a toolbar called mainToolbar on editorWindow
 add a tool called toolNew saying "New" with icon "file" with shortcut "Ctrl+N" to mainToolbar:
@@ -134,21 +221,17 @@ add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O"
 add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
     call doSave()
 add a separator to mainToolbar
-add a tool called toolFind saying "Find" with icon "find" to mainToolbar:
-    searchText = ask for text saying "Find what?"
-    if searchText != "":
-        if text in editor contains searchText:
-            show an info saying "Found '" + searchText + "' in the document"
-        otherwise:
-            show a warning saying "'" + searchText + "' was not found"
+add a tool called toolFind saying "Find" with icon "find" with shortcut "Ctrl+F" to mainToolbar:
+    call showFindReplace()
 add a separator to mainToolbar
 add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
     call actionExit()
 
-# ---- Live modified indicator ----
+# ---- live indicator and navigator ----
 
 bind editor to textchanged:
     set statusBar text to "Modified"
+    call refreshNav()
 
 show editorWindow
 run the event loop
