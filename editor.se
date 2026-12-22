@@ -1,10 +1,10 @@
-Note that ============================================================
-Note that SEPL Editor Pro - a professional code editor written in SEPL
-Note that Features: Scintilla editing with themes and languages,
-Note that toolbar with icons, full menus with shortcuts, dirty-state
-Note that guards, live modified indicator and file dialogs.
-Note that Run with: python3 sepl.py editor.se
-Note that ============================================================
+# ============================================================
+# SEPL Editor Pro - a professional code editor written in SEPL
+# Features: Scintilla editing with themes and languages,
+# toolbar with icons, full menus with shortcuts, dirty-state
+# guards, live modified indicator and file dialogs.
+# Run with: python3 sepl.py editor.se
+# ============================================================
 
 currentFile = ""
 savedText = ""
@@ -20,7 +20,7 @@ add a code editor called editor to editorWindow
 set editor theme to "monokai"
 set editor language to "python"
 
-Note that ---- Title and dirty-state helpers ----
+# ---- Title and dirty-state helpers ----
 
 define a task called updateTitle:
     if currentFile == "":
@@ -72,7 +72,7 @@ define a task called actionExit:
             return
     close the window editorWindow
 
-Note that ---- File menu ----
+# ---- File menu ----
 
 create a menu called fileMenu saying "&File"
 add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
@@ -92,7 +92,7 @@ add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
 
-Note that ---- View menu: themes and languages ----
+# ---- View menu: themes and languages ----
 
 create a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
@@ -111,13 +111,13 @@ add a menu item saying "&SEPL highlighting" to viewMenu:
 add a menu item saying "&Plain text" to viewMenu:
     set editor language to "plaintext"
 
-Note that ---- Help menu ----
+# ---- Help menu ----
 
 create a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
     show an info saying "SEPL Editor Pro\n\nA code editor written in SEPL itself.\nPowered by the SEPL GUI API."
 
-Note that ---- Toolbar ----
+# ---- Toolbar ----
 
 create a toolbar called mainToolbar on editorWindow
 add a tool called toolNew saying "New" with icon "file" with shortcut "Ctrl+N" to mainToolbar:
@@ -138,7 +138,7 @@ add a separator to mainToolbar
 add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
     call actionExit()
 
-Note that ---- Live modified indicator ----
+# ---- Live modified indicator ----
 
 bind editor to textchanged:
     set statusBar text to "Modified"

@@ -143,7 +143,8 @@ class Lexer:
 
     def _tokenize_line(self, line: str, line_num: int):
         stripped = line.strip()
-        if not stripped or stripped.lower().startswith("note that"):
+        if not stripped or stripped.startswith("#") \
+                or stripped.lower().startswith("note that"):
             return
 
         indent = len(line) - len(line.lstrip(" "))
@@ -173,6 +174,8 @@ class Lexer:
             if ch in " \t":
                 pos += 1
                 continue
+            if ch == "#":
+                break
             if ch == '"':
                 end = pos + 1
                 buf = []
@@ -2831,6 +2834,19 @@ class Interpreter:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(1)
+                w.StyleSetFaceName(stc.STC_STYLE_DEFAULT, "Courier New")
+                w.StyleSetSize(stc.STC_STYLE_DEFAULT, 12)
+                w.StyleSetBackground(stc.STC_STYLE_LINENUMBER, wx.Colour("#3c3f41"))
+                w.StyleSetForeground(stc.STC_STYLE_LINENUMBER, wx.Colour("#8fbe8f"))
+                w.SetMarginType(1, stc.STC_MARGIN_TEXT)
+                w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000"))
+                def _update_gutter(event, w=w):
+                    first = w.GetFirstVisibleLine()
+                    count = w.LinesOnScreen() + 1
+                    for i in range(first, min(first + count, w.GetLineCount())):
+                        w.MarginSetText(i, "%05d" % (i + 1))
+                    event.Skip()
+                w.Bind(stc.EVT_STC_UPDATEUI, _update_gutter)
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
                 self.widget_types[node.name] = node.control_type
