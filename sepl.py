@@ -1894,6 +1894,14 @@ class Parser:
                 self.consume_keyword("title", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "title", val)
+            if self.match_keyword("width", "to"):
+                self.consume_keyword("width", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "width", val)
+            if self.match_keyword("height", "to"):
+                self.consume_keyword("height", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "height", val)
             if self.match_keyword("theme", "to"):
                 self.consume_keyword("theme", "to")
                 val = self.parse_expression()
@@ -2846,7 +2854,7 @@ class Interpreter:
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
                 if sizer.GetOrientation() == wx.VERTICAL:
-                    sizer.Add(w, 1, expand, 4)
+                    sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
                     sizer.Add(w, 0, plain, 4)
@@ -3015,9 +3023,15 @@ class Interpreter:
                 )
             if new_name and node.control_type != "tab":
                 self.widget_types[new_name] = node.control_type
+            if isinstance(container, wx.Panel) and container.GetSizer() is not None:
+                container.Layout()
         elif isinstance(node, SetControlProperty):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
+            if widget is None:
+                lay = self.layouts.get(node.control) or self.layouts.get(cname)
+                if lay is not None:
+                    widget = lay["container"]
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             wtype = self.widget_types.get(cname, "")
@@ -3047,6 +3061,9 @@ class Interpreter:
                     widget.SetValue(str(val))
                 elif wtype == "notebook":
                     widget.SetSelection(int(val) - 1)
+                    page_now = widget.GetCurrentPage()
+                    if page_now is not None:
+                        page_now.Layout()
                 elif wtype == "listbox":
                     wanted = self._to_text(val)
                     items = widget.GetItems()
@@ -3103,6 +3120,22 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set items on '{node.control}'", node.line
                     )
+            elif node.prop == "width":
+                wid = int(val)
+                mn = widget.GetMinSize()
+                mx = widget.GetMaxSize()
+                widget.SetMinSize((wid, mn.y))
+                widget.SetMaxSize((wid, mx.y))
+                if hasattr(widget, "Layout"):
+                    widget.Layout()
+            elif node.prop == "height":
+                hid = int(val)
+                mn = widget.GetMinSize()
+                mx = widget.GetMaxSize()
+                widget.SetMinSize((mn.x, hid))
+                widget.SetMaxSize((mx.x, hid))
+                if hasattr(widget, "Layout"):
+                    widget.Layout()
             else:
                 raise SEPLRuntimeError(
                     f"Unknown property '{node.prop}'", node.line
@@ -3572,8 +3605,16 @@ class Interpreter:
             elif wtype == "tree":
                 widget.Bind(wx.EVT_TREE_SEL_CHANGED, handler)
             elif wtype == "notebook":
-                widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, handler)
-            elif wtype in ("textbox", "textarea", "codeeditor"):
+                def nb_page_handler(event, handler=handler, widget=widget):
+                    page_now = widget.GetCurrentPage()
+                    if page_now is not None:
+                        page_now.Layout()
+                    handler(event)
+                widget.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, nb_page_handler)
+            elif wtype == "codeeditor":
+                import wx.stc as stc
+                widget.Bind(stc.EVT_STC_MODIFIED, handler)
+            elif wtype in ("textbox", "textarea"):
                 widget.Bind(wx.EVT_TEXT, handler)
             else:
                 raise SEPLRuntimeError(
@@ -3602,6 +3643,9 @@ class Interpreter:
                         pass
                     event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
+            elif wtype == "codeeditor" and event_word in ("changed", "textchanged"):
+                import wx.stc as stc
+                widget.Bind(stc.EVT_STC_MODIFIED, handler)
             elif event_word in generic:
                 widget.Bind(generic[event_word], handler)
             else:

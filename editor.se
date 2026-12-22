@@ -33,6 +33,7 @@ add a label called navLabel to navCol
 set navLabel caption to "Functions:"
 add a text box called searchFilter to navCol
 add a list called navList to navCol
+set navCol width to 280
 
 # ---- helpers ----
 
@@ -57,6 +58,14 @@ define a task called refreshNav:
         if startsWith(t, "def ") or startsWith(t, "class "):
             add t to navItems
             add lineNo to navLines
+        otherwise:
+            if startsWith(t, "define a task called "):
+                fname = substring(t, 22, length(t))
+                if endsWith(fname, ":"):
+                    fname = substring(fname, 1, length(fname) - 1)
+                if fname != "":
+                    add fname to navItems
+                    add lineNo to navLines
         lineNo = lineNo + 1
     set navList items to navItems
 
