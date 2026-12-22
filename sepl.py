@@ -2900,8 +2900,8 @@ class Interpreter:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(0)
-                self.editor_state[node.name] = {"theme": "light", "language": None}
-                self._apply_editor_theme(w, "light", None)
+                self.editor_state[node.name] = {"theme": "light", "language": "sepl"}
+                self._apply_editor_theme(w, "light", "sepl")
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
                 def _update_gutter(event, w=w):

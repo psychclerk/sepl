@@ -28,7 +28,6 @@ create a tab layout called fileTabs in mainRow
 add a tab called tab1 saying "untitled 1" to fileTabs
 add a code editor called edit1 to tab1
 set edit1 theme to "monokai"
-set edit1 language to "python"
 create a vertical layout called navCol in mainRow
 add a label called navLabel to navCol
 set navLabel caption to "Functions:"
@@ -68,7 +67,6 @@ define a task called addTab:
     add a tab called tabName saying "untitled" to fileTabs
     add a code editor called edName to tabName
     set edName theme to "monokai"
-    set edName language to "python"
     add "" to tabFiles
     add "" to tabSaved
     set fileTabs value to tabCount
