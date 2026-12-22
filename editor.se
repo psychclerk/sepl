@@ -30,7 +30,7 @@ create a window called editorWindow
 set its title to "SEPL Editor - untitled"
 set its size to 1000 by 700
 
-create a statusbar called statusBar on editorWindow with 2 fields
+add a statusbar called statusBar on editorWindow with 2 fields
 set statusBar text to "Ready"
 
 create a horizontal layout called mainRow
@@ -102,11 +102,11 @@ define a task called addTab:
     set fileTabs title to "untitled " + tabCount
     currentTab = tabCount
     currentEditor = edName
-    bind edName to textchanged:
+    when edName is textchanged:
         call refreshNav()
         if text in currentEditor != item currentTab in tabSaved:
             set statusBar text to "Modified"
-    bind edName to caretmoved:
+    when edName is caretmoved:
         call updateCaret()
     return tabCount
 
@@ -215,13 +215,12 @@ define a task called actionRun:
 
 define a task called actionCloseTab:
     if count(tabFiles) == 1:
-        if text in currentEditor != item 1 in tabSaved:
-            answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
-            if answer == "yes":
-                call doSave()
-            if answer == "cancel":
-                return
-        close the window editorWindow
+        set currentEditor text to ""
+        set item 1 in tabFiles to ""
+        set item 1 in tabSaved to ""
+        set fileTabs title to "untitled 1"
+        call markSaved()
+        set statusBar text to "New tab"
         return
     if text in currentEditor != item currentTab in tabSaved:
         answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
@@ -278,7 +277,7 @@ define a task called guardAllTabsSaved:
         tabNo = tabNo + 1
     return "ok"
 
-bind editorWindow to closed:
+when editorWindow is closed:
     result = guardAllTabsSaved()
     if result == "cancel":
         cancel the close
@@ -375,7 +374,7 @@ define a task called showFindReplace:
 
 # ---- menus ----
 
-create a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File"
 add a menu item saying "&New tab" with shortcut "Ctrl+N" to fileMenu:
     call actionNew()
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
@@ -391,7 +390,7 @@ add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
 
-create a menu called editMenu saying "&Edit"
+add a menu called editMenu saying "&Edit"
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
     undo in currentEditor
 add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
@@ -409,13 +408,13 @@ add a menu separator to editMenu
 add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
     call showFindReplace()
 
-create a menu called runMenu saying "&Run"
+add a menu called runMenu saying "&Run"
 add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
     call actionRun()
 add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
     call actionRunJIT()
 
-create a menu called viewMenu saying "&View"
+add a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
     set currentEditor theme to "light"
 add a menu item saying "&Dark theme" to viewMenu:
@@ -441,13 +440,13 @@ add a menu item saying "&Plain text" to viewMenu:
 add a menu item saying "&Markdown highlighting" to viewMenu:
     set currentEditor language to "markdown"
 
-create a menu called helpMenu saying "&Help"
+add a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
     show an info saying "SEPL Editor Pro\n\nA multi-tab code editor written in SEPL itself.\nPowered by the SEPL GUI API."
 
 # ---- toolbar ----
 
-create a toolbar called mainToolbar on editorWindow
+add a toolbar called mainToolbar on editorWindow
 add a tool called toolNew saying "New" with icon "file" with shortcut "Ctrl+N" to mainToolbar:
     call actionNew()
 add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O" to mainToolbar:
@@ -469,12 +468,12 @@ add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q"
 
 # ---- live indicator and navigator ----
 
-bind edit1 to textchanged:
+when edit1 is textchanged:
     call refreshNav()
     if text in currentEditor != item currentTab in tabSaved:
         set statusBar text to "Modified"
 
-bind edit1 to caretmoved:
+when edit1 is caretmoved:
     call updateCaret()
 
 call updateCaret()

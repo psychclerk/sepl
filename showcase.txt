@@ -16,7 +16,7 @@ set its size to 720 by 560
 Note that ---- Status bar ----
 Note that A one-line strip at the bottom of the window.
 
-create a statusbar called statusBar on mainWindow
+add a statusbar called statusBar on mainWindow
 set statusBar text to "Ready. Use the File menu (Alt+F) or the buttons below."
 
 Note that ---- Menu bar ----
@@ -24,7 +24,7 @@ Note that `saying` sets the visible label; a leading & marks the
 Note that keyboard mnemonic (Alt+F opens File). `with shortcut`
 Note that attaches a keyboard accelerator like Ctrl+O.
 
-create a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File"
 add a menu item saying "&Open file..." with shortcut "Ctrl+O" to fileMenu:
     pickedFile = the file to open
     set statusLabel caption to "Opened: " + pickedFile
@@ -37,7 +37,7 @@ add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
 
-create a menu called dialogsMenu saying "&Dialogs"
+add a menu called dialogsMenu saying "&Dialogs"
 add a menu item saying "Pick a &folder..." to dialogsMenu:
     pickedFolder = the folder to choose
     set statusLabel caption to "Folder: " + pickedFolder
@@ -55,7 +55,7 @@ Note that ---- Toolbar ----
 Note that Tools carry a bitmap icon (built-in art name or an image
 Note that file path), a text label and an optional shortcut.
 
-create a toolbar called mainToolbar on mainWindow
+add a toolbar called mainToolbar on mainWindow
 add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O" to mainToolbar:
     pickedFile = the file to open
     set statusLabel caption to "Opened: " + pickedFile
@@ -231,16 +231,16 @@ when autoSaveBox is changed:
     otherwise:
         set statusLabel caption to "Autosave disabled"
 
-bind nameBox to focused:
+when nameBox is focused:
     set statusBar text to "Name box has focus"
 
-bind categoryTree to changed:
+when categoryTree is changed:
     set statusBar text to "Selected: " + value in categoryTree
 
-bind priceList to changed:
+when priceList is changed:
     set statusBar text to "Selected: " + value in priceList
 
-bind greetButton to doubleclicked:
+when greetButton is doubleclicked:
     set statusBar text to "Double-clicked!"
 
 when dialogsButton is clicked:

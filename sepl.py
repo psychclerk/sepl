@@ -1733,6 +1733,39 @@ class Parser:
             except SEPLParseError:
                 pass
             self.pos = save
+            if self.match_keyword("a", "menu", "called"):
+                self.consume_keyword("a", "menu", "called")
+                name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
+                return MenuCreate(line, name, label)
+            if self.match_keyword("a", "statusbar", "called"):
+                self.consume_keyword("a", "statusbar", "called")
+                name = self.expect_name().value
+                win = None
+                fields = 1
+                if self.match_keyword("with"):
+                    self.consume_keyword("with")
+                    fields = int(self.expect("NUMBER").value)
+                    self.consume_keyword("fields")
+                if self.match_keyword("on"):
+                    self.consume_keyword("on")
+                    win = self.expect("IDENT").value
+                if self.match_keyword("with"):
+                    self.consume_keyword("with")
+                    fields = int(self.expect("NUMBER").value)
+                    self.consume_keyword("fields")
+                return CreateStatusbar(line, name, win, fields)
+            if self.match_keyword("a", "toolbar", "called"):
+                self.consume_keyword("a", "toolbar", "called")
+                name = self.expect_name().value
+                win = None
+                if self.match_keyword("on"):
+                    self.consume_keyword("on")
+                    win = self.expect("IDENT").value
+                return CreateToolbar(line, name, win)
             if self.match_keyword("a", "heading", "saying"):
                 self.consume_keyword("a", "heading", "saying")
                 text = self.expect("STRING").value
@@ -2213,17 +2246,10 @@ class Parser:
         self.consume_keyword("when")
         control = self.expect_name().value
         self.consume_keyword("is")
-        if self.match_keyword("entered"):
-            self.consume_keyword("entered")
-            body = self.parse_block()
-            return WhenEntered(line, control, body)
-        if self.match_keyword("changed"):
-            self.consume_keyword("changed")
-            body = self.parse_block()
-            return WhenChanged(line, control, body)
-        self.consume_keyword("clicked")
+        evt_tok = self.expect_name()
+        event_word = str(evt_tok.value).lower()
         body = self.parse_block()
-        return WhenClicked(line, control, body)
+        return BindEvent(line, control, event_word, body)
 
     def parse_find(self) -> Node:
         line = self.peek().line
