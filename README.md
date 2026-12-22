@@ -679,6 +679,49 @@ call runJIT("examples/bench.se")      # run another file with the JIT
 A program's working folder is the folder the program file lives in, so
 files and databases are created beside it.
 
+### Compiling SEPL for distribution
+
+You can turn SEPL into a single standalone program (no Python needed on
+the target machine) with [Nuitka](https://nuitka.net):
+
+```
+pip install nuitka
+```
+
+Then compile (Windows command prompt):
+
+```
+python -m nuitka ^
+    --mode=onefile ^
+    --output-dir=build ^
+    sepl.py
+```
+
+On macOS and Linux, use `\` instead of `^` at the end of each line:
+
+```
+python -m nuitka \
+    --mode=onefile \
+    --output-dir=build \
+    sepl.py
+```
+
+The finished program appears as `build\sepl.exe` (Windows) or
+`build/sepl.bin` (macOS/Linux). Copy that one file to any computer —
+no Python installation, no pip packages — and run SEPL programs with it:
+
+```
+sepl.exe myprogram.se
+```
+
+Notes:
+
+- wxPython is bundled automatically, so GUI programs (including
+  `examples/editor.se`) work in the compiled version.
+- The first start of a `--onefile` program is a little slower, because it
+  unpacks itself; later starts are faster.
+- The `--jit` compiler inside the compiled program works the same way.
+
 ---
 
 ## 17. The programs in this repository
