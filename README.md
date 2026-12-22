@@ -61,7 +61,7 @@ That is it. Save the line in a file ending in `.se` (or `.txt`) and run it.
 A good first check that everything is installed correctly:
 
 ```
-python sepl.py test.txt          # should end with: ALL TESTS PASSED
+python sepl.py test.se          # should end with: ALL TESTS PASSED
 python sepl.py editor.se         # opens the built-in code editor (GUI)
 ```
 
@@ -686,8 +686,8 @@ files and databases are created beside it.
 | File | What it is |
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
-| `test.txt` | The regression suite (114 checks); run it after any change |
-| `showcase.txt` | A windowed tour of the whole GUI API |
+| `test.se` | The regression suite (114 checks); run it after any change |
+| `showcase.se` | A windowed tour of the whole GUI API |
 | `editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
 | `bench.se` | A speed benchmark; prints the total time |
 
