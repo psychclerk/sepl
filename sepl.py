@@ -3081,12 +3081,12 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
             try:
-                win.Destroy()
+                win.Close()
             except AttributeError:
-                if hasattr(win, "destroy"):
-                    win.destroy()
-                else:
-                    win.Close()
+                try:
+                    win.Destroy()
+                except Exception:
+                    pass
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
@@ -4135,10 +4135,18 @@ class Interpreter:
             item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
                 self.tree_items[node.name] = (tree, item)
+            try:
+                tree.Expand(parent_item)
+            except Exception:
+                pass
         elif isinstance(node, TreeAddLeaf):
             tree, parent_item = self._tree_target(
                 self._resolve_widget_name(node.target, env), node.line)
             tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
+            try:
+                tree.Expand(parent_item)
+            except Exception:
+                pass
         elif isinstance(node, SetWidgetFont):
             wname = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(wname)
