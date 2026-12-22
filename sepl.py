@@ -3184,6 +3184,13 @@ class Interpreter:
                     html = self._markdown_to_html(str(val))
                     widget.SetPage(html, "")
                     return
+                if wtype == "webview":
+                    page_val = str(val)
+                    if page_val.startswith("http://") or page_val.startswith("https://"):
+                        widget.LoadURL(page_val)
+                    else:
+                        widget.SetPage(page_val, "")
+                    return
                 if wtype in ("textbox", "textarea", "dropdown",
                              "codeeditor", "markdowneditor"):
                     widget.SetValue(str(val))
@@ -4823,16 +4830,385 @@ def execute_source(source: str, interpreter: Optional[Interpreter] = None):
 
 
 # ============================================================================
+# JIT COMPILER -- translate a SEPL program to Python, save it, run it
+# ============================================================================
+#
+# python sepl.py --jit editor.se
+#
+# Core statements and expressions compile to real Python code. Anything
+# not covered by the compiler (GUI statements, dialogs, classes, module
+# imports, ...) is emitted as a call back into an embedded interpreter
+# via pickled fallback nodes. The compiled module and the interpreter
+# share ONE namespace (interp.globals = module globals), so values
+# created on either side are visible to the other.
+
+import keyword as _jit_keyword
+import pickle as _jit_pickle
+import base64 as _jit_base64
+
+
+class JITCompiler:
+    def __init__(self):
+        self.nodes = []
+        self.out = []
+        self.depth = 0
+        self.global_names = set()
+        self.task_names = set()
+        self._uid = 0
+
+    def register(self, node):
+        self.nodes.append(node)
+        return len(self.nodes) - 1
+
+    def pyname(self, name):
+        if _jit_keyword.iskeyword(name) or name in ("print", "globals", "locals"):
+            return name + "_"
+        return name
+
+    def line(self, text):
+        self.out.append("    " * self.depth + text)
+
+    def env_arg(self):
+        if self.depth == 0:
+            return ""
+        return ", {**globals(), **locals()}"
+
+    def fallback_e(self, node):
+        return "__E(__N[%d]%s)" % (self.register(node), self.env_arg())
+
+    def fallback_x(self, node):
+        self.line("__X(__N[%d]%s)" % (self.register(node), self.env_arg()))
+
+    # ---- expressions ----
+
+    def expr(self, node):
+        if isinstance(node, Literal):
+            return repr(node.value)
+        if isinstance(node, Identifier):
+            return self.pyname(node.name)
+        if isinstance(node, BinOp):
+            op = node.op
+            left = self.expr(node.left)
+            right = self.expr(node.right)
+            if op == "and":
+                return "(_jit_truthy(%s) and _jit_truthy(%s))" % (left, right)
+            if op == "or":
+                return "(_jit_truthy(%s) or _jit_truthy(%s))" % (left, right)
+            if op == "+":
+                return "_jit_add(%s, %s)" % (left, right)
+            if op == "/":
+                return "_jit_div(%s, %s)" % (left, right)
+            if op == "^":
+                return "((%s) ** (%s))" % (left, right)
+            if op == "contains":
+                return "((%s) in (%s))" % (right, left)
+            if op == "hasKey":
+                return "(isinstance((%s), dict) and (%s) in (%s))" % (left, right, left)
+            return "(%s %s %s)" % (left, op, right)
+        if isinstance(node, UnaryOp):
+            v = self.expr(node.operand)
+            if node.op == "not":
+                return "(not _jit_truthy(%s))" % v
+            return "(-(%s))" % v
+        if isinstance(node, ListLiteral):
+            return "[%s]" % ", ".join(self.expr(i) for i in node.items)
+        if isinstance(node, DictLiteral):
+            return "{%s}" % ", ".join(
+                "%s: %s" % (self.expr(k), self.expr(v)) for k, v in node.items)
+        if isinstance(node, CallExpr):
+            return self.expr_call(node)
+        return self.fallback_e(node)
+
+    def expr_call(self, node):
+        if node.module:
+            return self.fallback_e(node)
+        args = [self.expr(a) for a in node.args]
+        kws = ["%s=%s" % (k, self.expr(v)) for k, v in node.kwargs.items()]
+        call_args = ", ".join(args + kws)
+        if node.name in STDLIB:
+            return "_STDLIB[%r](%s)" % (node.name, call_args)
+        if node.name in self.task_names:
+            return "%s(%s)" % (self.pyname(node.name), call_args)
+        return self.fallback_e(node)
+
+    # ---- statements ----
+
+    def stmt(self, node):
+        if isinstance(node, Assign):
+            if isinstance(node.target, str) and node.target != "__property__":
+                self.line("%s = %s" % (self.pyname(node.target),
+                                       self.expr(node.value)))
+            else:
+                self.fallback_x(node)
+        elif isinstance(node, Say):
+            if node.color:
+                self.fallback_x(node)
+            else:
+                self.line("print(_jit_to_text(%s))" % self.expr(node.value))
+        elif isinstance(node, Cls):
+            self.line('print("\\033[2J\\033[H", end="", flush=True)')
+        elif isinstance(node, If):
+            first = True
+            for cond, body in node.branches:
+                self.line("%s _jit_truthy(%s):" %
+                          ("if" if first else "elif", self.expr(cond)))
+                first = False
+                self.depth += 1
+                if body:
+                    for n in body:
+                        self.stmt(n)
+                else:
+                    self.line("pass")
+                self.depth -= 1
+            if node.otherwise:
+                self.line("else:")
+                self.depth += 1
+                if node.otherwise:
+                    for n in node.otherwise:
+                        self.stmt(n)
+                else:
+                    self.line("pass")
+                self.depth -= 1
+        elif isinstance(node, RepeatTimes):
+            self._uid += 1
+            self.line("for _jit_i%d in range(int(%s)):",
+                      ) if False else None
+            self.out.append("    " * self.depth +
+                            "for _jit_i%d in range(int(%s)):" %
+                            (self._uid, self.expr(node.count)))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, RepeatWhile):
+            self.line("while _jit_truthy(%s):" % self.expr(node.condition))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, RepeatUntil):
+            self.line("while not _jit_truthy(%s):" % self.expr(node.condition))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, ForEach):
+            self.line("for %s in %s:" % (self.pyname(node.var),
+                                         self.expr(node.collection)))
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, Skip):
+            self.line("continue")
+        elif isinstance(node, StopLoop):
+            self.line("break")
+        elif isinstance(node, Return):
+            self.line("return %s" %
+                      (self.expr(node.value) if node.value else "None"))
+        elif isinstance(node, CallStatement):
+            self.line(self.expr(node.call))
+        elif isinstance(node, ListCreate):
+            self.line("%s = []" % self.pyname(node.name))
+        elif isinstance(node, DictCreate):
+            self.line("%s = {}" % self.pyname(node.name))
+        elif isinstance(node, ListAdd):
+            self.line("%s.append(%s)" % (self.pyname(node.list_var),
+                                         self.expr(node.value)))
+        elif isinstance(node, ListSetItem):
+            self.line("%s[int(%s) - 1] = %s" % (self.pyname(node.list_var),
+                                                self.expr(node.index),
+                                                self.expr(node.value)))
+        elif isinstance(node, ListClear):
+            self.line("%s.clear()" % self.pyname(node.list_var))
+        elif isinstance(node, ListSort):
+            self.line("%s.sort(reverse=%r)" % (self.pyname(node.list_var),
+                                               bool(node.reverse)))
+        elif isinstance(node, DictSet):
+            self.line("%s[%s] = %s" % (self.pyname(node.dict_var),
+                                       self.expr(node.key),
+                                       self.expr(node.value)))
+        elif isinstance(node, TaskDef):
+            self.task_def(node)
+        elif isinstance(node, Try):
+            self.line("try:")
+            self.depth += 1
+            if node.body:
+                for n in node.body:
+                    self.stmt(n)
+            else:
+                self.line("pass")
+            self.depth -= 1
+            self._uid += 1
+            if node.handler_var:
+                self.line("except _sepl.SEPLError as _jit_e%d:" % self._uid)
+                self.depth += 1
+                self.line("%s = str(_jit_e%d)" %
+                          (self.pyname(node.handler_var), self._uid))
+            else:
+                self.line("except _sepl.SEPLError:")
+                self.depth += 1
+            if node.handler:
+                for n in node.handler:
+                    self.stmt(n)
+            elif not node.handler_var:
+                self.line("pass")
+            self.depth -= 1
+        elif isinstance(node, Raise):
+            self.line("raise _sepl.SEPLRaisedError(_jit_to_text(%s), %d)" %
+                      (self.expr(node.message), node.line))
+        else:
+            self.fallback_x(node)
+
+    def task_def(self, node):
+        params = []
+        for pname, pdefault in node.params:
+            if pdefault is None:
+                params.append(self.pyname(pname))
+            else:
+                params.append("%s=%s" % (self.pyname(pname),
+                                         self.expr(pdefault)))
+        self.line("def %s(%s):" % (self.pyname(node.name), ", ".join(params)))
+        self.depth += 1
+        gdecls = sorted(t for t in self._assigned_in(node.body)
+                        if t in self.global_names)
+        if gdecls:
+            self.line("global %s" %
+                      ", ".join(self.pyname(g) for g in gdecls))
+        if node.body:
+            for n in node.body:
+                self.stmt(n)
+        elif not gdecls:
+            self.line("return None")
+        self.depth -= 1
+        self.task_names.add(node.name)
+        self.line("__interp.globals[%r] = %s" % (node.name,
+                                                 self.pyname(node.name)))
+
+    # ---- analysis ----
+
+    def _assigned_in(self, body):
+        names = set()
+
+        def walk(nodes):
+            for n in nodes:
+                if isinstance(n, Assign):
+                    if isinstance(n.target, str) and n.target != "__property__":
+                        names.add(n.target)
+                elif isinstance(n, ForEach):
+                    names.add(n.var)
+                if isinstance(n, (TaskDef, ClassDef)):
+                    continue
+                if isinstance(n, If):
+                    for _cond, b in n.branches:
+                        walk(b)
+                for attr in ("body", "otherwise", "handler"):
+                    sub = getattr(n, attr, None)
+                    if isinstance(sub, list):
+                        walk(sub)
+
+        walk(body)
+        return names
+
+    def compile_program(self, program, source_name, sepl_dir):
+        """program is the list of top-level statement nodes."""
+        self.global_names = self._assigned_in(program)
+        for n in program:
+            if isinstance(n, TaskDef):
+                self.task_names.add(n.name)
+        for n in program:
+            self.stmt(n)
+        nodes_b64 = _jit_base64.b64encode(
+            _jit_pickle.dumps(self.nodes, protocol=4)).decode("ascii")
+        header = [
+            "# Generated by the SEPL JIT compiler from %r" % source_name,
+            "# Compiled artifacts run via: python sepl.py --jit <source>",
+            "import sys as _sys",
+            "_sys.path.insert(0, %r)" % sepl_dir,
+            "import sepl as _sepl",
+            "import pickle as _pickle",
+            "import base64 as _base64",
+            "from sepl import STDLIB as _STDLIB",
+            "__interp = _sepl.Interpreter()",
+            "__interp.globals = globals()",
+            "import io as _io",
+            "class _jit_unpickler(_pickle.Unpickler):",
+            "    def find_class(self, module, name):",
+            '        if module == "__main__":',
+            '            module = "sepl"',
+            "        return super().find_class(module, name)",
+            "__NODES = _jit_unpickler(_io.BytesIO(_base64.b64decode(%r))).load()" % nodes_b64,
+            "__N = __NODES",
+            "def __E(node, env=None):",
+            "    return __interp.eval(node, env if env is not None else __interp.globals)",
+            "def __X(node, env=None):",
+            "    __interp.execute(node, env if env is not None else __interp.globals)",
+            "def _jit_to_text(v):",
+            '    if v is None: return "nothing"',
+            '    if isinstance(v, bool): return "true" if v else "false"',
+            "    return str(v)",
+            "def _jit_truthy(v):",
+            "    return bool(v)",
+            "def _jit_add(a, b):",
+            "    if isinstance(a, str) or isinstance(b, str):",
+            "        return _jit_to_text(a) + _jit_to_text(b)",
+            "    return a + b",
+            "def _jit_div(a, b):",
+            '    if b == 0: raise _sepl.SEPLRuntimeError("Cannot divide a number by zero.", 0)',
+            "    if isinstance(a, int) and isinstance(b, int) and a % b == 0:",
+            "        return a // b",
+            "    return a / b",
+        ]
+        return "\n".join(header + self.out) + "\n"
+
+
+def jit_execute_file(path: str):
+    with open(path, "r", encoding="utf-8") as f:
+        source = f.read()
+    lexer = Lexer(source)
+    tokens = lexer.tokenize()
+    parser = Parser(tokens)
+    ast = parser.parse()
+    compiler = JITCompiler()
+    sepl_dir = os.path.dirname(os.path.abspath(__file__))
+    code = compiler.compile_program(ast, os.path.basename(path), sepl_dir)
+    out_path = os.path.splitext(path)[0] + "_jit.py"
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(code)
+    print("JIT: compiled %s -> %s" % (path, out_path), file=sys.stderr)
+    exec(compile(code, out_path, "exec"),
+         {"__name__": "__sepl_jit__", "__file__": out_path})
+
+
+# ============================================================================
 # CLI
 # ============================================================================
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python sepl.py <program.se>")
+    argv = sys.argv[1:]
+    use_jit = "--jit" in argv
+    args = [a for a in argv if a != "--jit"]
+    if len(args) < 1:
+        print("Usage: python sepl.py [--jit] <program.se>")
         sys.exit(1)
-    path = sys.argv[1]
+    path = args[0]
     try:
-        execute_file(path)
+        if use_jit:
+            jit_execute_file(path)
+        else:
+            execute_file(path)
     except SEPLError as e:
         print(e.format(), file=sys.stderr)
         sys.exit(1)
