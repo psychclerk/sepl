@@ -2911,19 +2911,34 @@ class Interpreter:
                 self._apply_editor_theme(w, "light", "sepl")
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
-                def _syntax_pass(event=None, w=w):
+                def _syntax_pass_range(first_line, last_line, w=w):
                     import re as _re
-                    text = w.GetText()
+                    if last_line < first_line:
+                        return
+                    last_line = min(last_line, w.GetLineCount() - 1)
+                    seg_start = w.PositionFromLine(first_line)
+                    seg_end = w.GetLineEndPosition(last_line)
                     w.SetIndicatorCurrent(0)
-                    w.IndicatorClearRange(0, len(text))
-                    for m in _re.finditer(r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)", text, _re.M):
-                        w.IndicatorFillRange(m.start(2), len(m.group(2)))
+                    w.IndicatorClearRange(seg_start, seg_end - seg_start)
                     w.SetIndicatorCurrent(1)
-                    for m in _re.finditer(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()", text):
-                        w.IndicatorFillRange(m.start(1), len(m.group(1)))
-                    if event is not None:
-                        event.Skip()
-                    return None
+                    w.IndicatorClearRange(seg_start, seg_end - seg_start)
+                    for ln in range(first_line, last_line + 1):
+                        line_start = w.PositionFromLine(ln)
+                        text = w.GetLine(ln)
+                        for m in _re.finditer(
+                                r"^([ \t]*)([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)",
+                                text):
+                            w.SetIndicatorCurrent(0)
+                            w.IndicatorFillRange(line_start + m.start(2),
+                                                 len(m.group(2)))
+                        for m in _re.finditer(
+                                r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()", text):
+                            w.SetIndicatorCurrent(1)
+                            w.IndicatorFillRange(line_start + m.start(1),
+                                                 len(m.group(1)))
+
+                def _syntax_pass(w=w):
+                    _syntax_pass_range(0, w.GetLineCount() - 1, w)
 
                 gutter_cache = {}
 
@@ -2944,23 +2959,38 @@ class Interpreter:
                 _syntax_pass()
                 syntax_pending = {"scheduled": False}
 
-                def _syntax_watch(event, w=w, pending=syntax_pending):
+                dirty_lines = {"first": -1, "last": -1}
+                text_bits = (getattr(stc, 'STC_MOD_INSERTTEXT', 1)
+                             | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
+                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
+                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
+                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
+                             | getattr(stc, 'STC_PERFORMED_REDO', 64))
+
+                def _syntax_watch(event, w=w, pending=syntax_pending,
+                                  dirty=dirty_lines):
                     try:
                         mt = event.GetModificationType()
                     except Exception:
                         mt = 0
-                    if mt & (getattr(stc, 'STC_MOD_INSERTTEXT', 1) | getattr(stc, 'SC_MOD_INSERTTEXT', 0)
-                             | getattr(stc, 'STC_MOD_DELETETEXT', 2)
-                             | getattr(stc, 'STC_MOD_INSERTCHECK', 65536)
-                             | getattr(stc, 'STC_PERFORMED_UNDO', 32)
-                             | getattr(stc, 'STC_PERFORMED_REDO', 64)) and not pending["scheduled"]:
-                        pending["scheduled"] = True
+                    if mt & text_bits:
+                        fl = w.LineFromPosition(event.GetPosition())
+                        ll = fl + max(0, event.GetLinesAdded())
+                        if dirty["first"] < 0 or fl < dirty["first"]:
+                            dirty["first"] = fl
+                        if ll > dirty["last"]:
+                            dirty["last"] = ll
+                        if not pending["scheduled"]:
+                            pending["scheduled"] = True
 
-                        def _run_syntax(p=pending):
-                            p["scheduled"] = False
-                            _syntax_pass()
+                            def _run_syntax(p=pending, d=dirty):
+                                p["scheduled"] = False
+                                f, l = d["first"], d["last"]
+                                d["first"] = d["last"] = -1
+                                if f >= 0:
+                                    _syntax_pass_range(f, l)
 
-                        wx.CallAfter(_run_syntax)
+                            wx.CallAfter(_run_syntax)
                     event.Skip()
                 w.Bind(stc.EVT_STC_MODIFIED, _syntax_watch)
                 w.SetProperty("fold", "1")

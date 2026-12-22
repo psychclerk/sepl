@@ -15,6 +15,7 @@ currentEditor = "edit1"
 findPos = 0
 navItems = []
 navLines = []
+lastNavText = ""
 
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
@@ -49,11 +50,15 @@ define a task called markSaved:
     call updateTitle()
 
 define a task called refreshNav:
+    currentText = text in currentEditor
+    if currentText == lastNavText:
+        return
+    lastNavText = currentText
     nl = newline()
     navItems = []
     navLines = []
     lineNo = 1
-    for each ln in split(text in currentEditor, nl):
+    for each ln in split(currentText, nl):
         t = trim(ln)
         if startsWith(t, "def ") or startsWith(t, "class "):
             add t to navItems
