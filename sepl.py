@@ -3217,6 +3217,31 @@ class Interpreter:
             frame.Show(False)
             self.windows[node.name] = frame
             self.current_window_name = node.name
+
+            def _tab_navigate(event, frame=frame):
+                try:
+                    if (event.GetKeyCode() == wx.WXK_TAB
+                            and not event.ControlDown()
+                            and not event.AltDown()):
+                        focus = wx.Window.FindFocus()
+                        is_editor = False
+                        if focus is not None:
+                            try:
+                                import wx.stc as _stc
+                                is_editor = isinstance(focus, _stc.StyledTextCtrl)
+                            except Exception:
+                                is_editor = False
+                        if focus is not None and not is_editor:
+                            focus.Navigate(not event.ShiftDown())
+                            return
+                except Exception:
+                    pass
+                try:
+                    event.Skip()
+                except Exception:
+                    pass
+
+            frame.Bind(wx.EVT_CHAR_HOOK, _tab_navigate)
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
@@ -3861,7 +3886,34 @@ class Interpreter:
                     pass
 
             win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
+            watchdog = wx.Timer(app)
+
+            def _watchdog_tick(event, win_id=win.GetId(), app=app,
+                               timer=watchdog):
+                try:
+                    if wx.Window.FindWindowById(win_id) is None:
+                        for w in list(wx.GetTopLevelWindows()):
+                            try:
+                                w.Close()
+                            except Exception:
+                                pass
+                        for w in list(wx.GetTopLevelWindows()):
+                            try:
+                                w.Destroy()
+                            except Exception:
+                                pass
+                        timer.Stop()
+                        app.Exit()
+                except Exception:
+                    pass
+
+            app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
+            watchdog.Start(400, wx.TIMER_CONTINUOUS)
             app.MainLoop()
+            try:
+                watchdog.Stop()
+            except Exception:
+                pass
             try:
                 pending = [w for w in wx.GetTopLevelWindows() if w is not win]
                 for w in pending:
