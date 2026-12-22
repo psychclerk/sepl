@@ -2873,7 +2873,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "listbox":
-                w = wx.ListBox(container, size=(200, 110))
+                w = wx.ListBox(container, size=(220, 110))
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[node.name] = w
             elif node.control_type == "slider":
@@ -3158,7 +3158,7 @@ class Interpreter:
                     sizer = wx.GridSizer(0, 2, 4, 4)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
-                if node.layout_type == "tab":
+                if node.layout_type == "tab" or not node.parent:
                     base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
                 else:
                     base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
@@ -3219,6 +3219,8 @@ class Interpreter:
                 except RuntimeError:
                     pass
             toolbar.Bind(wx.EVT_TOOL, tool_handler, tool_item)
+            self.widgets[node.name] = tool_item
+            self.widget_types[node.name] = "tool"
             toolbar.Realize()
         elif isinstance(node, ListAddColumn):
             widget = self.widgets.get(node.target)
@@ -4463,6 +4465,7 @@ STDLIB = {
     "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     "runProgram": lambda p: execute_file(p),
+    "baseName": lambda p: os.path.basename(str(p)),
     # lists
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],

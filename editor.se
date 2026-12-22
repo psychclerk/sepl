@@ -94,7 +94,7 @@ define a task called actionSaveAs:
     if saveIt != "":
         write text in currentEditor to the file saveIt
         set item currentTab in tabFiles to saveIt
-        set fileTabs title to saveIt
+        set fileTabs title to baseName(saveIt)
         call markSaved()
         set statusBar text to "Saved " + saveIt
 
@@ -120,7 +120,7 @@ define a task called actionOpen:
             call addTab()
         set currentEditor text to read the file pickedFile
         set item currentTab in tabFiles to pickedFile
-        set fileTabs title to pickedFile
+        set fileTabs title to baseName(pickedFile)
         call markSaved()
         set statusBar text to "Opened " + pickedFile
 
