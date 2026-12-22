@@ -3458,7 +3458,7 @@ class Interpreter:
                     sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
-                    sizer.Add(w, 0, plain, 4)
+                    sizer.Add(w, 0, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -3699,6 +3699,15 @@ class Interpreter:
                 )
             if new_name and node.control_type != "tab":
                 self.widget_types[new_name] = node.control_type
+            if sizer is not None and sizer.GetChildren():
+                stretch_types = ("textarea", "list", "listview", "tree",
+                                 "codeeditor", "markdownviewer", "webview")
+                sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
+                if node.control_type in stretch_types:
+                    if (isinstance(sizer, wx.BoxSizer)
+                            and sizer.GetOrientation() == wx.VERTICAL):
+                        sitem.SetProportion(1)
+                    sitem.SetFlag(sitem.GetFlag() | wx.EXPAND)
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
@@ -3951,15 +3960,11 @@ class Interpreter:
                 elif node.layout_type == "horizontal":
                     sizer = wx.BoxSizer(wx.HORIZONTAL)
                 else:
-                    sizer = wx.GridSizer(0, 2, 4, 4)
+                    sizer = wx.FlexGridSizer(0, 2, 4, 4)
+                    sizer.AddGrowableCol(1, 1)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
-                if node.layout_type == "tab" or not node.parent:
-                    base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
-                else:
-                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
-            if node.layout_type == "tab":
-                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+            base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
             entry = self.layouts.get(node.layout)
             widget = self.widgets.get(node.item)
