@@ -2742,6 +2742,7 @@ class Interpreter:
         self.source_lines: Optional[List[str]] = None
         self._source_cache: Dict[str, Optional[List[str]]] = {}
         self._close_vetoed = False
+        self._suppress_tab_events = False
 
     def _source_lines_for(self, path: Optional[str]) -> Optional[List[str]]:
         if not path:
@@ -3249,7 +3250,11 @@ class Interpreter:
                             break
                         p = p.GetParent()
             self.layouts.pop(node.name, None)
-            nb.DeletePage(idx)
+            self._suppress_tab_events = True
+            try:
+                nb.DeletePage(idx)
+            finally:
+                self._suppress_tab_events = False
         elif isinstance(node, AddControl):
             new_name = self._resolve_new_name(node.name, env)
             target = self._resolve_target_name(node.window_or_layout, env)
@@ -4315,6 +4320,12 @@ class Interpreter:
                 widget.Bind(wx.EVT_TREE_SEL_CHANGED, handler)
             elif wtype == "notebook":
                 def nb_page_handler(event, handler=handler, widget=widget):
+                    if getattr(self, "_suppress_tab_events", False):
+                        try:
+                            event.Skip()
+                        except Exception:
+                            pass
+                        return
                     page_now = widget.GetCurrentPage()
                     if page_now is not None:
                         page_now.Layout()
