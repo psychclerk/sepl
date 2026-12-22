@@ -2807,6 +2807,8 @@ class Interpreter:
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
         elif isinstance(node, AddControl):
+            node.name = self._resolve_new_name(node.name, env)
+            node.window_or_layout = self._resolve_target_name(node.window_or_layout, env)
             target = node.window_or_layout
             if target in self.layouts:
                 container = self.layouts[target]["container"]
@@ -2996,8 +2998,8 @@ class Interpreter:
             if node.name and node.control_type != "tab":
                 self.widget_types[node.name] = node.control_type
         elif isinstance(node, SetControlProperty):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             wtype = self.widget_types.get(node.control, "")
@@ -3039,18 +3041,18 @@ class Interpreter:
                         f"Cannot set a value on '{node.control}'", node.line
                     )
             elif node.prop == "theme":
-                node.control = self._resolve_widget_name(node.control, env)
+                tname = self._resolve_widget_name(node.control, env)
                 name_l = str(val).lower()
                 if name_l not in EDITOR_THEMES:
                     raise SEPLRuntimeError(
                         f"Unknown theme '{val}'", node.line,
                         correction="Use light, dark, monokai or qbasic"
                     )
-                state = self.editor_state.setdefault(node.control, {})
+                state = self.editor_state.setdefault(tname, {})
                 state["theme"] = name_l
                 self._apply_editor_theme(widget, name_l, state.get("language"))
             elif node.prop == "language":
-                node.control = self._resolve_widget_name(node.control, env)
+                lname = self._resolve_widget_name(node.control, env)
                 import wx.stc as stc
                 lexers = {
                     "plaintext": stc.STC_LEX_NULL,
@@ -3065,7 +3067,7 @@ class Interpreter:
                         f"Unknown language '{val}'", node.line,
                         correction="Use plaintext, python or sepl"
                     )
-                state = self.editor_state.setdefault(node.control, {})
+                state = self.editor_state.setdefault(lname, {})
                 state["language"] = lang_l
                 widget.SetProperty("fold", "1")
                 widget.SetProperty("fold.compact", "0")
@@ -3088,29 +3090,29 @@ class Interpreter:
                     f"Unknown property '{node.prop}'", node.line
                 )
         elif isinstance(node, WhenClicked):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "clicked", node, env, node.line, node.control)
         elif isinstance(node, WhenEntered):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "entered", node, env, node.line, node.control)
         elif isinstance(node, WhenChanged):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(node.control, ""),
                                      "changed", node, env, node.line, node.control)
         elif isinstance(node, BindEvent):
-            node.widget = self._resolve_widget_name(node.widget, env)
-            widget = self.widgets.get(node.widget)
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
             wtype = self.widget_types.get(node.widget, "")
             if widget is None and node.widget in self.windows:
                 widget = self.windows[node.widget]
@@ -3253,8 +3255,8 @@ class Interpreter:
             tree, parent_item = self._tree_target(node.target, node.line)
             tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
         elif isinstance(node, SetWidgetFont):
-            node.widget = self._resolve_widget_name(node.widget, env)
-            widget = self.widgets.get(node.widget)
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
             if widget is None:
                 widget = self.windows.get(node.widget)
             if widget is None:
@@ -3293,8 +3295,8 @@ class Interpreter:
                     font.SetStyle(wx.FONTSTYLE_ITALIC)
                 widget.SetFont(font)
         elif isinstance(node, SetWidgetColour):
-            node.widget = self._resolve_widget_name(node.widget, env)
-            widget = self.widgets.get(node.widget)
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
             if widget is None:
                 widget = self.windows.get(node.widget)
             if widget is None:
@@ -3726,6 +3728,28 @@ class Interpreter:
         widget.Colourise(0, widget.GetTextLength())
         widget.StartStyling(0)
 
+    def _resolve_new_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.widgets or name in self.windows or name in self.layouts:
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and val:
+            return val
+        return name
+
+    def _resolve_target_name(self, name: str, env: Dict[str, Any]) -> str:
+        if name in self.layouts or name in self.windows:
+            return name
+        if name in self.widgets and self.widget_types.get(name) == "toolbar":
+            return name
+        val = env.get(name)
+        if val is None:
+            val = self.globals.get(name)
+        if isinstance(val, str) and (val in self.layouts or val in self.windows):
+            return val
+        return name
+
     def _resolve_widget_name(self, name: str, env: Dict[str, Any]) -> str:
         if name in self.widgets or name in self.windows:
             return name
@@ -3857,11 +3881,11 @@ class Interpreter:
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return self.eval(node.key, env) in d
         if isinstance(node, ReadControlText):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
-                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
             if wtype == "statusbar":
                 return widget.GetStatusText()
             if wtype == "notebook":
@@ -3895,8 +3919,8 @@ class Interpreter:
                 sizer.SetSizeHints(win)
             return None
         if isinstance(node, GotoLine):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             lineno = int(self.eval(node.line_node, env))
@@ -3905,11 +3929,11 @@ class Interpreter:
             widget.EnsureCaretVisible()
             return None
         if isinstance(node, (ReadControlValue, ReadSelection)):
-            node.control = self._resolve_widget_name(node.control, env)
-            widget = self.widgets.get(node.control)
+            cname = self._resolve_widget_name(node.control, env)
+            widget = self.widgets.get(cname)
             if widget is None:
-                raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
+                raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            wtype = self.widget_types.get(cname, "")
             if wtype == "checkbox":
                 return bool(widget.GetValue())
             if wtype == "notebook":

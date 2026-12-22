@@ -1,14 +1,15 @@
 # ============================================================
 # SEPL Editor Pro - a professional multi-tab code editor in SEPL
-# Features: 4 file tabs, Scintilla editing with themes and
-# syntax highlighting, line-number gutter, code folding,
-# find & replace window, function navigator, run button,
-# save/save-as, dirty-state guards per tab.
+# Features: dynamic tabs (starts with one, grows as you open),
+# Scintilla editing with themes and syntax highlighting,
+# line-number gutter, code folding, find & replace window,
+# function navigator with filter, run button, save/save-as,
+# dirty-state guards per tab.
 # Run with: python3 sepl.py editor.se
 # ============================================================
 
-tabFiles = ["", "", "", ""]
-tabSaved = ["", "", "", ""]
+tabFiles = [""]
+tabSaved = [""]
 currentTab = 1
 currentEditor = "edit1"
 findPos = 0
@@ -25,26 +26,14 @@ set statusBar text to "Ready"
 create a horizontal layout called mainRow
 create a tab layout called fileTabs in mainRow
 add a tab called tab1 saying "untitled 1" to fileTabs
-add a tab called tab2 saying "untitled 2" to fileTabs
-add a tab called tab3 saying "untitled 3" to fileTabs
-add a tab called tab4 saying "untitled 4" to fileTabs
 add a code editor called edit1 to tab1
-add a code editor called edit2 to tab2
-add a code editor called edit3 to tab3
-add a code editor called edit4 to tab4
+set edit1 theme to "monokai"
+set edit1 language to "python"
 create a vertical layout called navCol in mainRow
 add a label called navLabel to navCol
 set navLabel caption to "Functions:"
 add a text box called searchFilter to navCol
 add a list called navList to navCol
-set edit1 theme to "monokai"
-set edit1 language to "python"
-set edit2 theme to "monokai"
-set edit2 language to "python"
-set edit3 theme to "monokai"
-set edit3 language to "python"
-set edit4 theme to "monokai"
-set edit4 language to "python"
 
 # ---- helpers ----
 
@@ -72,6 +61,25 @@ define a task called refreshNav:
         lineNo = lineNo + 1
     set navList items to navItems
 
+define a task called addTab:
+    tabCount = count(tabFiles) + 1
+    tabName = "tab" + tabCount
+    edName = "edit" + tabCount
+    add a tab called tabName saying "untitled" to fileTabs
+    add a code editor called edName to tabName
+    set edName theme to "monokai"
+    set edName language to "python"
+    add "" to tabFiles
+    add "" to tabSaved
+    set fileTabs value to tabCount
+    set fileTabs title to "untitled " + tabCount
+    currentTab = tabCount
+    currentEditor = edName
+    bind edName to textchanged:
+        set statusBar text to "Modified"
+        call refreshNav()
+    return tabCount
+
 define a task called doSave:
     currentFile = item currentTab in tabFiles
     if currentFile == "":
@@ -86,22 +94,13 @@ define a task called actionSaveAs:
     if saveIt != "":
         write text in currentEditor to the file saveIt
         set item currentTab in tabFiles to saveIt
-        set fileTabs title to "untitled " + currentTab
+        set fileTabs title to saveIt
         call markSaved()
         set statusBar text to "Saved " + saveIt
 
 define a task called actionNew:
-    if text in currentEditor != item currentTab in tabSaved:
-        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
-        if answer == "yes":
-            call doSave()
-        if answer == "cancel":
-            return
-    set currentEditor text to ""
-    set item currentTab in tabFiles to ""
-    set fileTabs title to "untitled " + currentTab
-    call markSaved()
-    set statusBar text to "New file in tab " + currentTab
+    call addTab()
+    set statusBar text to "New tab " + currentTab
 
 define a task called actionOpen:
     if text in currentEditor != item currentTab in tabSaved:
@@ -112,6 +111,13 @@ define a task called actionOpen:
             return
     pickedFile = the file to open
     if pickedFile != "":
+        alreadyOpen = indexOf(tabFiles, pickedFile)
+        if alreadyOpen > 0:
+            set fileTabs value to alreadyOpen
+            currentTab = alreadyOpen
+            currentEditor = "edit" + alreadyOpen
+        otherwise:
+            call addTab()
         set currentEditor text to read the file pickedFile
         set item currentTab in tabFiles to pickedFile
         set fileTabs title to pickedFile
@@ -130,8 +136,9 @@ define a task called actionRun:
 
 define a task called actionExit:
     tabNo = 1
-    repeat 4 times:
-        if item tabNo in tabFiles != item tabNo in tabSaved:
+    for each openFile in tabFiles:
+        exitEditor = "edit" + tabNo
+        if openFile != "" and item tabNo in tabSaved != text in exitEditor:
             answer = ask yes no cancel saying "Tab " + tabNo + " has unsaved changes. Save them?"
             if answer == "cancel":
                 return
@@ -231,7 +238,7 @@ define a task called showFindReplace:
 # ---- menus ----
 
 create a menu called fileMenu saying "&File"
-add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
+add a menu item saying "&New tab" with shortcut "Ctrl+N" to fileMenu:
     call actionNew()
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
     call actionOpen()
@@ -300,15 +307,6 @@ add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q"
 # ---- live indicator and navigator ----
 
 bind edit1 to textchanged:
-    set statusBar text to "Modified"
-    call refreshNav()
-bind edit2 to textchanged:
-    set statusBar text to "Modified"
-    call refreshNav()
-bind edit3 to textchanged:
-    set statusBar text to "Modified"
-    call refreshNav()
-bind edit4 to textchanged:
     set statusBar text to "Modified"
     call refreshNav()
 
