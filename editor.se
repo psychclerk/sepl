@@ -253,15 +253,31 @@ define a task called actionCloseTab:
     set statusBar text to "Closed tab " + tabName
 
 define a task called actionExit:
+    result = guardAllTabsSaved()
+    if result == "cancel":
+        return
+    close the window editorWindow
+
+define a task called guardAllTabsSaved:
     tabNo = 1
     for each openFile in tabFiles:
         exitEditor = item tabNo in tabEditors
         if openFile != "" and item tabNo in tabSaved != text in exitEditor:
             answer = ask yes no cancel saying "Tab " + tabNo + " has unsaved changes. Save them?"
+            if answer == "yes":
+                currentTab = tabNo
+                currentEditor = item tabNo in tabEditors
+                set fileTabs value to tabNo
+                call doSave()
             if answer == "cancel":
-                return
+                return "cancel"
         tabNo = tabNo + 1
-    close the window editorWindow
+    return "ok"
+
+bind editorWindow to closed:
+    result = guardAllTabsSaved()
+    if result == "cancel":
+        cancel the close
 
 # ---- tab switching ----
 
@@ -361,10 +377,11 @@ add a menu item saying "&Save" with shortcut "Ctrl+S" to fileMenu:
 add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
     call actionSaveAs()
 add a menu separator to fileMenu
-add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
-    call actionExit()
 add a submenu called recentsMenu saying "&Recent files" to fileMenu
 call buildRecents()
+add a menu separator to fileMenu
+add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
+    call actionExit()
 
 create a menu called editMenu saying "&Edit"
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:

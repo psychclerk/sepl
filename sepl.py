@@ -31,24 +31,62 @@ except ImportError:
 
 class SEPLError(Exception):
     def __init__(self, message: str, line: Optional[int] = None,
-                 instruction: Optional[str] = None, correction: Optional[str] = None):
+                 instruction: Optional[str] = None, correction: Optional[str] = None,
+                 col: Optional[int] = None, code: Optional[str] = None):
         self.line = line
+        self.col = col
+        self.code = code
         self.instruction = instruction
         self.correction = correction
-        self.task_stack: Optional[List[str]] = None
+        self.task_stack: Optional[List[Any]] = None
         super().__init__(message)
 
-    def format(self) -> str:
-        parts = [f"SEPL Error: {self}"]
+    def _default_code(self) -> str:
+        if isinstance(self, SEPLParseError):
+            return "E1000"
+        if isinstance(self, SEPLRaisedError):
+            return "E5000"
+        return "E2100"
+
+    def format(self, source_lines: Optional[List[str]] = None) -> str:
+        code = self.code or self._default_code()
+        parts = [f"[{code}] SEPL Error: {self}"]
         if self.line is not None:
             parts.append(f"  Line: {self.line}")
+        if self.col is not None:
+            parts.append(f"  Column: {self.col}")
         if self.instruction:
             parts.append(f"  Instruction: {self.instruction}")
         if self.correction:
             parts.append(f"  Expected: {self.correction}")
+        if source_lines and self.line is not None:
+            lo = max(1, self.line - 1)
+            hi = min(len(source_lines), self.line + 1)
+            width = max(len(str(hi)), len(str(self.line)))
+            source_parts = ["  Source:"]
+            for n in range(lo, hi + 1):
+                text = source_lines[n - 1].rstrip("\r\n")
+                marker = ">" if n == self.line else " "
+                source_parts.append(f"  {marker} {n:>{width}} | {text}")
+            if self.col is not None:
+                col = max(1, self.col)
+            else:
+                col = len(text.lstrip()) + 1 if text.strip() else 1
+            caret_line = "  " + " " * (width + 4) + "| " + " " * (col - 1) + "^"
+            source_parts.append(caret_line)
+            parts.extend(source_parts)
         if self.task_stack:
-            chain = " -> ".join(reversed(self.task_stack))
-            parts.append(f"  In task: {chain}")
+            stack_parts = ["  Call stack:"]
+            for entry in self.task_stack:
+                if isinstance(entry, tuple):
+                    name, call_line = entry
+                    if call_line:
+                        stack_parts.append(f"    in task '{name}' (line {call_line})")
+                    else:
+                        stack_parts.append(f"    in task '{name}'")
+                else:
+                    stack_parts.append(f"    in task '{entry}'")
+            parts.extend(stack_parts)
         return "\n".join(parts)
 
 
@@ -273,6 +311,11 @@ class Program(Node):
 
 
 @dataclass
+class CancelClose(Node):
+    pass
+
+
+@dataclass
 class Assign(Node):
     target: Any
     value: Node
@@ -414,6 +457,7 @@ class Literal(Node):
 @dataclass
 class Identifier(Node):
     name: str
+    col: Optional[int] = None
 
 
 @dataclass
@@ -1281,6 +1325,14 @@ class Parser:
                 return Assign(line, name, value)
 
         if tok.type == "IDENT":
+            if (tok.value == "cancel" and self.peek(1).type == "KEYWORD"
+                    and self.peek(1).value == "the"
+                    and self.peek(2).type == "KEYWORD"
+                    and self.peek(2).value == "close"):
+                self.advance()
+                self.advance()
+                self.advance()
+                return CancelClose(line)
             if (tok.value == "autofit"
                     and self.peek(1).type in ("KEYWORD", "IDENT")):
                 self.advance()
@@ -2576,10 +2628,10 @@ class Parser:
             if self.peek().type == "OP" and self.peek().value == "(":
                 args, kwargs = self._parse_call_arguments()
                 return CallExpr(line, name, args, kwargs=kwargs)
-            return Identifier(line, name)
+            return Identifier(line, name, col=tok.col)
         if tok.type == "KEYWORD":
             self.advance()
-            return Identifier(line, tok.value)
+            return Identifier(line, tok.value, col=tok.col)
         raise SEPLParseError(
             f"Unexpected token in expression: {tok.type} {tok.value!r}",
             line,
@@ -2686,6 +2738,27 @@ class Interpreter:
         self.current_window_name: Optional[str] = None
         self._evloop_window = None
         self._task_stack: List[str] = []
+        self.source_path: Optional[str] = None
+        self.source_lines: Optional[List[str]] = None
+        self._source_cache: Dict[str, Optional[List[str]]] = {}
+        self._close_vetoed = False
+
+    def _source_lines_for(self, path: Optional[str]) -> Optional[List[str]]:
+        if not path:
+            return None
+        if path not in self._source_cache:
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    self._source_cache[path] = f.read().splitlines()
+            except OSError:
+                self._source_cache[path] = None
+        return self._source_cache[path]
+
+    def format_error(self, err: SEPLError) -> str:
+        lines = self.source_lines
+        if lines is None:
+            lines = self._source_lines_for(self.source_path)
+        return err.format(lines)
         self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
@@ -2730,6 +2803,9 @@ class Interpreter:
             raise SkipSignal()
         if t is StopLoop:
             raise StopLoopSignal()
+        if t is CancelClose:
+            self._close_vetoed = True
+            return
         if t is ListAdd:
             val = self.eval(node.value, env)
             lst = self._resolve_container(node.list_var, env, node.line)
@@ -3739,11 +3815,18 @@ class Interpreter:
             win.Show(True)
             self._evloop_window = win
 
-            def _close_all_top_levels(event, main_win=win, interp=self):
-                interp._destroy_other_windows(main_win)
-                event.Skip()
+            def _on_evloop_destroy(event, main_win=win, interp=self):
+                if event.GetEventObject() is main_win:
+                    try:
+                        wx.CallAfter(interp._destroy_other_windows, main_win)
+                    except Exception:
+                        interp._destroy_other_windows(main_win)
+                try:
+                    event.Skip()
+                except Exception:
+                    pass
 
-            win.Bind(wx.EVT_CLOSE, _close_all_top_levels)
+            win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
             app.MainLoop()
             try:
                 pending = [w for w in wx.GetTopLevelWindows() if w is not win]
@@ -4097,7 +4180,7 @@ class Interpreter:
 
     def _handle_event_exception(self, exc: BaseException) -> None:
         if isinstance(exc, SEPLError):
-            self._error_dialog(exc.format())
+            self._error_dialog(self.format_error(exc))
             return
         self._error_dialog(self._friendly_exception(exc))
 
@@ -4240,7 +4323,14 @@ class Interpreter:
                             self.execute(n, env)
                     except Exception as exc:
                         self._handle_event_exception(exc)
-                    event.Skip()
+                    if getattr(self, "_close_vetoed", False):
+                        self._close_vetoed = False
+                        try:
+                            event.Veto()
+                        except Exception:
+                            pass
+                    else:
+                        event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif wtype in ("codeeditor", "markdowneditor") \
                     and event_word == "caretmoved":
@@ -4568,7 +4658,8 @@ class Interpreter:
                 return g[name]
             raise SEPLRuntimeError(
                 f"The name `{name}` has not been defined.", node.line,
-                correction="Assign a value to the variable before using it"
+                correction="Assign a value to the variable before using it",
+                col=getattr(node, "col", None), code="E2000"
             )
         if t is Literal:
             return node.value
@@ -5020,8 +5111,8 @@ class Interpreter:
         except SEPLError as e:
             if e.task_stack is None:
                 e.task_stack = []
-            if method.name not in e.task_stack:
-                e.task_stack.append(method.name)
+            if len(e.task_stack) < 50:
+                e.task_stack.append((method.name, line))
             raise
         except ReturnSignal as r:
             self._task_stack.pop()
@@ -5053,7 +5144,8 @@ class Interpreter:
                 else:
                     raise SEPLRuntimeError(
                         f"The name `{name}` has not been defined.", ln.line,
-                        correction="Assign a value to the variable before using it"
+                        correction="Assign a value to the variable before using it",
+                        col=getattr(ln, "col", None), code="E2000"
                     )
         else:
             left = ev(ln, env)
@@ -5068,7 +5160,8 @@ class Interpreter:
                 else:
                     raise SEPLRuntimeError(
                         f"The name `{name}` has not been defined.", rn.line,
-                        correction="Assign a value to the variable before using it"
+                        correction="Assign a value to the variable before using it",
+                        col=getattr(rn, "col", None), code="E2000"
                     )
         else:
             right = ev(rn, env)
@@ -5083,7 +5176,8 @@ class Interpreter:
                 return left * right
             if op == "/":
                 if right == 0:
-                    raise SEPLRuntimeError("Cannot divide a number by zero.", node.line)
+                    raise SEPLRuntimeError("Cannot divide a number by zero.", node.line,
+                                           code="E2010")
                 if isinstance(left, int) and isinstance(right, int) and left % right == 0:
                     return left // right
                 return left / right
@@ -5110,7 +5204,7 @@ class Interpreter:
         except TypeError:
             raise SEPLRuntimeError(
                 "Expected a number but received text.", node.line,
-                correction="Ensure both operands are numbers"
+                correction="Ensure both operands are numbers", code="E2020"
             )
         raise SEPLRuntimeError(f"Unknown operator '{op}'", node.line)
 
@@ -5166,7 +5260,9 @@ class Interpreter:
             return _wrap_py_value(result)
 
         raise SEPLRuntimeError(
-            f"The task `{node.name}` has not been defined.", node.line
+            f"The task `{node.name}` has not been defined.", node.line,
+            code="E2001",
+            correction="Check the task name is spelled correctly"
         )
 
     def call_task(self, task: TaskDef, args: List[Any],
@@ -5184,8 +5280,8 @@ class Interpreter:
         except SEPLError as e:
             if e.task_stack is None:
                 e.task_stack = []
-            if task.name not in e.task_stack:
-                e.task_stack.append(task.name)
+            if len(e.task_stack) < 50:
+                e.task_stack.append((task.name, line))
             raise
         except ReturnSignal as r:
             self._task_stack.pop()
@@ -5365,6 +5461,10 @@ def execute_file(path: str, interpreter: Optional[Interpreter] = None,
     try:
         with open(abs_path, "r", encoding="utf-8") as f:
             source = f.read()
+        if interpreter is None:
+            interpreter = Interpreter()
+        interpreter.source_path = abs_path
+        interpreter.source_lines = source.splitlines()
         return execute_source(source, interpreter)
     finally:
         if restore_cwd:
@@ -5775,21 +5875,14 @@ def jit_execute_file(path: str):
 # CLI
 # ============================================================================
 
-def _source_excerpt(path: str, line: Optional[int]) -> str:
-    if not line or not path or not os.path.exists(path):
-        return ""
+def _read_source_lines(path: str) -> Optional[List[str]]:
+    if not path or not os.path.exists(path):
+        return None
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
-            src_lines = f.read().splitlines()
+            return f.read().splitlines()
     except OSError:
-        return ""
-    if not (1 <= line <= len(src_lines)):
-        return ""
-    text = src_lines[line - 1]
-    caret_col = len(text) - len(text.lstrip())
-    prefix = f"  {line:>4} | "
-    caret = " " * (len(prefix) + caret_col) + "^"
-    return f"\n{prefix}{text.strip() or text}\n{caret}"
+        return None
 
 
 def main():
@@ -5807,14 +5900,12 @@ def main():
         else:
             execute_file(path)
     except SEPLError as e:
-        print(e.format() + _source_excerpt(path, e.line), file=sys.stderr)
+        print(e.format(_read_source_lines(path)), file=sys.stderr)
         sys.exit(1)
     except RuntimeError as e:
         if debug:
             raise
-        msg = _friendly_exception_static(e)
-        print(msg + _source_excerpt(path, getattr(e, "line", None)),
-              file=sys.stderr)
+        print(_friendly_exception_static(e), file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
