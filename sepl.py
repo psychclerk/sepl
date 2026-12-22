@@ -3996,6 +3996,16 @@ class Interpreter:
             self._evloop_window = win
 
             already_running = getattr(app, "_sepl_in_mainloop", False)
+            if already_running:
+                try:
+                    app.SetExitOnFrameDelete(False)
+                except Exception:
+                    pass
+                return
+            try:
+                app.SetExitOnFrameDelete(True)
+            except Exception:
+                pass
 
             def _on_evloop_destroy(event, main_win=win, interp=self,
                                    is_top=not already_running):
