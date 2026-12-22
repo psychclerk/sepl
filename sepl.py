@@ -2807,9 +2807,8 @@ class Interpreter:
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
         elif isinstance(node, AddControl):
-            node.name = self._resolve_new_name(node.name, env)
-            node.window_or_layout = self._resolve_target_name(node.window_or_layout, env)
-            target = node.window_or_layout
+            new_name = self._resolve_new_name(node.name, env)
+            target = self._resolve_target_name(node.window_or_layout, env)
             if target in self.layouts:
                 container = self.layouts[target]["container"]
             elif target in self.windows:
@@ -2851,48 +2850,48 @@ class Interpreter:
                 else:
                     w.SetMinSize((240, -1))
                     sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "button":
-                w = wx.Button(container, label=node.name)
+                w = wx.Button(container, label=new_name)
                 sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "label":
                 w = wx.StaticText(container, label="")
                 sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "checkbox":
-                w = wx.CheckBox(container, label=node.text or node.name)
+                w = wx.CheckBox(container, label=node.text or new_name)
                 sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "dropdown":
                 w = wx.ComboBox(container, style=wx.CB_READONLY)
                 sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "listbox":
                 w = wx.ListBox(container, size=(220, 110))
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "slider":
                 w = wx.Slider(container, value=0, minValue=0, maxValue=100,
                               style=wx.SL_HORIZONTAL)
                 sizer.Add(w, 0, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "spinner":
                 w = wx.SpinCtrl(container, -1, "", min=0, max=10, initial=0)
                 sizer.Add(w, 0, plain, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "progressbar":
                 w = wx.Gauge(container, range=100)
                 sizer.Add(w, 0, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "listview":
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "codeeditor":
                 try:
                     import wx.stc as stc
@@ -2900,7 +2899,7 @@ class Interpreter:
                     raise SEPLRuntimeError("wx.stc is not available", node.line)
                 w = stc.StyledTextCtrl(container)
                 w.SetWrapMode(0)
-                self.editor_state[node.name] = {"theme": "light", "language": "sepl"}
+                self.editor_state[new_name] = {"theme": "light", "language": "sepl"}
                 self._apply_editor_theme(w, "light", "sepl")
                 w.SetMarginType(1, stc.STC_MARGIN_TEXT)
                 w.SetMarginWidth(1, w.TextWidth(stc.STC_STYLE_LINENUMBER, "00000") + 12)
@@ -2957,8 +2956,8 @@ class Interpreter:
                     event.Skip()
                 w.Bind(stc.EVT_STC_MARGINCLICK, _on_fold_margin)
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
-                self.widget_types[node.name] = node.control_type
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
                 return
             elif node.control_type == "markdownviewer":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -2970,8 +2969,8 @@ class Interpreter:
                 w = wx.html2.WebView.New(container)
                 w.SetPage("<html><body></body></html>", "")
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
-                self.widget_types[node.name] = node.control_type
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
                 return
             elif node.control_type == "webview":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -2981,8 +2980,8 @@ class Interpreter:
                     )
                 w = wx.html2.WebView.New(container)
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
-                self.widget_types[node.name] = node.control_type
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = node.control_type
                 return
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
@@ -2990,38 +2989,38 @@ class Interpreter:
                                 size=(-1, 130))
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
 
                 w = wx.TreeCtrl(container,
                                 style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
                                 size=(-1, 130))
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
-                self.widgets[node.name] = w
+                self.widgets[new_name] = w
             elif node.control_type == "separator":
                 w = wx.StaticLine(container)
                 sizer.Add(w, 0, expand, 8)
             elif node.control_type == "tab":
                 if not isinstance(container, wx.Notebook):
                     raise SEPLRuntimeError(
-                        f"'{node.window_or_layout}' is not a tab layout", node.line
+                        f"'{target}' is not a tab layout", node.line
                     )
                 page = wx.Panel(container)
                 page.SetSizer(wx.BoxSizer(wx.VERTICAL))
-                container.AddPage(page, node.text or node.name)
-                self.layouts[node.name] = {"container": page, "sizer": page.GetSizer()}
+                container.AddPage(page, node.text or new_name)
+                self.layouts[new_name] = {"container": page, "sizer": page.GetSizer()}
             else:
                 raise SEPLRuntimeError(
                     f"Unknown control type '{node.control_type}'", node.line
                 )
-            if node.name and node.control_type != "tab":
-                self.widget_types[node.name] = node.control_type
+            if new_name and node.control_type != "tab":
+                self.widget_types[new_name] = node.control_type
         elif isinstance(node, SetControlProperty):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            wtype = self.widget_types.get(node.control, "")
+            wtype = self.widget_types.get(cname, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
                 if wtype == "markdownviewer":
@@ -3113,28 +3112,28 @@ class Interpreter:
             widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
                                      "clicked", node, env, node.line, node.control)
         elif isinstance(node, WhenEntered):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
                                      "entered", node, env, node.line, node.control)
         elif isinstance(node, WhenChanged):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
-            self._bind_control_event(widget, self.widget_types.get(node.control, ""),
+            self._bind_control_event(widget, self.widget_types.get(cname, ""),
                                      "changed", node, env, node.line, node.control)
         elif isinstance(node, BindEvent):
             wname = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(wname)
-            wtype = self.widget_types.get(node.widget, "")
-            if widget is None and node.widget in self.windows:
-                widget = self.windows[node.widget]
+            wtype = self.widget_types.get(wname, "")
+            if widget is None and (node.widget in self.windows or wname in self.windows):
+                widget = self.windows.get(wname) or self.windows[node.widget]
                 wtype = "window"
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
@@ -3222,8 +3221,9 @@ class Interpreter:
             self.widget_types[node.name] = "toolbar"
         elif isinstance(node, AddTool):
             self._ensure_app(node.line)
-            toolbar = self.widgets.get(node.toolbar)
-            if toolbar is None or self.widget_types.get(node.toolbar) != "toolbar":
+            tbname = self._resolve_widget_name(node.toolbar, env)
+            toolbar = self.widgets.get(tbname)
+            if toolbar is None or self.widget_types.get(tbname) != "toolbar":
                 raise SEPLRuntimeError(f"Toolbar '{node.toolbar}' not found", node.line)
             label = node.label or node.name
             tooltip = label + (" [" + node.shortcut + "]" if node.shortcut else "")
@@ -3242,13 +3242,15 @@ class Interpreter:
             self.widget_types[node.name] = "tool"
             toolbar.Realize()
         elif isinstance(node, ListAddColumn):
-            widget = self.widgets.get(node.target)
-            if widget is None or self.widget_types.get(node.target) != "listview":
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            if widget is None or self.widget_types.get(tname) != "listview":
                 raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
             widget.InsertColumn(widget.GetColumnCount(), node.label, width=140)
         elif isinstance(node, ListAddRow):
-            widget = self.widgets.get(node.target)
-            wtype = self.widget_types.get(node.target, "")
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            wtype = self.widget_types.get(tname, "")
             values = self.eval(node.values, env)
             if not isinstance(values, list):
                 values = [values]
@@ -3268,21 +3270,23 @@ class Interpreter:
                     f"Cannot add a row to '{node.target}'", node.line
                 )
         elif isinstance(node, TreeAddBranch):
-            tree, parent_item = self._tree_target(node.target, node.line)
+            tree, parent_item = self._tree_target(
+                self._resolve_widget_name(node.target, env), node.line)
             item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
                 self.tree_items[node.name] = (tree, item)
         elif isinstance(node, TreeAddLeaf):
-            tree, parent_item = self._tree_target(node.target, node.line)
+            tree, parent_item = self._tree_target(
+                self._resolve_widget_name(node.target, env), node.line)
             tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
         elif isinstance(node, SetWidgetFont):
             wname = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(wname)
             if widget is None:
-                widget = self.windows.get(node.widget)
+                widget = self.windows.get(wname) or self.windows.get(node.widget)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
-            wtype = self.widget_types.get(node.widget, "")
+            wtype = self.widget_types.get(wname, "")
             if wtype in ("codeeditor", "markdowneditor"):
                 import wx.stc as stc
                 if node.font_name:
