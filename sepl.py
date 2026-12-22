@@ -4175,10 +4175,57 @@ class Interpreter:
 
     def _error_dialog(self, text: str) -> None:
         try:
-            wx.MessageDialog(None, text, "SEPL Error",
-                             wx.OK | wx.ICON_ERROR).ShowModal()
+            dlg = wx.Dialog(None, title="SEPL Error", size=(680, 440))
+            sizer = wx.BoxSizer(wx.VERTICAL)
+            top = wx.BoxSizer(wx.HORIZONTAL)
+            try:
+                icon = wx.StaticBitmap(dlg, bitmap=wx.ArtProvider.GetBitmap(
+                    wx.ART_ERROR, client=wx.ART_MESSAGE_BOX))
+                top.Add(icon, 0, wx.ALL, 12)
+            except Exception:
+                pass
+            top.Add(wx.StaticText(dlg, label="An error occurred while running your program."),
+                    0, wx.ALIGN_CENTER_VERTICAL)
+            sizer.Add(top, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+            txt = wx.TextCtrl(dlg, value=text,
+                              style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP)
+            f = txt.GetFont()
+            f.SetPointSize(9)
+            try:
+                f.SetFaceName("Consolas")
+            except Exception:
+                pass
+            txt.SetFont(f)
+            sizer.Add(txt, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+            btns = wx.BoxSizer(wx.HORIZONTAL)
+            copy_btn = wx.Button(dlg, label="Copy")
+            ok_btn = wx.Button(dlg, wx.ID_OK, label="OK")
+            ok_btn.SetDefault()
+            btns.Add(copy_btn, 0, wx.RIGHT, 6)
+            btns.Add(ok_btn, 0)
+            sizer.Add(btns, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+            dlg.SetSizer(sizer)
+            dlg.CentreOnScreen()
+
+            def on_copy(event):
+                data = wx.TextDataObject(text)
+                try:
+                    if wx.TheClipboard.Open():
+                        wx.TheClipboard.SetData(data)
+                        wx.TheClipboard.Close()
+                except Exception:
+                    pass
+
+            copy_btn.Bind(wx.EVT_BUTTON, on_copy)
+            dlg.Bind(wx.EVT_CHAR_HOOK, lambda e: e.Skip())
+            dlg.ShowModal()
+            dlg.Destroy()
         except Exception:
-            pass
+            try:
+                wx.MessageDialog(None, text, "SEPL Error",
+                                 wx.OK | wx.ICON_ERROR).ShowModal()
+            except Exception:
+                pass
 
     def _handle_event_exception(self, exc: BaseException) -> None:
         if isinstance(exc, SEPLError):
@@ -4232,10 +4279,8 @@ class Interpreter:
             try:
                 for n in node.body:
                     self.execute(n, env)
-            except SEPLError as e:
-                wx.MessageDialog(None, e.format(), "SEPL Error", wx.OK | wx.ICON_ERROR).ShowModal()
-            except RuntimeError:
-                pass
+            except Exception as exc:
+                self._handle_event_exception(exc)
         if event_word == "clicked":
             if wtype == "button":
                 widget.Bind(wx.EVT_BUTTON, handler)
