@@ -3184,7 +3184,8 @@ class Interpreter:
         # GUI (wxPython backend, DPI aware)
         elif isinstance(node, CreateWindow):
             self._ensure_app(node.line)
-            frame = wx.Frame(None, title="SEPL")
+            frame = wx.Frame(None, title="SEPL",
+                             style=wx.DEFAULT_FRAME_STYLE | wx.TAB_TRAVERSAL)
             frame.SetBackgroundColour(wx.Colour(240, 240, 240))
             frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
             frame.Show(False)
@@ -4179,6 +4180,11 @@ class Interpreter:
         return f"SEPL Error: {type(exc).__name__}: {s}"
 
     def _error_dialog(self, text: str) -> None:
+        try:
+            print(text, file=sys.stderr)
+        except Exception:
+            pass
+        _log_error(text)
         try:
             dlg = wx.Dialog(None, title="SEPL Error", size=(680, 440))
             sizer = wx.BoxSizer(wx.VERTICAL)
@@ -5943,6 +5949,15 @@ def _read_source_lines(path: str) -> Optional[List[str]]:
         return None
 
 
+def _log_error(text: str) -> None:
+    try:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open("errors.log", "a", encoding="utf-8") as f:
+            f.write(f"[{stamp}]\n{text}\n\n")
+    except Exception:
+        pass
+
+
 def main():
     argv = sys.argv[1:]
     use_jit = "--jit" in argv
@@ -5958,12 +5973,16 @@ def main():
         else:
             execute_file(path)
     except SEPLError as e:
-        print(e.format(_read_source_lines(path)), file=sys.stderr)
+        text = e.format(_read_source_lines(path))
+        print(text, file=sys.stderr)
+        _log_error(text)
         sys.exit(1)
     except RuntimeError as e:
         if debug:
             raise
-        print(_friendly_exception_static(e), file=sys.stderr)
+        text = _friendly_exception_static(e)
+        print(text, file=sys.stderr)
+        _log_error(text)
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
@@ -5971,8 +5990,10 @@ def main():
     except Exception as e:
         if debug:
             raise
-        print(f"Internal error: {type(e).__name__}: {e}", file=sys.stderr)
-        print("Run with --debug for the full traceback.", file=sys.stderr)
+        text = (f"Internal error: {type(e).__name__}: {e}\n"
+                "Run with --debug for the full traceback.")
+        print(text, file=sys.stderr)
+        _log_error(text)
         sys.exit(1)
 
 
