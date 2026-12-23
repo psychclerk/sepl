@@ -3368,26 +3368,7 @@ class Interpreter:
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
         elif isinstance(node, Ask):
-            if node.typed:
-                raw = self.stdin_fn()
-                try:
-                    if node.typed == "number":
-                        val = float(raw) if "." in raw else int(raw)
-                    elif node.typed == "boolean":
-                        val = raw.lower() in ("true", "yes", "1")
-                    else:
-                        val = raw
-                except ValueError:
-                    raise SEPLRuntimeError(
-                        f"Cannot convert '{raw}' to {node.typed}", node.line,
-                        correction=f"Enter a valid {node.typed}"
-                    )
-                env[node.target_var] = val
-            else:
-                prompt = self._to_text(self.eval(node.prompt, env))
-                if prompt:
-                    self.stdout_fn(prompt)
-                env["answer"] = self.stdin_fn()
+            self.eval(node, env)
         elif isinstance(node, If):
             for cond, body in node.branches:
                 if self._truthy(self.eval(cond, env)):
@@ -5540,8 +5521,27 @@ class Interpreter:
                 return "#%02x%02x%02x" % (c.Red(), c.Green(), c.Blue())
             return None
         if isinstance(node, InputDialog):
-            self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
+            console_fallback = False
+            try:
+                self._ensure_app(node.line)
+            except SEPLRuntimeError:
+                # No wxPython or no display: fall back to a console prompt
+                # so simple scripts still run without the GUI stack.
+                console_fallback = True
+            if console_fallback:
+                if prompt:
+                    self.stdout_fn(prompt)
+                raw = self.stdin_fn()
+                if node.typed == "number":
+                    raw = raw.strip()
+                    try:
+                        return float(raw) if "." in raw else int(raw)
+                    except ValueError:
+                        raise SEPLRuntimeError(
+                            f"Cannot convert '{raw}' to a number", node.line,
+                            correction="Enter a valid number")
+                return raw
             if node.typed == "number":
                 dlg = wx.NumberEntryDialog(self._dialog_parent(), prompt, "",
                                            "SEPL", 0, -1000000, 1000000)
@@ -5699,6 +5699,30 @@ class Interpreter:
         if isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
             return self._find_all_rows(conn, node, env)
+        if isinstance(node, Ask):
+            if node.typed:
+                raw = self.stdin_fn()
+                try:
+                    if node.typed == "number":
+                        val = float(raw) if "." in raw else int(raw)
+                    elif node.typed == "boolean":
+                        val = raw.lower() in ("true", "yes", "1")
+                    else:
+                        val = raw
+                except ValueError:
+                    raise SEPLRuntimeError(
+                        f"Cannot convert '{raw}' to {node.typed}", node.line,
+                        correction=f"Enter a valid {node.typed}"
+                    )
+                if node.target_var:
+                    env[node.target_var] = val
+                return val
+            prompt = self._to_text(self.eval(node.prompt, env))
+            if prompt:
+                self.stdout_fn(prompt)
+            val = self.stdin_fn()
+            env["answer"] = val
+            return val
         raise SEPLRuntimeError(
             f"Cannot evaluate node {type(node).__name__}", node.line
         )
@@ -6050,7 +6074,10 @@ def _move_file(src: str, dst: str) -> None:
     shutil.move(src, dst)
 
 def _delete_file(path: str) -> None:
-    os.remove(path)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
 
 def _file_size(path: str) -> int:
     return os.path.getsize(path)

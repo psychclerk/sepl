@@ -858,7 +858,34 @@ impl Interpreter {
             | Expr::CaretIn { .. } | Expr::FileOpenDialog(_) | Expr::FileSaveDialog(_)
             | Expr::MenuLabelText(_) | Expr::FolderDialog(_) | Expr::ColorDialog(_)
             | Expr::AskDialog { .. } => {
-                gui_host::eval_gui(self, node, env)
+                if gui_host::host_installed() {
+                    return gui_host::eval_gui(self, node, env);
+                }
+                // No GUI host (e.g. headless Linux): fall back to the console.
+                let (kind, line, prompt) = match node {
+                    Expr::AskDialog { kind, prompt, line, .. } => {
+                        (kind.clone(), *line, self.eval(prompt, env)?.to_text())
+                    }
+                    _ => (String::new(), 0, String::new()),
+                };
+                if !prompt.is_empty() {
+                    (self.stdout_fn)(&prompt);
+                }
+                let raw = (self.stdin_fn)();
+                self.globals.borrow_mut().insert("answer".into(), Value::Str(raw.clone()));
+                if kind.ends_with("number") {
+                    let t = raw.trim();
+                    if let Ok(i) = t.parse::<i64>() {
+                        Ok(Value::Int(i))
+                    } else if let Ok(f) = t.parse::<f64>() {
+                        Ok(Value::Float(f))
+                    } else {
+                        Err(rt(format!("Cannot convert '{}' to a number", raw), line)
+                            .with_code("E2020", Some("Enter a valid number")))
+                    }
+                } else {
+                    Ok(Value::Str(raw))
+                }
             }
             Expr::FileExists { path, line: _ } => {
                 let p = self.eval(path, env)?.to_text();
@@ -868,6 +895,7 @@ impl Interpreter {
                 let p = self.eval(prompt, env)?.to_text();
                 (self.stdout_fn)(&p);
                 let raw = (self.stdin_fn)();
+                self.globals.borrow_mut().insert("answer".into(), Value::Str(raw.clone()));
                 Ok(Value::Str(raw))
             }
         }
@@ -1112,8 +1140,7 @@ impl Interpreter {
                     (self.stdout_fn)(&prompt);
                 }
                 let answer = (self.stdin_fn)();
-                self.globals.borrow_mut().insert("answer".into(), Value::Str(answer));
-                return Ok(Value::Nothing);
+                return Ok(Value::Str(answer));
             }
             "__sepl_ask_number__" | "__sepl_ask_text__" => {
                 let raw = (self.stdin_fn)();
@@ -1127,11 +1154,9 @@ impl Interpreter {
                         return Err(rt(format!("Cannot convert '{}' to a number", raw), line)
                             .with_code("E2020", Some("Enter a valid number")));
                     };
-                    self.globals.borrow_mut().insert("__ask_value__".into(), v.clone());
                     return Ok(v);
                 }
                 let v = Value::Str(raw);
-                self.globals.borrow_mut().insert("__ask_value__".into(), v.clone());
                 return Ok(v);
             }
             "__sepl_dict_add__" => {

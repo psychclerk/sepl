@@ -112,18 +112,26 @@ say "Important!" in red            # print in color (also: green, blue, yellow,
 cls                                # clear the console screen
 ```
 
-In a console program you can ask a question and read the answer:
+In a console program you can ask a question and read the answer. The
+answer lands in the variable `answer` — or assign it straight to your own
+variable:
 
 ```
 ask "What is your name?"
 say "Nice to meet you, " + answer
 
+name = ask "What is your name?"
+
 ask for a number called age
 say age + 1
+
+age = ask for a number saying "How old are you?"
+say age * 2
 ```
 
-The typed answer lands in the variable `answer` (or in the variable you
-named with `ask for a number called ...`).
+`ask "..."` gives you the typed text; `ask for a number ...` converts it
+to a number for you (it shows a dialog when a window system is available,
+and falls back to the console otherwise).
 
 ---
 
