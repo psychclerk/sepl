@@ -3189,20 +3189,25 @@ class Interpreter:
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
+            win.Close()
             try:
-                win.Destroy()
-            except AttributeError:
-                if hasattr(win, "destroy"):
-                    win.destroy()
-                else:
-                    win.Close()
-            del self.windows[node.name]
-            if self.current_window_name == node.name:
-                self.current_window_name = None
-            if getattr(self, "_evloop_window", None) is win:
-                state_owner = _SEPL_EVLOOP_STATE["owner"]
-                own_only = state_owner is not None and state_owner is not self
-                self._destroy_other_windows(win, own_only=own_only)
+                being_deleted = bool(win.IsBeingDeleted())
+            except Exception:
+                being_deleted = True
+            if being_deleted:
+                del self.windows[node.name]
+                if self.current_window_name == node.name:
+                    self.current_window_name = None
+                if getattr(self, "_evloop_window", None) is win:
+                    state = _SEPL_EVLOOP_STATE
+                    if state["loops"] and state["loops"][-1] is win:
+                        outermost = (len(state["loops"]) == 1
+                                     and state["owner"] is self)
+                        self._destroy_other_windows(
+                            win, own_only=not outermost,
+                            keep=None if outermost else list(state["loops"]))
+                    elif not state["loops"]:
+                        self._destroy_other_windows(win)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3459,9 +3464,15 @@ class Interpreter:
             if self.current_window_name == node.name:
                 self.current_window_name = None
             if getattr(self, "_evloop_window", None) is win:
-                state_owner = _SEPL_EVLOOP_STATE["owner"]
-                own_only = state_owner is not None and state_owner is not self
-                self._destroy_other_windows(win, own_only=own_only)
+                state = _SEPL_EVLOOP_STATE
+                if state["loops"] and state["loops"][-1] is win:
+                    outermost = (len(state["loops"]) == 1
+                                 and state["owner"] is self)
+                    self._destroy_other_windows(
+                        win, own_only=not outermost,
+                        keep=None if outermost else list(state["loops"]))
+                elif not state["loops"]:
+                    self._destroy_other_windows(win)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
@@ -3557,7 +3568,9 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                if isinstance(sizer, wx.BoxSizer) and sizer.GetOrientation() == wx.VERTICAL:
+                if not isinstance(sizer, wx.BoxSizer):
+                    sizer.Add(w, 0, expand, 4)
+                elif isinstance(sizer, wx.BoxSizer) and sizer.GetOrientation() == wx.VERTICAL:
                     sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
@@ -3581,7 +3594,10 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "dropdown":
                 w = wx.ComboBox(container, style=wx.CB_READONLY)
-                sizer.Add(w, 0, plain, 4)
+                if not isinstance(sizer, wx.BoxSizer):
+                    sizer.Add(w, 0, expand, 4)
+                else:
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "listbox":
                 w = wx.ListBox(container, size=(220, 110))
@@ -4058,7 +4074,8 @@ class Interpreter:
                 elif node.layout_type == "horizontal":
                     sizer = wx.BoxSizer(wx.HORIZONTAL)
                 else:
-                    sizer = wx.GridSizer(0, 2, 4, 4)
+                    sizer = wx.FlexGridSizer(0, 2, 4, 4)
+                    sizer.AddGrowableCol(1)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
                 if node.layout_type == "tab" or not node.parent:
@@ -4097,7 +4114,6 @@ class Interpreter:
             win_name = node.name or self.current_window_name or "mainWindow"
             win = self._find_window(win_name)
             win.Show(True)
-            self._evloop_window = win
             state_owner = _SEPL_EVLOOP_STATE["owner"]
             if state_owner is not None:
                 # An event loop is already running (this or another
@@ -4123,6 +4139,7 @@ class Interpreter:
 
                 win.Bind(wx.EVT_WINDOW_DESTROY, _on_child_destroy)
                 return
+            self._evloop_window = win
             _SEPL_EVLOOP_STATE["owner"] = self
             _SEPL_EVLOOP_STATE["loops"].append(win)
             try:
@@ -4682,8 +4699,7 @@ class Interpreter:
                     pass
         for name, w in list(self.windows.items()):
             if w is main_win:
-                if own_only:
-                    self.windows.pop(name, None)
+                self.windows.pop(name, None)
                 continue
             if w in keep:
                 continue
