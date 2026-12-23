@@ -3578,18 +3578,6 @@ class Interpreter:
             self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
             self._find_window(node.name).Show(True)
-            # Grid layouts: make every row share the extra vertical space so
-            # the form fills the window (rows are auto-created by wx as the
-            # widgets are added, so growable rows can only be set now).
-            for lay in self.layouts.values():
-                sz = lay.get("sizer")
-                if isinstance(sz, wx.FlexGridSizer):
-                    n = sz.GetItemCount()
-                    for r in range((n + 1) // 2):
-                        try:
-                            sz.AddGrowableRow(r, 1)
-                        except Exception:
-                            pass
         elif isinstance(node, RemoveTab):
             tab_name = self._resolve_new_name(node.name, env)
             nb_name = self._resolve_target_name(node.notebook, env)
