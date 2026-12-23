@@ -3320,8 +3320,6 @@ class Interpreter:
                 self.windows.pop(node.name, None)
             if self.current_window_name == node.name:
                 self.current_window_name = None
-            if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3559,8 +3557,6 @@ class Interpreter:
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
-            if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
