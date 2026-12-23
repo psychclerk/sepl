@@ -85,11 +85,13 @@ create a vertical layout called listsCol in listsTab
 add a heading saying "List view - a report table" to listsCol
 
 add a list view called priceList to listsCol
-add a column saying "Item" to priceList
+add a column saying "Item" to priceList with width 170
 add a column saying "Price" to priceList
 add a row with ["Apples", "1.20"] to priceList
 add a row with ["Bananas", "0.90"] to priceList
 add a row with ["Cherries", "3.50"] to priceList
+set priceList "Price" column width to 100
+set priceList grid lines to on
 
 add a heading saying "Tree view - branches and leaves" to listsCol
 add a tree called categoryTree to listsCol

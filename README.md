@@ -564,9 +564,11 @@ set downloadBar value to 40
 add a list called colorList to mainCol
 set colorList items to ["Red", "Green", "Blue"]
 add a list view called priceList to mainCol
-add a column saying "Item" to priceList
+add a column saying "Item" to priceList with width 170
 add a column saying "Price" to priceList
 add a row with ["Apples", "1.20"] to priceList
+set priceList "Price" column width to 100
+set priceList grid lines to on
 add a tree called categoryTree to mainCol
 add a branch called fruitsBranch saying "Fruits" to categoryTree
 add a leaf saying "Apple" to fruitsBranch

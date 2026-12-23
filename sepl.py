@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.15 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.16 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -831,6 +831,14 @@ class BindEvent(Node):
 class ListAddColumn(Node):
     label: str
     target: str
+    width: Optional[Node] = None
+
+
+@dataclass
+class ListSetColumnWidth(Node):
+    target: str
+    label: str
+    width: Node
 
 
 @dataclass
@@ -2059,7 +2067,11 @@ class Parser:
                 label = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return ListAddColumn(line, label, target)
+                width = None
+                if self.match_keyword("with", "width"):
+                    self.consume_keyword("with", "width")
+                    width = self.parse_expression()
+                return ListAddColumn(line, label, target, width)
             if self.match_keyword("a", "row", "with"):
                 self.consume_keyword("a", "row", "with")
                 values = self.parse_expression()
@@ -2234,6 +2246,27 @@ class Parser:
             return SetWindowProperty(line, "__current__", prop, val)
         if self.peek().type == "IDENT":
             name = self.advance().value
+            if (self.peek().type == "STRING"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")
+                    and str(self.peek(1).value).lower() == "column"):
+                label = self.advance().value
+                self.consume_keyword("column", "width", "to")
+                val = self.parse_expression()
+                return ListSetColumnWidth(line, name, label, val)
+            if self.match_keyword("grid", "lines", "to"):
+                self.consume_keyword("grid", "lines", "to")
+                tok = self.peek()
+                if (tok.type not in ("IDENT", "KEYWORD")
+                        or str(tok.value).lower() not in ("on", "off",
+                                                          "true", "false")):
+                    raise SEPLParseError(
+                        "Expected on or off after 'grid lines to'", tok.line,
+                        correction='set priceList grid lines to on'
+                    )
+                self.advance()
+                on = str(tok.value).lower() in ("on", "true")
+                return SetControlProperty(line, name, "gridlines",
+                                          Literal(line, on))
             if self.match_keyword("text"):
                 self.consume_keyword("text")
                 self.consume_keyword("to")
@@ -3992,6 +4025,19 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set items on '{node.control}'", node.line
                     )
+            elif node.prop == "gridlines":
+                if wtype != "listview":
+                    raise SEPLRuntimeError(
+                        f"'{node.control}' is not a list view", node.line,
+                        correction="Grid lines can only be set on a list view"
+                    )
+                flags = wx.LC_HRULES | wx.LC_VRULES
+                style = widget.GetWindowStyleFlag()
+                if bool(val):
+                    widget.SetWindowStyleFlag(style | flags)
+                else:
+                    widget.SetWindowStyleFlag(style & ~flags)
+                widget.Refresh()
             elif node.prop == "width":
                 wid = int(val)
                 mn = widget.GetMinSize()
@@ -4332,7 +4378,32 @@ class Interpreter:
             widget = self.widgets.get(tname)
             if widget is None or self.widget_types.get(tname) != "listview":
                 raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
-            widget.InsertColumn(widget.GetColumnCount(), node.label, width=140)
+            width = 140
+            if node.width is not None:
+                width = int(self.eval(node.width, env))
+            widget.InsertColumn(widget.GetColumnCount(), node.label, width=width)
+        elif isinstance(node, ListSetColumnWidth):
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            if widget is None or self.widget_types.get(tname) != "listview":
+                raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
+            want = str(node.label).lower()
+            idx = None
+            for i in range(widget.GetColumnCount()):
+                try:
+                    text = widget.GetColumn(i).GetText()
+                except Exception:
+                    text = ""
+                if str(text).lower() == want:
+                    idx = i
+                    break
+            if idx is None:
+                raise SEPLRuntimeError(
+                    f"No column called '{node.label}' in '{node.target}'",
+                    node.line,
+                    correction="Use the exact caption given when the column was added"
+                )
+            widget.SetColumnWidth(idx, int(self.eval(node.width, env)))
         elif isinstance(node, ListAddRow):
             tname = self._resolve_widget_name(node.target, env)
             widget = self.widgets.get(tname)
@@ -6731,7 +6802,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.15"
+SEPL_VERSION = "0.4.16"
 
 
 def _main():
