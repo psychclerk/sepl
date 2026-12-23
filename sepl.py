@@ -3555,7 +3555,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                if sizer.GetOrientation() == wx.VERTICAL:
+                if isinstance(sizer, wx.BoxSizer) and sizer.GetOrientation() == wx.VERTICAL:
                     sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
@@ -3807,7 +3807,8 @@ class Interpreter:
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
-                vertical = sizer.GetOrientation() == wx.VERTICAL
+                vertical = (isinstance(sizer, wx.BoxSizer)
+                            and sizer.GetOrientation() == wx.VERTICAL)
                 hflags = {"left": wx.ALIGN_LEFT,
                           "right": wx.ALIGN_RIGHT,
                           "center": wx.ALIGN_CENTER_HORIZONTAL}
@@ -4061,7 +4062,13 @@ class Interpreter:
                 if node.layout_type == "tab" or not node.parent:
                     base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
                 else:
-                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+                    proportion = 0
+                    if node.parent in self.layouts:
+                        pcont = self.layouts[node.parent]["container"]
+                        if (isinstance(pcont, wx.Panel)
+                                and isinstance(pcont.GetParent(), wx.Notebook)):
+                            proportion = 1
+                    base.Add(container, proportion, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
