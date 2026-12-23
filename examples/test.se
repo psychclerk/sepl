@@ -472,6 +472,7 @@ Note that ============================================================
 
 say "--- Section 16: Database ---"
 
+deleteFile("sepl_test.db")
 schoolDatabase = open the database "sepl_test.db"
 
 create a table called students in schoolDatabase:
@@ -503,6 +504,7 @@ Note that ============================================================
 
 say "--- Section 16b: Database structured dialect ---"
 
+deleteFile("sepl_test2.db")
 schoolDb2 = open the database "sepl_test2.db" as schoolDb2
 
 create a table called courses in schoolDb2:
