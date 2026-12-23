@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.11 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.12 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3588,7 +3588,10 @@ class Interpreter:
                     sizer.Add(w, 1, expand, 4)
                     try:
                         best_h = w.GetBestSize().GetHeight()
-                        w.SetMaxSize((-1, int(best_h)))
+                        text_h = w.GetTextExtent("Ag").GetHeight() + 10
+                        line_h = max(20, int(min(v for v in (best_h, text_h)
+                                                 if v and v > 0)))
+                        w.SetMaxSize((-1, line_h))
                     except Exception:
                         pass
                 self.widgets[new_name] = w
@@ -6641,7 +6644,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.11"
+SEPL_VERSION = "0.4.12"
 
 
 def _main():
