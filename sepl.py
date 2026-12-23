@@ -3659,13 +3659,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                is_vertical = (isinstance(sizer, wx.BoxSizer)
-                               and sizer.GetOrientation() == wx.VERTICAL)
-                if is_vertical:
-                    sizer.Add(w, 0, expand, 4)
-                else:
-                    w.SetMinSize((240, -1))
-                    sizer.Add(w, 0, expand, 4)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -3702,7 +3696,7 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "progressbar":
                 w = wx.Gauge(container, range=100)
-                sizer.Add(w, 0, expand, 4)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "listview":
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
