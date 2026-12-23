@@ -4844,7 +4844,19 @@ class Interpreter:
                 widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif event_word in generic:
-                widget.Bind(generic[event_word], handler)
+                if event_word == "resized":
+                    # Without Skip, wx skips the default size handling that
+                    # re-runs the sizers, so the window content would never
+                    # reflow after a resize.
+                    def resize_handler(event, handler=handler):
+                        handler(event)
+                        try:
+                            event.Skip()
+                        except Exception:
+                            pass
+                    widget.Bind(generic[event_word], resize_handler)
+                else:
+                    widget.Bind(generic[event_word], handler)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown event '{event_word}'", line,
@@ -6388,7 +6400,45 @@ def _log_error(text: str) -> None:
         pass
 
 
+def _shutdown_gui_and_exit(code: int):
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+    if wx is not None and _SEPL_WX_APP["app"] is not None:
+        try:
+            for w in list(wx.GetTopLevelWindows()):
+                try:
+                    w.Destroy()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            _SEPL_WX_APP["app"].ProcessPendingEvents()
+        except Exception:
+            pass
+        os._exit(code)
+    sys.exit(code)
+
+
 def main():
+    try:
+        _main()
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 0
+        _shutdown_gui_and_exit(code)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        _shutdown_gui_and_exit(1)
+
+
+def _main():
     argv = sys.argv[1:]
     use_jit = "--jit" in argv
     debug = "--debug" in argv
