@@ -171,6 +171,12 @@ ANSI_COLORS = {
 # (e.g. the editor) must not touch windows belonging to that other program.
 _SEPL_EVLOOP_STATE = {"owner": None}
 
+# wx allows only one wx.App per process. It is shared by every interpreter,
+# so a program run from another program (e.g. the editor) never creates a
+# second app — which would deregister the first and leave wx without an app
+# once the child interpreter goes away.
+_SEPL_WX_APP = {"app": None}
+
 
 @dataclass
 class Token:
@@ -4882,7 +4888,7 @@ class Interpreter:
                 "wxPython is not available in this environment", line,
                 correction="Install wxPython to use the GUI (pip install wxPython)"
             )
-        if self.wx_app is None:
+        if _SEPL_WX_APP["app"] is None:
             if sys.platform == "win32":
                 try:
                     import ctypes
@@ -4893,12 +4899,13 @@ class Interpreter:
                 except Exception:
                     pass
             try:
-                self.wx_app = wx.App(False)
+                _SEPL_WX_APP["app"] = wx.App(False)
             except SystemExit as e:
                 raise SEPLRuntimeError(
                     f"Cannot start wxPython: {e}", line,
                     correction="A display server must be available for the GUI"
                 )
+        self.wx_app = _SEPL_WX_APP["app"]
         return self.wx_app
     def _markdown_to_html(self, md: str) -> str:
         import re as _re
