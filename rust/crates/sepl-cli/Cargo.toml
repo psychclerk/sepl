@@ -1,0 +1,18 @@
+[package]
+name = "sepl-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sepl"
+path = "src/main.rs"
+
+[dependencies]
+sepl-ast = { path = "../sepl-ast" }
+sepl-vm = { path = "../sepl-vm", default-features = false }
+sepl-win = { path = "../sepl-win" }
+
+[features]
+default = ["sqlite", "bridge"]
+sqlite = ["sepl-vm/sqlite"]
+bridge = ["sepl-vm/bridge"]
