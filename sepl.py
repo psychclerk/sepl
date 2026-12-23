@@ -3507,9 +3507,10 @@ class Interpreter:
                         if p is page:
                             self.widgets.pop(wname, None)
                             self.widget_types.pop(wname, None)
+                            self.editor_state.pop(wname, None)
                             break
                         p = p.GetParent()
-            self.layouts.pop(node.name, None)
+            self.layouts.pop(tab_name, None)
             self._suppress_tab_events = True
             try:
                 nb.DeletePage(idx)
@@ -3787,6 +3788,11 @@ class Interpreter:
                 if not isinstance(container, wx.Notebook):
                     raise SEPLRuntimeError(
                         f"'{target}' is not a tab layout", node.line
+                    )
+                if new_name in self.layouts:
+                    raise SEPLRuntimeError(
+                        f"A tab called '{new_name}' already exists "
+                        f"in '{target}'. Use a new name.", node.line
                     )
                 page = wx.Panel(container)
                 page.SetSizer(wx.BoxSizer(wx.VERTICAL))
