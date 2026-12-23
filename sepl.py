@@ -3671,7 +3671,7 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
-                sizer.Add(w, 1, expand, 4)
+                sizer.Add(w, 0, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "checkbox":
                 w = wx.CheckBox(container, label=node.text or new_name)
