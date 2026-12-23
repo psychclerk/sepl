@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.4 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.5 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -4114,8 +4114,11 @@ class Interpreter:
                 # interpreter). This window is serviced by that loop; on
                 # close, clean up only this loop's own windows and never
                 # touch the windows of the outer program or other loops.
-                # Compare by window id: Phoenix may hand the destroy event a
-                # reinstated wrapper, so identity (`is`) is unreliable here.
+                # Phoenix often fails to deliver EVT_WINDOW_DESTROY for a
+                # window bound on itself, so this path must not rely on the
+                # destroy event alone: a watchdog timer (timers always fire)
+                # checks liveness via GetHandle(), which raises once the
+                # underlying C++ window is gone.
                 keep = list(_SEPL_EVLOOP_STATE["loops"])
                 main_win_id = win.GetId()
 
@@ -4142,11 +4145,38 @@ class Interpreter:
                     except Exception:
                         pass
 
+                child_watchdog = wx.Timer(app)
+
+                def _on_child_watchdog_tick(event, main_win=win, interp=self,
+                                            keep=keep,
+                                            timer=child_watchdog):
+                    try:
+                        if not interp._window_alive(main_win):
+                            try:
+                                timer.Stop()
+                            except Exception:
+                                pass
+                            interp._dbg_teardown(f"sub window '{main_win.GetName() or main_win_id}' gone (watchdog); cleaning up its own windows")
+                            try:
+                                wx.CallAfter(interp._destroy_other_windows,
+                                             main_win, own_only=True,
+                                             keep=keep)
+                            except Exception:
+                                interp._destroy_other_windows(main_win,
+                                                              own_only=True,
+                                                              keep=keep)
+                    except Exception:
+                        pass
+
                 win.Bind(wx.EVT_WINDOW_DESTROY, _on_child_destroy)
+                app.Bind(wx.EVT_TIMER, _on_child_watchdog_tick, child_watchdog)
+                child_watchdog.Start(400, wx.TIMER_CONTINUOUS)
+                self._dbg_teardown(f"nested event loop for '{win.GetName() or win_name}' shares the running loop (non-blocking)")
                 return
             self._evloop_window = win
             _SEPL_EVLOOP_STATE["owner"] = self
             _SEPL_EVLOOP_STATE["loops"].append(win)
+            self._dbg_teardown(f"event loop for '{win.GetName() or win_name}' owns the loop (blocking)")
             try:
                 main_win_id = win.GetId()
 
@@ -4177,22 +4207,17 @@ class Interpreter:
                 win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
                 watchdog = wx.Timer(app)
 
-                def _watchdog_tick(event, win_id=win.GetId(), app=app,
-                                   timer=watchdog):
+                def _watchdog_tick(event, main_win=win, app=app,
+                                   timer=watchdog, interp=self):
                     try:
-                        if wx.Window.FindWindowById(win_id) is None:
-                            for w in list(wx.GetTopLevelWindows()):
-                                try:
-                                    w.Close()
-                                except Exception:
-                                    pass
-                            for w in list(wx.GetTopLevelWindows()):
-                                try:
-                                    w.Destroy()
-                                except Exception:
-                                    pass
-                            timer.Stop()
-                            app.Exit()
+                        if not interp._window_alive(main_win):
+                            try:
+                                timer.Stop()
+                            except Exception:
+                                pass
+                            interp._dbg_teardown("main window of the event loop gone (watchdog); exiting loop")
+                            interp._destroy_other_windows(main_win)
+                            app.ExitMainLoop()
                     except Exception:
                         pass
 
@@ -4204,7 +4229,9 @@ class Interpreter:
                 except Exception:
                     pass
                 try:
-                    pending = [w for w in wx.GetTopLevelWindows() if w is not win]
+                    loop_wins = set(_SEPL_EVLOOP_STATE["loops"])
+                    pending = [w for w in wx.GetTopLevelWindows()
+                               if w is not win and w not in loop_wins]
                     for w in pending:
                         try:
                             w.Destroy()
@@ -4701,6 +4728,12 @@ class Interpreter:
             self._error_dialog(self.format_error(exc))
             return
         self._error_dialog(self._friendly_exception(exc))
+
+    def _window_alive(self, win) -> bool:
+        try:
+            return win.GetHandle() != 0
+        except Exception:
+            return False
 
     def _dbg_teardown(self, message: str) -> None:
         if self.debug:
@@ -6376,17 +6409,21 @@ class JITCompiler:
             "import os as _os",
             "_os.chdir(_os.path.dirname(_os.path.abspath(__file__)))",
             "_sys.path.insert(0, %r)" % sepl_dir,
-            "import sepl as _sepl",
+            "__main_mod = _sys.modules.get(\"__main__\")",
+            "if __main_mod is not None and hasattr(__main_mod, \"STDLIB\"):",
+            "    _sepl = __main_mod",
+            "else:",
+            "    import sepl as _sepl",
             "import pickle as _pickle",
             "import base64 as _base64",
-            "from sepl import STDLIB as _STDLIB",
+            "_STDLIB = _sepl.STDLIB",
             "__interp = _sepl.Interpreter()",
             "__interp.globals = globals()",
             "import io as _io",
             "class _jit_unpickler(_pickle.Unpickler):",
             "    def find_class(self, module, name):",
             '        if module == "__main__":',
-            '            module = "sepl"',
+            "            module = _sepl.__name__",
             "        return super().find_class(module, name)",
             "__NODES = _jit_unpickler(_io.BytesIO(_base64.b64decode(%r))).load()" % nodes_b64,
             "__N = __NODES",
@@ -6504,7 +6541,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.4"
+SEPL_VERSION = "0.4.5"
 
 
 def _main():
