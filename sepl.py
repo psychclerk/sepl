@@ -3650,7 +3650,7 @@ class Interpreter:
                     f"Cannot add controls to '{target}'", node.line
                 )
             plain = wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM
-            expand = wx.EXPAND | plain
+            centered = wx.ALIGN_CENTER_VERTICAL | plain
             if node.control_type == "heading":
                 w = wx.StaticText(container, label=node.text)
                 f = w.GetFont()
@@ -3659,7 +3659,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                sizer.Add(w, 0, expand, 4)
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -3667,7 +3667,10 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "label":
                 w = wx.StaticText(container, label="")
-                sizer.Add(w, 0, plain, 4)
+                if is_horizontal:
+                    sizer.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | plain, 4)
+                else:
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
@@ -3675,7 +3678,10 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "checkbox":
                 w = wx.CheckBox(container, label=node.text or new_name)
-                sizer.Add(w, 0, plain, 4)
+                if is_horizontal:
+                    sizer.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | plain, 4)
+                else:
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "dropdown":
                 w = wx.ComboBox(container, style=wx.CB_READONLY)
