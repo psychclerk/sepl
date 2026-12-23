@@ -3539,7 +3539,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                if self._sizer_is_vertical(sizer):
+                if sizer.GetOrientation() == wx.VERTICAL:
                     sizer.Add(w, 0, expand, 4)
                 else:
                     w.SetMinSize((240, -1))
@@ -3786,7 +3786,7 @@ class Interpreter:
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
-                vertical = self._sizer_is_vertical(sizer)
+                vertical = sizer.GetOrientation() == wx.VERTICAL
                 hflags = {"left": wx.ALIGN_LEFT,
                           "right": wx.ALIGN_RIGHT,
                           "center": wx.ALIGN_CENTER_HORIZONTAL}
@@ -5024,12 +5024,6 @@ class Interpreter:
         if name in self.globals:
             return self.globals[name]
         raise SEPLRuntimeError(f"'{name}' has not been defined", line)
-
-    def _sizer_is_vertical(self, sizer) -> bool:
-        try:
-            return sizer.GetOrientation() == wx.VERTICAL
-        except AttributeError:
-            return False
 
     def _to_text(self, val: Any) -> str:
         if val is None:
