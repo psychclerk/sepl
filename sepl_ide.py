@@ -991,7 +991,7 @@ class IdeFrame(wx.Frame):
         tlbl = wx.StaticText(timerow, label="Time Grid:")
         timerow.GetSizer().Add(tlbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
         self.timeslider = wx.Slider(timerow, value=0, minValue=0,
-                                    maxValue=0, size=(-1, -1))
+                                    maxValue=1, size=(-1, -1))
         timerow.GetSizer().Add(self.timeslider, 1, wx.ALIGN_CENTER_VERTICAL
                                | wx.ALL, 4)
         self.timelabel = wx.StaticText(timerow, label="")
@@ -1036,7 +1036,7 @@ class IdeFrame(wx.Frame):
 
     def _update_slider(self):
         try:
-            self.timeslider.SetRange(0, max(0, len(self.history) - 1))
+            self.timeslider.SetRange(0, max(1, len(self.history) - 1))
             self.timeslider.SetValue(self.history_index)
             entry = self.history[self.history_index] if self.history else None
             if entry is not None:
