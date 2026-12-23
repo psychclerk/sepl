@@ -176,6 +176,12 @@ impl Interpreter {
                 Ok(Value::Nothing)
             }
             Stmt::Assign { target, value, line } => {
+                if let Expr::Call { name, .. } = value {
+                    if name == "__sepl_toolbar__" {
+                        gui_host::execute_gui(self, node, env)?;
+                        return Ok(Value::Nothing);
+                    }
+                }
                 let v = self.eval(value, env)?;
                 self.assign(target, v, env, *line)?;
                 Ok(Value::Nothing)

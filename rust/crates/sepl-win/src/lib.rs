@@ -4,12 +4,18 @@
 //! Windows. All Win32 implementation lives behind `cfg(windows)`; on other
 //! platforms the crate is an empty stub and the VM skips GUI statements.
 
+#[cfg(windows)]
 use std::cell::RefCell;
+#[cfg(windows)]
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::rc::Rc;
 
+#[cfg(windows)]
 use sepl_ast::{Expr, Stmt};
+#[cfg(windows)]
 use sepl_vm::gui_host::{install_gui_host, GuiHost};
+#[cfg(windows)]
 use sepl_vm::{PResult, Interpreter, Value};
 
 #[cfg(windows)]

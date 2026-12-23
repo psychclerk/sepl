@@ -20,3 +20,7 @@ windows = { version = "0.58", features = [
 [dependencies]
 sepl-vm = { path = "../sepl-vm", default-features = false }
 sepl-ast = { path = "../sepl-ast" }
+
+[features]
+default = ["sqlite"]
+sqlite = ["sepl-vm/sqlite"]

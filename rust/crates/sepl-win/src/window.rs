@@ -648,6 +648,25 @@ pub fn execute_gui(host: &Win32Host, interp: &Interpreter, node: &sepl_ast::Stmt
             }
             Ok(Value::Nothing)
         }
+        sepl_ast::Stmt::Assign { value, line, .. }
+                if matches!(value, sepl_ast::Expr::Call { name, .. }
+                    if name == "__sepl_toolbar__") => {
+            if let sepl_ast::Expr::Call { args, .. } = value {
+                let tname = match args.first() {
+                    Some(Expr::Str(s, _)) => s.clone(),
+                    _ => String::new(),
+                };
+                let mut win = match args.get(1) {
+                    Some(Expr::Str(s, _)) => s.clone(),
+                    _ => String::new(),
+                };
+                if win.is_empty() {
+                    win = host.state.borrow().current_window.clone();
+                }
+                return create_toolbar(host, tname, &win, *line);
+            }
+            Ok(Value::Nothing)
+        }
         other => Err(SeplError::runtime(
             format!("GUI statement not handled: {:?}", std::mem::discriminant(other)), 0)),
     }
