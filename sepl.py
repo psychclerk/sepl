@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.14 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.15 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -4948,8 +4948,23 @@ class Interpreter:
                             name: str):
         def handler(event, node=node, env=env):
             try:
+                if widget.IsBeingDeleted():
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+                    return
+            except RuntimeError:
+                return
+            except Exception:
+                pass
+            try:
                 for n in node.body:
                     self.execute(n, env)
+            except RuntimeError as exc:
+                if "wrapped C/C++ object" in str(exc):
+                    return
+                self._handle_event_exception(exc)
             except Exception as exc:
                 self._handle_event_exception(exc)
         if event_word == "clicked":
@@ -6716,7 +6731,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.14"
+SEPL_VERSION = "0.4.15"
 
 
 def _main():
