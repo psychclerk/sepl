@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.7 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.8 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -1809,6 +1809,26 @@ class Parser:
             self.consume_keyword("to")
             dvar = self.expect("IDENT").value
             return DictAddEntry(line, k, v, dvar)
+        if (self.match_keyword("an", "image", "called")
+                or self.match_keyword("a", "picture", "called")):
+            if self.match_keyword("an", "image", "called"):
+                self.consume_keyword("an", "image", "called")
+            else:
+                self.consume_keyword("a", "picture", "called")
+            name = self.expect("IDENT").value
+            self.consume_keyword("to")
+            win = self.expect("IDENT").value
+            return self._with_align(AddControl(line, "image", name, win))
+        if (self.match_keyword("an", "image", "saying")
+                or self.match_keyword("a", "picture", "saying")):
+            if self.match_keyword("an", "image", "saying"):
+                self.consume_keyword("an", "image", "saying")
+            else:
+                self.consume_keyword("a", "picture", "saying")
+            text = self.expect("STRING").value
+            self.consume_keyword("to")
+            win = self.expect("IDENT").value
+            return self._with_align(AddControl(line, "image", "", win, text))
         if self.peek().type in ("STRING", "NUMBER", "IDENT"):
             save = self.pos
             try:
@@ -2233,6 +2253,14 @@ class Parser:
                 self.consume_keyword("label", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "label", val)
+            if (self.match_keyword("image", "to")
+                    or self.match_keyword("picture", "to")):
+                if self.match_keyword("image", "to"):
+                    self.consume_keyword("image", "to")
+                else:
+                    self.consume_keyword("picture", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "image", val)
             if self.match_keyword("value", "to"):
                 self.consume_keyword("value", "to")
                 val = self.parse_expression()
@@ -3567,6 +3595,15 @@ class Interpreter:
                 w = wx.StaticText(container, label="")
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
+            elif node.control_type == "image":
+                if node.text:
+                    bmp = self._load_image_bitmap(node.text, node.line)
+                else:
+                    bmp = wx.NullBitmap
+                w = wx.StaticBitmap(container, bitmap=bmp)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = "image"
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
                 sizer.Add(w, 1, expand, 4)
@@ -3859,6 +3896,17 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set text on '{node.control}'", node.line
                     )
+            elif node.prop == "image":
+                if wtype != "image":
+                    raise SEPLRuntimeError(
+                        f"'{node.control}' is not an image control", node.line
+                    )
+                path = self._to_text(val)
+                bmp = self._load_image_bitmap(path, node.line)
+                widget.SetBitmap(bmp)
+                parent = widget.GetParent()
+                if parent is not None:
+                    parent.Layout()
             elif node.prop == "value":
                 if wtype == "checkbox":
                     widget.SetValue(bool(val))
@@ -4985,6 +5033,27 @@ class Interpreter:
                                 "textchanged, caretmoved, hover, "
                                 "unhovered, resized or closed")
                 )
+
+    def _load_image_bitmap(self, path: str, line: int):
+        if not path:
+            return wx.NullBitmap
+        if not os.path.exists(path):
+            raise SEPLRuntimeError(
+                f"Image '{path}' not found", line,
+                correction="Use a valid image file path (png, jpg, gif, bmp)"
+            )
+        try:
+            img = wx.Image(path, wx.BITMAP_TYPE_ANY)
+        except Exception as e:
+            raise SEPLRuntimeError(
+                f"Cannot load image '{path}': {e}", line
+            )
+        if not img.IsOk():
+            raise SEPLRuntimeError(
+                f"Cannot load image '{path}'", line,
+                correction="Use a supported image file (png, jpg, gif, bmp)"
+            )
+        return wx.Bitmap(img)
 
     def _resolve_bitmap(self, icon: Optional[str], line: int):
         art_map = {
@@ -6565,7 +6634,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.7"
+SEPL_VERSION = "0.4.8"
 
 
 def _main():

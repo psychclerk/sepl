@@ -570,6 +570,9 @@ add a row with ["Apples", "1.20"] to priceList
 add a tree called categoryTree to mainCol
 add a branch called fruitsBranch saying "Fruits" to categoryTree
 add a leaf saying "Apple" to fruitsBranch
+add an image called logoPic to mainCol
+set logoPic image to "logo.png"
+add an image saying "banner.png" to mainCol
 add a separator to mainCol
 ```
 
@@ -586,6 +589,7 @@ set nameBox text to "type here"
 set okBtn caption to "Go"
 set downloadBar value to 80
 set colorList items to ["Cyan", "Magenta"]
+set logoPic image to "other.png"   # change the picture an image shows
 set greeting font to "Arial" size 14 bold italic
 set greeting background to "yellow"
 show greeting
