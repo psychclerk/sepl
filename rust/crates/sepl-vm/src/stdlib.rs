@@ -35,9 +35,9 @@ pub fn call(
     _env: &mut HashMap<String, Value>,
     line: usize,
 ) -> PResult<Option<Value>> {
-    // Most builtins need evaluated args; the VM passes none here, so the
-    // interpreter evaluates call args before dispatch (see call_named).
-    // This function is called with node args; evaluate them.
+    if !is_builtin(name) {
+        return Ok(None);
+    }
     let mut args: Vec<Value> = Vec::new();
     for a in _node_args {
         let mut env2 = _env.clone();
@@ -47,6 +47,57 @@ pub fn call(
     Ok(Some(v))
 }
 
+
+fn is_builtin(name: &str) -> bool {
+    match name {
+        "absolute" => true,
+        "round" => true,
+        "minimum" => true,
+        "maximum" => true,
+        "squareRoot" => true,
+        "clock" => true,
+        "length" => true,
+        "uppercase" => true,
+        "lowercase" => true,
+        "replace" => true,
+        "contains" => true,
+        "newline" => true,
+        "trim" => true,
+        "split" => true,
+        "startsWith" => true,
+        "endsWith" => true,
+        "position" => true,
+        "substring" => true,
+        "lineAt" => true,
+        "indexOf" => true,
+        "first" => true,
+        "last" => true,
+        "count" => true,
+        "today" => true,
+        "currentTime" => true,
+        "addDays" => true,
+        "readFile" => true,
+        "writeFile" => true,
+        "fileExists" => true,
+        "wait" => true,
+        "exit" => true,
+        "getEnvironment" => true,
+        "listDirectory" => true,
+        "makeDirectory" => true,
+        "removeDirectory" => true,
+        "currentDirectory" => true,
+        "changeDirectory" => true,
+        "copyFile" => true,
+        "moveFile" => true,
+        "deleteFile" => true,
+        "fileSize" => true,
+        "isDirectory" => true,
+        "isFile" => true,
+        "baseName" => true,
+        "runProgram" => true,
+        _ => false,
+    }
+}
 fn dispatch(interp: &Interpreter, name: &str, args: Args, line: usize) -> PResult<Value> {
     match name {
         // ---- math ----

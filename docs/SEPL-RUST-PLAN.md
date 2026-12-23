@@ -193,9 +193,12 @@ checks (the 10 GUI-read checks need the M3 host, which is Windows-only).
 The release build runs `bench.se` about 5x faster than the Python
 interpreter (0.15s vs 0.79s in the dev sandbox) on the tree-walking path,
 and `--bytecode` runs it in ~0.06s — under the Python JIT's 0.08s gate —
-with output identical to the tree-walker on every example. M4 is
-functionally complete (compile + run in memory); persisting `.sebc`
-files and M5–M6 remain.
+with output identical to the tree-walker on every example. `--compile`
+persists a `.sebc` bytecode file and running the `.sebc` reproduces the
+source run's output exactly (no source needed). M4 is complete; M5–M6
+remain. The Python bridge also no longer double-evaluates nested task
+calls in arguments (the Rust stdlib dispatched unknown names after
+eagerly evaluating args; it now checks the name first).
 | M4 | Bytecode VM (`--bytecode`) | bench gate |
 | M5 | editor.se on Rust SEPL | tabs, themes, recents, find/replace |
 | M6 | Release engineering | single static exe + `.ico`; `sepl-full.zip`; GitHub Release |

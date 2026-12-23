@@ -12,6 +12,7 @@ use value::{add, num};
 #[cfg(feature = "bridge")]
 pub mod bridge;
 pub mod bytecode;
+pub mod serialize;
 pub mod errors;
 pub mod gui_host;
 pub mod stdlib;
