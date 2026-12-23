@@ -1362,7 +1362,7 @@ impl Parser {
             }
             return Ok(Stmt::InsertRow { table, db, fields, line });
         }
-        if !self.kw("a") {
+        if !(self.kw("a") || self.kw("an")) {
             // add <value> to <list>
             let value = self.parse_expression()?;
             self.expect_kw("to")?;

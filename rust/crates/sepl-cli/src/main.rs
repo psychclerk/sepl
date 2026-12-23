@@ -7,7 +7,10 @@ use std::rc::Rc;
 use sepl_vm::{errors, Interpreter};
 
 fn main() {
+    #[cfg(feature = "win32")]
     sepl_win::install();
+    #[cfg(not(feature = "win32"))]
+    sepl_egui::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
     let mut bytecode = false;
