@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.9 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.10 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3584,8 +3584,8 @@ class Interpreter:
                 elif isinstance(sizer, wx.BoxSizer) and sizer.GetOrientation() == wx.VERTICAL:
                     sizer.Add(w, 0, expand, 4)
                 else:
-                    w.SetMinSize((240, -1))
-                    sizer.Add(w, 0, plain, 4)
+                    w.SetMinSize((120, -1))
+                    sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -6634,7 +6634,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.9"
+SEPL_VERSION = "0.4.10"
 
 
 def _main():
