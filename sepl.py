@@ -144,6 +144,8 @@ KEYWORDS = {
     # database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
+    "update", "delete", "where", "record", "records",
+    "integer", "decimal", "date", "primary",
     # common
     "with", "default", "value", "current", "directory",
     # output colors and screen
@@ -1087,6 +1089,7 @@ class InsertRow(Node):
 class FindAll(Node):
     table: str
     database: str
+    cond: Optional[Node] = None
 
 
 @dataclass
@@ -1118,6 +1121,34 @@ class SafeInsert(Node):
     database: str
     fields: List[str]
     values: List[Node]
+
+
+@dataclass
+class AddColumn(Node):
+    table: str
+    database: str
+    name: str
+    coltype: str
+    primary_key: bool
+
+
+@dataclass
+class UpdateRows(Node):
+    table: str
+    database: str
+    sets: List[Tuple[str, Node, Optional[Node]]]
+
+
+@dataclass
+class DeleteRows(Node):
+    table: str
+    database: str
+    cond: Optional[Node]
+
+
+@dataclass
+class CloseDatabase(Node):
+    name: str
 
 
 # ============================================================================
@@ -1265,9 +1296,21 @@ class Parser:
                 return Cls(line)
             if kw == "close":
                 self.advance()
-                self.consume_keyword("the", "window")
+                if self.match_keyword("the"):
+                    self.advance()
+                    if self.match_keyword("database"):
+                        self.advance()
+                        name = self.expect("IDENT").value
+                        return CloseDatabase(line, name)
+                    self.consume_keyword("window")
+                    name = self.expect("IDENT").value
+                    return CloseWindow(line, name)
+                if self.match_keyword("menu"):
+                    self.advance()
+                    name = self.expect("IDENT").value
+                    return MenuClear(line, name)
                 name = self.expect("IDENT").value
-                return CloseWindow(line, name)
+                return CloseDatabase(line, name)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -1356,6 +1399,8 @@ class Parser:
                 return self.parse_when()
             if kw == "find":
                 return self.parse_find()
+            if kw == "open":
+                return self.parse_expression()
             if kw == "write":
                 self.advance()
                 value = self.parse_expression()
@@ -1376,6 +1421,10 @@ class Parser:
                 return self.parse_constructor()
             if kw == "query":
                 return self.parse_query_statement()
+            if kw == "update":
+                return self.parse_update()
+            if kw == "delete":
+                return self.parse_delete()
             if kw == "write":
                 self.advance()
                 value = self.parse_expression()
@@ -1771,12 +1820,23 @@ class Parser:
             if self.peek().type == "INDENT":
                 self.advance()
                 while self.peek().type not in ("DEDENT", "EOF"):
-                    if self.match_keyword("add", "a"):
-                        self.consume_keyword("add", "a")
-                        coltype = self.advance().value
+                    if self.match_keyword("add"):
+                        self.advance()
+                        if self.match_keyword("a"):
+                            self.advance()
+                        elif self.match_keyword("an"):
+                            self.advance()
+                        coltype = self.advance().value.lower()
                         self.consume_keyword("column", "called")
                         cname = self.expect("IDENT").value
-                        columns.append((coltype, cname))
+                        pk = False
+                        if self.match_keyword("as"):
+                            self.advance()
+                            if self.match_keyword("the"):
+                                self.advance()
+                            self.consume_keyword("primary", "key")
+                            pk = True
+                        columns.append((coltype, cname, pk))
                     else:
                         self.advance()
                 if self.peek().type == "DEDENT":
@@ -1818,6 +1878,37 @@ class Parser:
             self.consume_keyword("to")
             dvar = self.expect("IDENT").value
             return DictAddEntry(line, k, v, dvar)
+        if self.match_keyword("a") or self.match_keyword("an"):
+            save = self.pos
+            self.advance()
+            if self.peek().type in ("IDENT", "KEYWORD") \
+                    and str(self.peek().value).lower() in (
+                        "text", "number", "integer", "decimal",
+                        "boolean", "date") \
+                    and self.peek(1).type == "KEYWORD" \
+                    and str(self.peek(1).value).lower() == "column":
+                coltype = str(self.advance().value).lower()
+                self.consume_keyword("column")
+                if self.match_keyword("called"):
+                    self.consume_keyword("called")
+                cname = self.expect("IDENT").value
+                pk = False
+                if self.match_keyword("as"):
+                    self.advance()
+                    if self.match_keyword("the"):
+                        self.advance()
+                    self.consume_keyword("primary", "key")
+                    pk = True
+                self.consume_keyword("to")
+                if self.match_keyword("the"):
+                    self.advance()
+                    self.consume_keyword("table")
+                table = self.expect("IDENT").value
+                self.consume_keyword("in")
+                db = self.expect("IDENT").value
+                return AddColumn(line, table, db, cname, coltype, pk)
+            self.pos = save
+
         if self.peek().type in ("STRING", "NUMBER", "IDENT"):
             save = self.pos
             try:
@@ -2057,8 +2148,16 @@ class Parser:
                 return ListAddRow(line, values, target)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
+                record_form = False
+                if self.match_keyword("record"):
+                    self.advance()
+                    self.consume_keyword("to")
+                    record_form = True
                 table = self.advance().value
-                self.consume_keyword("to")
+                if record_form:
+                    self.consume_keyword("in")
+                else:
+                    self.consume_keyword("to")
                 db = self.expect("IDENT").value
                 # Inline with-clause: add a new users to db with userName = "...", userAge = 25
                 if self.match_keyword("with"):
@@ -2078,6 +2177,8 @@ class Parser:
                     return SafeInsert(line, table, db, fields, vals)
                 # Indented set-block: capture following indented `set field to expr` lines
                 values = []
+                if self.peek().type == "OP" and self.peek().value == ":":
+                    self.advance()
                 if self.peek().type == "INDENT":
                     self.advance()
                     while self.peek().type not in ("DEDENT", "EOF"):
@@ -2086,6 +2187,12 @@ class Parser:
                             self.advance()
                             fname = self.advance().value
                             self.consume_keyword("to")
+                            val_expr = self.parse_expression()
+                            values.append((fname, val_expr))
+                        elif self.peek().type == "IDENT" \
+                                and self.peek(1).type == "OP" and self.peek(1).value == "=":
+                            fname = self.advance().value
+                            self.advance()
                             val_expr = self.parse_expression()
                             values.append((fname, val_expr))
                         else:
@@ -2352,10 +2459,21 @@ class Parser:
         self.consume_keyword("find")
         if self.match_keyword("all"):
             self.consume_keyword("all")
-            table = self.advance().value
-            self.consume_keyword("in")
-            db = self.expect("IDENT").value
-            return FindAll(line, table, db)
+            if self.match_keyword("records"):
+                self.advance()
+                self.consume_keyword("in")
+                table = self.expect("IDENT").value
+                self.consume_keyword("in")
+                db = self.expect("IDENT").value
+            else:
+                table = self.advance().value
+                self.consume_keyword("in")
+                db = self.expect("IDENT").value
+            cond = None
+            if self.match_keyword("where"):
+                self.advance()
+                cond = self.parse_expression()
+            return FindAll(line, table, db, cond)
         if self.match_keyword("the"):
             self.consume_keyword("the")
             table = self.advance().value
@@ -2383,6 +2501,86 @@ class Parser:
         self.consume_keyword("give", "it", "a", "property", "called")
         name = self.expect("IDENT").value
         return Assign(line, "__property__", Literal(line, name))
+
+    def parse_update(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("update")
+        all_records = False
+        if self.match_keyword("all"):
+            self.advance()
+            self.consume_keyword("records")
+            self.consume_keyword("in")
+            all_records = True
+        table = self.advance().value
+        self.consume_keyword("in")
+        db = self.expect("IDENT").value
+        sets = []
+        if self.peek().type == "OP" and self.peek().value == ":":
+            self.advance()
+            if self.peek().type == "INDENT":
+                self.advance()
+                while self.peek().type not in ("DEDENT", "EOF"):
+                    if self.match_keyword("set"):
+                        self.advance()
+                        fname = self.expect("IDENT").value
+                        self.expect("OP", "=")
+                        val = self.parse_expression()
+                        cond = None
+                        if self.match_keyword("where"):
+                            self.advance()
+                            cond = self.parse_expression()
+                        sets.append((fname, val, cond))
+                    else:
+                        while self.peek().type not in ("DEDENT", "EOF"):
+                            self.advance()
+                            if self.peek().type in ("DEDENT", "EOF"):
+                                break
+                if self.peek().type == "DEDENT":
+                    self.advance()
+        else:
+            if self.match_keyword("set"):
+                self.advance()
+            fname = self.expect("IDENT").value
+            self.expect("OP", "=")
+            val = self.parse_expression()
+            cond = None
+            if self.match_keyword("where"):
+                self.advance()
+                cond = self.parse_expression()
+            sets.append((fname, val, cond))
+        if not all_records and all(cond is None for _, _, cond in sets):
+            raise SEPLParseError(
+                "An update needs a 'where' condition — use "
+                "'update all records in <table> in <db>' to change every record",
+                line)
+        return UpdateRows(line, table, db, sets)
+
+    def parse_delete(self) -> Node:
+        line = self.peek().line
+        self.consume_keyword("delete")
+        all_records = False
+        if self.match_keyword("all"):
+            self.advance()
+            self.consume_keyword("records")
+            all_records = True
+        else:
+            if self.match_keyword("record"):
+                self.advance()
+            self.consume_keyword("records")
+        self.consume_keyword("from")
+        table = self.advance().value
+        self.consume_keyword("in")
+        db = self.expect("IDENT").value
+        cond = None
+        if self.match_keyword("where"):
+            self.advance()
+            cond = self.parse_expression()
+        if not all_records and cond is None:
+            raise SEPLParseError(
+                "A delete needs a 'where' condition — use "
+                "'delete all records from <table> in <db>' to remove every record",
+                line)
+        return DeleteRows(line, table, db, cond)
 
     def parse_query_statement(self) -> Node:
         line = self.peek().line
@@ -2533,7 +2731,10 @@ class Parser:
         expr = self.parse_primary()
         while self.peek().type == "PUNCT" and self.peek().value == ".":
             self.advance()
-            attr = self.expect("IDENT").value
+            if self.peek().type in ("IDENT", "KEYWORD"):
+                attr = self.advance().value
+            else:
+                attr = self.expect("IDENT").value
             if self.peek().type == "OP" and self.peek().value == "(":
                 args, kwargs = self._parse_call_arguments()
                 expr = MethodCall(expr.line, expr, attr, args, kwargs=kwargs)
@@ -2717,14 +2918,25 @@ class Parser:
             return Identifier(line, "item")
         if tok.type == "KEYWORD" and tok.value == "number":
             self.advance()
-            self.consume_keyword("of", "items", "in")
+            self.consume_keyword("of")
+            if self.match_keyword("items"):
+                self.advance()
+            elif self.match_keyword("records"):
+                self.advance()
+            elif self.match_keyword("rows"):
+                self.advance()
+            self.consume_keyword("in")
             target = self.parse_primary()
             return ListCount(line, target)
         if tok.type == "KEYWORD" and tok.value == "open":
             self.advance()
             self.consume_keyword("the", "database")
             path = self.parse_expression()
-            return OpenDatabase(line, path, "")
+            name = ""
+            if self.match_keyword("as"):
+                self.advance()
+                name = self.expect("IDENT").value
+            return OpenDatabase(line, path, name)
         if tok.type == "KEYWORD" and tok.value == "find":
             return self.parse_find()
         if tok.type == "KEYWORD" and tok.value == "keys":
@@ -2779,6 +2991,20 @@ class StopLoopSignal(Exception):
 
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _db_col_type(ctype: str) -> str:
+    return {
+        "text": "TEXT",
+        "number": "NUMERIC",
+        "integer": "INTEGER",
+        "int": "INTEGER",
+        "decimal": "REAL",
+        "float": "REAL",
+        "boolean": "INTEGER",
+        "bool": "INTEGER",
+        "date": "TEXT",
+    }.get(ctype, "TEXT")
 
 
 def _safe_ident(name: str, line: int) -> str:
@@ -4287,8 +4513,9 @@ class Interpreter:
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.name, node.line)
             cols_sql = ", ".join(
-                f"{_safe_ident(cname, node.line)} {'INTEGER' if ctype == 'number' else 'TEXT'}"
-                for ctype, cname in node.columns
+                f"{_safe_ident(cname, node.line)} {_db_col_type(ctype)}"
+                f"{' PRIMARY KEY' if pk else ''}"
+                for ctype, cname, pk in node.columns
             )
             conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
             conn.commit()
@@ -4314,6 +4541,47 @@ class Interpreter:
                 vals
             )
             conn.commit()
+        elif isinstance(node, AddColumn):
+            conn = self._get_db(node.database, env)
+            conn.execute(
+                f"ALTER TABLE {_safe_ident(node.table, node.line)} "
+                f"ADD COLUMN {_safe_ident(node.name, node.line)} "
+                f"{_db_col_type(node.coltype)}"
+                f"{' PRIMARY KEY' if node.primary_key else ''}")
+            conn.commit()
+        elif isinstance(node, UpdateRows):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            for fname, val_expr, cond in node.sets:
+                rowids = self._matching_rowids(conn, node.table, cond, env, node.line)
+                if not rowids:
+                    continue
+                val = self.eval(val_expr, env)
+                marks = ", ".join("?" for _ in rowids)
+                conn.execute(
+                    f"UPDATE {tname} SET {_safe_ident(fname, node.line)} = ? "
+                    f"WHERE rowid IN ({marks})",
+                    [val] + rowids)
+            conn.commit()
+        elif isinstance(node, DeleteRows):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            rowids = self._matching_rowids(conn, node.table, node.cond, env, node.line)
+            if rowids:
+                marks = ", ".join("?" for _ in rowids)
+                conn.execute(f"DELETE FROM {tname} WHERE rowid IN ({marks})", rowids)
+            conn.commit()
+        elif isinstance(node, CloseDatabase):
+            if node.name in self.databases:
+                self.databases.pop(node.name)
+                if self.last_database == node.name:
+                    self.last_database = next(iter(self.databases), None)
+            elif node.name in self.windows:
+                win = self._find_window(node.name)
+                win.Destroy()
+            else:
+                raise SEPLRuntimeError(
+                    f"'{node.name}' is not an open database", node.line)
         elif isinstance(node, ParameterisedQuery):
             conn = self._get_db(node.database, env)
             sql = self._to_text(self.eval(node.sql, env))
@@ -4330,9 +4598,8 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
-            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
-            cols = [d[0] for d in cur.description]
-            env["queryResult"] = [dict(zip(cols, r)) for r in cur.fetchall()]
+            rows = self._find_all_rows(conn, node, env)
+            env["queryResult"] = rows
         elif isinstance(node, FindOne):
             conn = self._get_db(node.database, env)
             val = self.eval(node.value, env)
@@ -4389,6 +4656,44 @@ class Interpreter:
                 cdef.methods.append(m)
         if cdef.constructor is None and parent.constructor is not None:
             cdef.constructor = parent.constructor
+
+    def _find_all_rows(self, conn: sqlite3.Connection, node: "FindAll",
+                       env: Dict[str, Any]) -> List[Dict[str, Any]]:
+        cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        if node.cond is None:
+            return rows
+        out = []
+        for row in rows:
+            row_env = dict(env)
+            row_env.update(row)
+            if self.eval(node.cond, row_env):
+                out.append(row)
+        return out
+
+    def _matching_rowids(self, conn: sqlite3.Connection, table: str,
+                         cond: Optional[Node], env: Dict[str, Any],
+                         line: int) -> List[int]:
+        cur = conn.execute(
+            f"SELECT rowid AS __sepl_rowid__, * FROM {_safe_ident(table, line)}")
+        cols = [d[0] for d in cur.description]
+        out = []
+        for r in cur.fetchall():
+            row = dict(zip(cols, r))
+            rid = row.get("__sepl_rowid__")
+            if rid is None:
+                continue
+            if cond is None:
+                out.append(rid)
+                continue
+            row_env = dict(env)
+            for k, v in row.items():
+                if k != "__sepl_rowid__":
+                    row_env[k] = v
+            if self.eval(cond, row_env):
+                out.append(rid)
+        return out
 
     def _get_db(self, name: str, env: Dict[str, Any]) -> sqlite3.Connection:
         if name == "__current_db__":
@@ -5320,6 +5625,17 @@ class Interpreter:
             obj = self.eval(node.obj, env)
             if isinstance(obj, PyModule):
                 return obj.get_attr(node.attr)
+            if isinstance(obj, list):
+                if node.attr == "count":
+                    return len(obj)
+                if node.attr == "isEmpty":
+                    return len(obj) == 0
+                if node.attr == "first":
+                    return obj[0] if obj else None
+                if node.attr == "last":
+                    return obj[-1] if obj else None
+            if isinstance(obj, dict) and node.attr == "isEmpty":
+                return len(obj) == 0
             if isinstance(obj, dict) and node.attr in obj:
                 return obj[node.attr]
             if isinstance(obj, SEPLObject):
@@ -5332,18 +5648,22 @@ class Interpreter:
             raise SEPLRuntimeError(f"Attribute '{node.attr}' not found", node.line)
         if isinstance(node, OpenDatabase):
             path = self.eval(node.path, env)
-            conn = sqlite3.connect(path)
-            conn.execute("PRAGMA foreign_keys = ON")
+            try:
+                conn = sqlite3.connect(path)
+                conn.execute("PRAGMA foreign_keys = ON")
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(
+                    f"Cannot open database '{path}': {e}", node.line)
             conn.commit()
-            self.databases["__anon__"] = conn
-            self.last_database = "__anon__"
+            key = node.var_name or "__anon__"
+            self.databases[key] = conn
+            self.last_database = key
+            if node.var_name:
+                env[node.var_name] = conn
             return conn
         if isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
-            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
-            cols = [d[0] for d in cur.description]
-            rows = cur.fetchall()
-            return [dict(zip(cols, r)) for r in rows]
+            return self._find_all_rows(conn, node, env)
         raise SEPLRuntimeError(
             f"Cannot evaluate node {type(node).__name__}", node.line
         )

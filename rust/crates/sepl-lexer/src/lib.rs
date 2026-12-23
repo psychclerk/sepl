@@ -85,6 +85,8 @@ pub const KEYWORDS: &[&str] = &[
     // database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
+    "update", "delete", "where", "record", "records",
+    "integer", "decimal", "date", "primary",
     // common
     "with", "default", "value", "current", "directory",
     // output colors and screen

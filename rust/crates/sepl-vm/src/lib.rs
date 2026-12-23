@@ -64,6 +64,17 @@ fn db_err(e: rusqlite::Error, line: usize) -> SeplError {
     rt(format!("Database error: {}", e), line)
 }
 
+fn sql_col_type(ty: &str) -> &'static str {
+    match ty {
+        "text" => "TEXT",
+        "integer" | "int" => "INTEGER",
+        "decimal" | "float" => "REAL",
+        "boolean" | "bool" => "INTEGER",
+        "date" => "TEXT",
+        _ => "NUMERIC",
+    }
+}
+
 impl Interpreter {
     pub fn new() -> Self {
         Interpreter {
@@ -460,18 +471,35 @@ impl Interpreter {
                 Err(rt(format!("'{}' is not a list or dictionary", name), *line))
             }
             Stmt::CreateProgram { .. } => Ok(Value::Nothing),
-            Stmt::OpenDatabase { path, line, .. } => {
-                self.open_database(path, env, *line)?;
+            Stmt::OpenDatabase { name, path, line } => {
+                let v = self.open_database(path, env, *line)?;
+                if let Value::Db(h) = &v {
+                    if !name.is_empty() {
+                        self.databases.borrow_mut().insert(name.clone(), h.clone());
+                        *self.current_db.borrow_mut() = Some(h.name.clone());
+                        env.insert(name.clone(), v.clone());
+                    }
+                }
                 Ok(Value::Nothing)
             }
             Stmt::CreateTable { table, db, columns, line } => {
                 let conn = self.db_conn(db, *line)?;
                 let cols: Vec<String> = columns.iter()
-                    .map(|(name, ty)| format!("{} {}", name,
-                        if ty == "text" { "TEXT" } else { "REAL" }))
+                    .map(|(name, ty, pk)| format!("{} {}{}",
+                        name, sql_col_type(ty),
+                        if *pk { " PRIMARY KEY" } else { "" }))
                     .collect();
                 conn.borrow_mut()
                     .execute(&format!("CREATE TABLE IF NOT EXISTS {} ({})", table, cols.join(", ")), [])
+                    .map_err(|e| db_err(e, *line))?;
+                Ok(Value::Nothing)
+            }
+            Stmt::AddColumn { table, db, name, ty, primary_key, line } => {
+                let conn = self.db_conn(db, *line)?;
+                conn.borrow_mut()
+                    .execute(&format!("ALTER TABLE {} ADD COLUMN {} {}{}",
+                        table, name, sql_col_type(ty),
+                        if *primary_key { " PRIMARY KEY" } else { "" }), [])
                     .map_err(|e| db_err(e, *line))?;
                 Ok(Value::Nothing)
             }
@@ -502,8 +530,12 @@ impl Interpreter {
                 self.globals.borrow_mut().insert("queryResult".into(), Value::list(rows));
                 Ok(Value::Nothing)
             }
-            Stmt::FindAll { table, db, line } => {
-                self.find_all(table, db, *line)
+            Stmt::FindAll { table, db, cond, line } => {
+                let conn = self.db_conn(db, *line)?;
+                let rows = read_rows(&conn, &format!("SELECT * FROM {}", table), &[], *line)?;
+                let rows = self.filter_rows(rows, cond.as_ref(), env, *line)?;
+                self.globals.borrow_mut().insert("queryResult".into(), Value::list(rows));
+                Ok(Value::Nothing)
             }
             Stmt::UpdateRow { table, field, value, line } => {
                 let db_name = self.current_db.borrow().clone()
@@ -514,6 +546,55 @@ impl Interpreter {
                     .execute(&format!("UPDATE {} SET {} = ?", table, field), params_from(&[v]))
                     .map_err(|e| db_err(e, *line))?;
                 Ok(Value::Nothing)
+            }
+            Stmt::UpdateRows { table, db, sets, line } => {
+                let conn = self.db_conn(db, *line)?;
+                for (f, v, cond) in sets {
+                    let rowids = self.matching_rowids(&conn, table, cond.as_ref(), env, *line)?;
+                    if rowids.is_empty() { continue; }
+                    let val = self.eval(v, env)?;
+                    let placeholders: Vec<&str> = rowids.iter().map(|_| "?").collect();
+                    let mut params = vec![val];
+                    params.extend(rowids.iter().map(|r| Value::Int(*r)));
+                    conn.borrow_mut()
+                        .execute(&format!("UPDATE {} SET {} = ? WHERE rowid IN ({})",
+                            table, f, placeholders.join(", ")), params_from(&params))
+                        .map_err(|e| db_err(e, *line))?;
+                }
+                Ok(Value::Nothing)
+            }
+            Stmt::DeleteRows { table, db, cond, line } => {
+                let conn = self.db_conn(db, *line)?;
+                let rowids = self.matching_rowids(&conn, table, cond.as_ref(), env, *line)?;
+                if !rowids.is_empty() {
+                    let placeholders: Vec<&str> = rowids.iter().map(|_| "?").collect();
+                    let params: Vec<Value> = rowids.iter().map(|r| Value::Int(*r)).collect();
+                    conn.borrow_mut()
+                        .execute(&format!("DELETE FROM {} WHERE rowid IN ({})",
+                            table, placeholders.join(", ")), params_from(&params))
+                        .map_err(|e| db_err(e, *line))?;
+                }
+                Ok(Value::Nothing)
+            }
+            Stmt::CloseDatabase { name, line } => {
+                let lower = name.to_ascii_lowercase();
+                let removed = { self.databases.borrow_mut().remove(name.as_str()) };
+                let removed = if removed.is_some() { removed }
+                    else { self.databases.borrow_mut().remove(&lower) };
+                match removed {
+                    Some(_) => Ok(Value::Nothing),
+                    None => {
+                        if gui_host::host_installed() {
+                            let synth = Stmt::CloseWindow { name: name.clone(), line: *line };
+                            gui_host::execute_gui(self, &synth, env)?;
+                            Ok(Value::Nothing)
+                        } else {
+                            Err(rt(format!("'{}' is not an open database", name), *line)
+                                .with_code("E2100",
+                                    Some("Open it first: open the database \"...\"")))
+                        }
+                    }
+                }
             }
             Stmt::CreateObject { cls, var, args, kwargs, line } => {
                 let cdef_rc = self.classes.borrow().get(cls).cloned().ok_or_else(|| {
@@ -720,8 +801,19 @@ impl Interpreter {
                 }
                 Ok(Value::Nothing)
             }
-            Expr::FindAllExpr { table, db, line } => self.find_all(table, db, *line),
-            Expr::OpenDbExpr { path, line } => self.open_database(path, env, *line),
+            Expr::FindAllExpr { table, db, cond, line } => {
+                let conn = self.db_conn(db, *line)?;
+                let rows = read_rows(&conn, &format!("SELECT * FROM {}", table), &[], *line)?;
+                let rows = self.filter_rows(rows, cond.as_deref(), env, *line)?;
+                Ok(Value::list(rows))
+            }
+            Expr::OpenDbExpr { path, alias, line } => {
+                let v = self.open_database(path, env, *line)?;
+                if let (Value::Db(h), Some(a)) = (&v, alias) {
+                    self.databases.borrow_mut().insert(a.clone(), h.clone());
+                }
+                Ok(v)
+            }
             Expr::FileRead { path, line } => {
                 let p = self.eval(path, env)?.to_text();
                 std::fs::read_to_string(&p).map(Value::Str).map_err(|e| {
@@ -926,6 +1018,73 @@ impl Interpreter {
         let conn = self.db_conn(db, line)?;
         let rows = read_rows(&conn, &format!("SELECT * FROM {}", table), &[], line)?;
         Ok(Value::list(rows))
+    }
+
+    /// Evaluate a `where` condition against each record, with the record's
+    /// fields bound as variables. Records that keep the condition are returned.
+    fn filter_rows(&self, rows: Vec<Value>, cond: Option<&Expr>,
+                   env: &mut Vars, line: usize) -> PResult<Vec<Value>> {
+        let cond = match cond {
+            None => return Ok(rows),
+            Some(c) => c,
+        };
+        let mut out = Vec::new();
+        for row in rows {
+            let mut row_env = env.clone();
+            if let Value::Dict(d) = &row {
+                for (k, v) in d.borrow().iter() {
+                    if let Value::Str(kn) = k {
+                        row_env.insert(kn.clone(), v.clone());
+                    }
+                }
+            }
+            if self.eval(cond, &mut row_env)?.truthy() {
+                out.push(row);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Rowids of the records matching a `where` condition (all records when
+    /// the condition is empty). Used by `update` and `delete`.
+    fn matching_rowids(&self, conn: &Rc<RefCell<rusqlite::Connection>>, table: &str,
+                       cond: Option<&Expr>, env: &mut Vars, line: usize) -> PResult<Vec<i64>> {
+        let rows = read_rows(conn, &format!("SELECT rowid AS __sepl_rowid__, * FROM {}", table), &[], line)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let rid = match &row {
+                Value::Dict(d) => {
+                    let db = d.borrow();
+                    db.iter()
+                        .find(|(k, _)| matches!(k, Value::Str(s) if s == "__sepl_rowid__"))
+                        .and_then(|(_, v)| v.as_f64())
+                        .map(|f| f as i64)
+                }
+                _ => None,
+            };
+            let rid = match rid {
+                Some(r) => r,
+                None => continue,
+            };
+            let keep = match cond {
+                None => true,
+                Some(c) => {
+                    let mut row_env = env.clone();
+                    if let Value::Dict(d) = &row {
+                        for (k, v) in d.borrow().iter() {
+                            if let Value::Str(kn) = k {
+                                row_env.insert(kn.clone(), v.clone());
+                            }
+                        }
+                    }
+                    self.eval(c, &mut row_env)?.truthy()
+                }
+            };
+            if keep {
+                out.push(rid);
+            }
+        }
+        Ok(out)
     }
 
     // ------------------------------------------------------------- calls
@@ -1279,9 +1438,23 @@ impl Interpreter {
                         return Ok(v.clone());
                     }
                 }
+                if attr == "isEmpty" {
+                    return Ok(Value::Bool(d.borrow().is_empty()));
+                }
+                if attr == "count" {
+                    return Ok(Value::Int(d.borrow().len() as i64));
+                }
                 Err(rt(format!("The dictionary has no key '{}'", attr), line)
                     .with_code("E2000", None))
             }
+            Value::List(l) => match attr {
+                "count" => Ok(Value::Int(l.borrow().len() as i64)),
+                "isEmpty" => Ok(Value::Bool(l.borrow().is_empty())),
+                "first" => Ok(l.borrow().first().cloned().unwrap_or(Value::Nothing)),
+                "last" => Ok(l.borrow().last().cloned().unwrap_or(Value::Nothing)),
+                _ => Err(rt(format!("A list has no property '{}'", attr), line)
+                    .with_code("E2000", Some("Use count, first, last or isEmpty"))),
+            },
             #[cfg(feature = "bridge")]
             Value::Py(p) => {
                 let b = self.bridge.as_ref().ok_or_else(|| {

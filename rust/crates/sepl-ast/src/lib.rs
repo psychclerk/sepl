@@ -54,8 +54,8 @@ pub enum Expr {
     FirstItemIn { list: String, line: usize },                       // first item in L
     KeysOf { target: Box<Expr>, line: usize },                       // keys of D
     ValuesOf { target: Box<Expr>, line: usize },                     // values of D
-    FindAllExpr { table: String, db: String, line: usize },          // find all T in DB
-    OpenDbExpr { path: Box<Expr>, line: usize },                     // open the database "p"
+    FindAllExpr { table: String, db: String, cond: Option<Box<Expr>>, line: usize },          // find all [records in] T in DB [where C]
+    OpenDbExpr { path: Box<Expr>, alias: Option<String>, line: usize },                     // open the database "p" [as A]
     FileRead { path: Box<Expr>, line: usize },                       // read the file "p"
     AskDialog { kind: String, prompt: Box<Expr>, choices: Option<Box<Expr>>, line: usize }, // ask <dialog kind> saying ...
     AskConsole { prompt: Box<Expr>, line: usize },                   // ask "prompt" (console)
@@ -128,11 +128,15 @@ pub enum Stmt {
     CreateProgram { name: String, line: usize },
     // ---- database ----
     OpenDatabase { name: String, path: Expr, line: usize },
-    CreateTable { table: String, db: String, columns: Vec<(String, String)>, line: usize },
+    CreateTable { table: String, db: String, columns: Vec<(String, String, bool)>, line: usize },
+    AddColumn { table: String, db: String, name: String, ty: String, primary_key: bool, line: usize },
     InsertRow { table: String, db: String, fields: Vec<(String, Expr)>, line: usize },
     Query { db: String, sql: Expr, params: Option<Vec<Expr>>, line: usize },
-    FindAll { table: String, db: String, line: usize },
+    FindAll { table: String, db: String, cond: Option<Expr>, line: usize },
     UpdateRow { table: String, field: String, value: Expr, line: usize },
+    UpdateRows { table: String, db: String, sets: Vec<(String, Expr, Option<Expr>)>, line: usize },
+    DeleteRows { table: String, db: String, cond: Option<Expr>, line: usize },
+    CloseDatabase { name: String, line: usize },
     // ---- GUI: creation ----
     CreateWindow { name: String, line: usize },
     CreateLayout { kind: String, name: String, parent: Option<String>, line: usize },
@@ -483,10 +487,90 @@ impl Parser {
                 }
                 "find" => {
                     self.advance();
+                    if self.eat_kw("all") {
+                        let records_form = self.eat_kw("records");
+                        if records_form { self.expect_kw("in")?; }
+                        let table = self.expect_name()?.tok.as_text();
+                        self.expect_kw("in")?;
+                        let db = self.expect_name()?.tok.as_text();
+                        let cond = if self.eat_kw("where") {
+                            Some(self.parse_expression()?)
+                        } else { None };
+                        Ok(Stmt::FindAll { table, db, cond, line })
+                    } else {
+                        let table = self.expect_name()?.tok.as_text();
+                        self.expect_kw("in")?;
+                        let db = self.expect_name()?.tok.as_text();
+                        Ok(Stmt::FindAll { table, db, cond: None, line })
+                    }
+                }
+                "update" => {
+                    self.advance();
+                    let all_records = if self.eat_kw("all") {
+                        self.expect_kw("records")?;
+                        self.expect_kw("in")?;
+                        true
+                    } else { false };
                     let table = self.expect_name()?.tok.as_text();
                     self.expect_kw("in")?;
                     let db = self.expect_name()?.tok.as_text();
-                    Ok(Stmt::FindAll { table, db, line })
+                    let mut sets = Vec::new();
+                    if self.op(":") {
+                        self.advance();
+                        if matches!(self.peek().tok, Tok::Indent) {
+                            self.advance();
+                            while !matches!(self.peek().tok, Tok::Dedent | Tok::Eof) {
+                                let _ = self.eat_kw("set");
+                                let f = self.expect_ident()?.tok.as_text();
+                                self.expect_op("=")?;
+                                let v = self.parse_expression()?;
+                                let cond = if self.eat_kw("where") {
+                                    Some(self.parse_expression()?)
+                                } else { None };
+                                sets.push((f, v, cond));
+                            }
+                            if matches!(self.peek().tok, Tok::Dedent) { self.advance(); }
+                        }
+                    } else {
+                        let _ = self.eat_kw("set");
+                        let f = self.expect_ident()?.tok.as_text();
+                        self.expect_op("=")?;
+                        let v = self.parse_expression()?;
+                        let cond = if self.eat_kw("where") {
+                            Some(self.parse_expression()?)
+                        } else { None };
+                        sets.push((f, v, cond));
+                    }
+                    if !all_records && sets.iter().all(|(_, _, c)| c.is_none()) {
+                        return Err(perr(line, 1,
+                            "An update needs a 'where' condition — use 'update all records in <table> in <db>' to change every record",
+                            None));
+                    }
+                    Ok(Stmt::UpdateRows { table, db, sets, line })
+                }
+                "delete" => {
+                    self.advance();
+                    let all_records = if self.eat_kw("all") {
+                        self.expect_kw("records")?;
+                        true
+                    } else {
+                        let _ = self.eat_kw("record");
+                        self.expect_kw("records")?;
+                        false
+                    };
+                    self.expect_kw("from")?;
+                    let table = self.expect_name()?.tok.as_text();
+                    self.expect_kw("in")?;
+                    let db = self.expect_name()?.tok.as_text();
+                    let cond = if self.eat_kw("where") {
+                        Some(self.parse_expression()?)
+                    } else { None };
+                    if !all_records && cond.is_none() {
+                        return Err(perr(line, 1,
+                            "A delete needs a 'where' condition — use 'delete all records from <table> in <db>' to remove every record",
+                            None));
+                    }
+                    Ok(Stmt::DeleteRows { table, db, cond, line })
                 }
                 "change" => {
                     self.advance();
@@ -539,15 +623,23 @@ impl Parser {
                 "close" => {
                     self.advance();
                     if self.eat_kw("the") {
-                        self.expect_kw("window")?;
-                        let name = self.expect_name()?.tok.as_text();
-                        Ok(Stmt::CloseWindow { name, line })
-                    } else {
-                        // close the menu X
-                        self.expect_kw("the")?;
-                        self.expect_kw("menu")?;
+                        if self.kw("database") {
+                            self.advance();
+                            let name = self.expect_name()?.tok.as_text();
+                            Ok(Stmt::CloseDatabase { name, line })
+                        } else {
+                            self.expect_kw("window")?;
+                            let name = self.expect_name()?.tok.as_text();
+                            Ok(Stmt::CloseWindow { name, line })
+                        }
+                    } else if self.kw("menu") {
+                        self.advance();
                         let menu = self.expect_name()?.tok.as_text();
                         Ok(Stmt::ClearMenu { menu, line })
+                    } else {
+                        // close <name> — database alias or window, resolved at runtime
+                        let name = self.expect_name()?.tok.as_text();
+                        Ok(Stmt::CloseDatabase { name, line })
                     }
                 }
                 "cancel" => {
@@ -971,10 +1063,14 @@ impl Parser {
         self.expect_kw("the")?;
         self.expect_kw("database")?;
         let path = self.parse_expression()?;
-        let name = match &path {
-            Expr::Str(s, _) => s.split('/').last().unwrap_or(s)
-                .trim_end_matches(".db").to_string(),
-            _ => String::new(),
+        let name = if self.eat_kw("as") {
+            self.expect_name()?.tok.as_text()
+        } else {
+            match &path {
+                Expr::Str(s, _) => s.split('/').last().unwrap_or(s)
+                    .trim_end_matches(".db").to_string(),
+                _ => String::new(),
+            }
         };
         Ok(Stmt::OpenDatabase { name, path, line })
     }
@@ -1123,14 +1219,26 @@ impl Parser {
             self.advance();
             while !matches!(self.peek().tok, Tok::Dedent | Tok::Eof) {
                 self.expect_kw("add")?;
-                self.expect_kw("a")?;
+                let _ = self.eat_kw("a") || self.eat_kw("an");
                 let ty = if self.eat_kw("text") { "text".to_string() }
                     else if self.eat_kw("number") { "number".to_string() }
+                    else if self.eat_kw("integer") { "integer".to_string() }
+                    else if self.eat_kw("decimal") { "decimal".to_string() }
+                    else if self.eat_kw("boolean") { "boolean".to_string() }
+                    else if self.eat_kw("date") { "date".to_string() }
                     else { return Err(perr(self.peek().line, self.peek().col,
-                        "Column type must be text or number", None)); };
+                        "Column type must be text, integer, decimal, boolean, date or number", None)); };
                 self.expect_kw("column")?;
                 self.expect_kw("called")?;
-                columns.push((self.expect_name()?.tok.as_text(), ty));
+                let cname = self.expect_name()?.tok.as_text();
+                let mut primary_key = false;
+                if self.eat_kw("as") {
+                    self.expect_kw("the")?;
+                    self.expect_kw("primary")?;
+                    self.expect_kw("key")?;
+                    primary_key = true;
+                }
+                columns.push((cname, ty, primary_key));
             }
             if matches!(self.peek().tok, Tok::Dedent) { self.advance(); }
         }
@@ -1151,6 +1259,89 @@ impl Parser {
             self.expect_kw("to")?;
             let dict = self.expect_ident()?.tok.as_text();
             return Ok(Stmt::DictAddEntryS { key, dict, value, line });
+        }
+        // add a/an <type> column called <name> to <table> in <db> [as the primary key]
+        if self.kw("a") || self.kw("an") {
+            let save = self.pos;
+            self.advance();
+            let ty = if self.kw("text") { Some("text".to_string()) }
+                else if self.kw("number") { Some("number".to_string()) }
+                else if self.kw("integer") { Some("integer".to_string()) }
+                else if self.kw("decimal") { Some("decimal".to_string()) }
+                else if self.kw("boolean") { Some("boolean".to_string()) }
+                else if self.kw("date") { Some("date".to_string()) }
+                else { None };
+            if let Some(ty) = ty {
+                self.advance();
+                if self.kw("column") && self.peek2().tok.kw_is("called") {
+                    self.advance();
+                    self.advance();
+                    let cname = self.expect_name()?.tok.as_text();
+                    let mut primary_key = false;
+                    if self.eat_kw("as") {
+                        self.expect_kw("the")?;
+                        self.expect_kw("primary")?;
+                        self.expect_kw("key")?;
+                        primary_key = true;
+                    }
+                    self.expect_kw("to")?;
+                    if self.eat_kw("the") {
+                        self.expect_kw("table")?;
+                    }
+                    let table = self.expect_name()?.tok.as_text();
+                    self.expect_kw("in")?;
+                    let db = self.expect_name()?.tok.as_text();
+                    return Ok(Stmt::AddColumn { table, db, name: cname, ty, primary_key, line });
+                }
+            }
+            self.pos = save;
+        }
+        // add a new record to <table> in <db> with f = v, ...
+        if self.kw("a") && self.peek2().tok.kw_is("new") {
+            self.advance();
+            self.advance();
+            let mut record_form = false;
+            if self.kw("record") {
+                self.advance();
+                self.expect_kw("to")?;
+                record_form = true;
+            }
+            let table = self.expect_name()?.tok.as_text();
+            if record_form {
+                self.expect_kw("in")?;
+            } else {
+                self.expect_kw("to")?;
+            }
+            let db = self.expect_name()?.tok.as_text();
+            let mut fields = Vec::new();
+            if self.eat_kw("with") {
+                loop {
+                    let f = self.expect_name()?.tok.as_text();
+                    self.expect_op("=")?;
+                    let v = self.parse_expression()?;
+                    fields.push((f, v));
+                    if self.punct(",") { self.advance(); } else { break; }
+                }
+                return Ok(Stmt::InsertRow { table, db, fields, line });
+            }
+            if self.op(":") { self.advance(); }
+            if matches!(self.peek().tok, Tok::Indent) {
+                self.advance();
+                while !matches!(self.peek().tok, Tok::Dedent | Tok::Eof) {
+                    let _ = self.eat_kw("set");
+                    let f = self.expect_name()?.tok.as_text();
+                    if self.eat_kw("to") {
+                        let v = self.parse_expression()?;
+                        fields.push((f, v));
+                    } else {
+                        self.expect_op("=")?;
+                        let v = self.parse_expression()?;
+                        fields.push((f, v));
+                    }
+                }
+                if matches!(self.peek().tok, Tok::Dedent) { self.advance(); }
+            }
+            return Ok(Stmt::InsertRow { table, db, fields, line });
         }
         // add a new <table> to <db> with f = v, ...
         if self.kw("a") && self.peek2().tok.kw_is("new") {
@@ -1781,20 +1972,29 @@ impl Parser {
                     self.expect_kw("the")?;
                     self.expect_kw("database")?;
                     let path = self.parse_expression()?;
-                    Ok(Expr::OpenDbExpr { path: Box::new(path), line })
+                    let alias = if self.eat_kw("as") {
+                        Some(self.expect_name()?.tok.as_text())
+                    } else { None };
+                    Ok(Expr::OpenDbExpr { path: Box::new(path), alias, line })
                 }
                 "find" => {
                     self.advance();
                     self.expect_kw("all")?;
+                    let records_form = self.eat_kw("records");
+                    if records_form { self.expect_kw("in")?; }
                     let table = self.expect_name()?.tok.as_text();
                     self.expect_kw("in")?;
                     let db = self.expect_name()?.tok.as_text();
-                    Ok(Expr::FindAllExpr { table, db, line })
+                    let cond = if self.eat_kw("where") {
+                        Some(Box::new(self.parse_expression()?))
+                    } else { None };
+                    Ok(Expr::FindAllExpr { table, db, cond, line })
                 }
                 "number" => {
                     self.advance();
                     self.expect_kw("of")?;
-                    self.expect_kw("items")?;
+                    let _ = self.eat_kw("items") || self.eat_kw("records")
+                        || self.eat_kw("rows");
                     self.expect_kw("in")?;
                     let target = self.parse_postfix_value()?;
                     Ok(Expr::CountIn { target: Box::new(target), line })

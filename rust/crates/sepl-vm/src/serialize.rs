@@ -229,11 +229,15 @@ fn write_expr(w: &mut Writer, e: &Expr) -> Result<(), SeplError> {
             w.u8(15); w.u32(*line as u32);
             write_expr(w, target)?;
         }
-        Expr::FindAllExpr { table, db, line } => {
+        Expr::FindAllExpr { table, db, cond, line } => {
             w.u8(16); w.str(table); w.str(db); w.u32(*line as u32);
+            w.bool(cond.is_some());
+            if let Some(c) = cond { write_expr(w, c)?; }
         }
-        Expr::OpenDbExpr { path, line } => {
+        Expr::OpenDbExpr { path, alias, line } => {
             w.u8(17); w.u32(*line as u32);
+            w.bool(alias.is_some());
+            if let Some(a) = alias { w.str(a); }
             write_expr(w, path)?;
         }
         Expr::FileRead { path, line } => {
@@ -374,10 +378,17 @@ fn read_expr(r: &mut Reader) -> Result<Expr, SeplError> {
             let line = r.u32()? as usize;
             Expr::ValuesOf { target: Box::new(read_expr(r)?), line }
         }
-        16 => Expr::FindAllExpr { table: r.str()?, db: r.str()?, line: r.u32()? as usize },
+        16 => {
+            let table = r.str()?;
+            let db = r.str()?;
+            let line = r.u32()? as usize;
+            let cond = if r.bool()? { Some(Box::new(read_expr(r)?)) } else { None };
+            Expr::FindAllExpr { table, db, cond, line }
+        }
         17 => {
             let line = r.u32()? as usize;
-            Expr::OpenDbExpr { path: Box::new(read_expr(r)?), line }
+            let alias = if r.bool()? { Some(r.str()?) } else { None };
+            Expr::OpenDbExpr { path: Box::new(read_expr(r)?), alias, line }
         }
         18 => {
             let line = r.u32()? as usize;
@@ -622,9 +633,10 @@ fn write_stmt(w: &mut Writer, s: &Stmt) -> Result<(), SeplError> {
         Stmt::CreateTable { table, db, columns, line } => {
             w.u8(31); w.str(table); w.str(db); w.u32(*line as u32);
             w.u32(columns.len() as u32);
-            for (n, t) in columns {
+            for (n, t, pk) in columns {
                 w.str(n);
                 w.str(t);
+                w.bool(*pk);
             }
         }
         Stmt::InsertRow { table, db, fields, line } => {
@@ -644,8 +656,10 @@ fn write_stmt(w: &mut Writer, s: &Stmt) -> Result<(), SeplError> {
                 for e in ps { write_expr(w, e)?; }
             }
         }
-        Stmt::FindAll { table, db, line } => {
+        Stmt::FindAll { table, db, cond, line } => {
             w.u8(34); w.str(table); w.str(db); w.u32(*line as u32);
+            w.bool(cond.is_some());
+            if let Some(c) = cond { write_expr(w, c)?; }
         }
         Stmt::UpdateRow { table, field, value, line } => {
             w.u8(35); w.str(table); w.str(field); w.u32(*line as u32);
@@ -752,6 +766,28 @@ fn write_stmt(w: &mut Writer, s: &Stmt) -> Result<(), SeplError> {
             w.u8(58); w.u32(*line as u32);
             w.bool(name.is_some());
             if let Some(n) = name { w.str(n); }
+        }
+        Stmt::AddColumn { table, db, name, ty, primary_key, line } => {
+            w.u8(59); w.str(table); w.str(db); w.str(name); w.str(ty);
+            w.bool(*primary_key); w.u32(*line as u32);
+        }
+        Stmt::UpdateRows { table, db, sets, line } => {
+            w.u8(60); w.str(table); w.str(db); w.u32(*line as u32);
+            w.u32(sets.len() as u32);
+            for (f, v, c) in sets {
+                w.str(f);
+                write_expr(w, v)?;
+                w.bool(c.is_some());
+                if let Some(c) = c { write_expr(w, c)?; }
+            }
+        }
+        Stmt::DeleteRows { table, db, cond, line } => {
+            w.u8(61); w.str(table); w.str(db); w.u32(*line as u32);
+            w.bool(cond.is_some());
+            if let Some(c) = cond { write_expr(w, c)?; }
+        }
+        Stmt::CloseDatabase { name, line } => {
+            w.u8(62); w.str(name); w.u32(*line as u32);
         }
     }
     Ok(())
@@ -966,7 +1002,8 @@ fn read_stmt(r: &mut Reader) -> Result<Stmt, SeplError> {
             for _ in 0..nc {
                 let n = r.str()?;
                 let t = r.str()?;
-                columns.push((n, t));
+                let pk = r.bool()?;
+                columns.push((n, t, pk));
             }
             Stmt::CreateTable { table, db, columns, line }
         }
@@ -996,7 +1033,13 @@ fn read_stmt(r: &mut Reader) -> Result<Stmt, SeplError> {
             };
             Stmt::Query { db, sql, params, line }
         }
-        34 => Stmt::FindAll { table: r.str()?, db: r.str()?, line: r.u32()? as usize },
+        34 => {
+            let table = r.str()?;
+            let db = r.str()?;
+            let line = r.u32()? as usize;
+            let cond = if r.bool()? { Some(read_expr(r)?) } else { None };
+            Stmt::FindAll { table, db, cond, line }
+        }
         35 => {
             let table = r.str()?;
             let field = r.str()?;
@@ -1114,6 +1157,37 @@ fn read_stmt(r: &mut Reader) -> Result<Stmt, SeplError> {
             let name = if r.bool()? { Some(r.str()?) } else { None };
             Stmt::RunEventLoop { name, line }
         }
+        59 => {
+            let table = r.str()?;
+            let db = r.str()?;
+            let name = r.str()?;
+            let ty = r.str()?;
+            let primary_key = r.bool()?;
+            let line = r.u32()? as usize;
+            Stmt::AddColumn { table, db, name, ty, primary_key, line }
+        }
+        60 => {
+            let table = r.str()?;
+            let db = r.str()?;
+            let line = r.u32()? as usize;
+            let ns = r.u32()? as usize;
+            let mut sets = Vec::with_capacity(ns);
+            for _ in 0..ns {
+                let f = r.str()?;
+                let v = read_expr(r)?;
+                let c = if r.bool()? { Some(read_expr(r)?) } else { None };
+                sets.push((f, v, c));
+            }
+            Stmt::UpdateRows { table, db, sets, line }
+        }
+        61 => {
+            let table = r.str()?;
+            let db = r.str()?;
+            let line = r.u32()? as usize;
+            let cond = if r.bool()? { Some(read_expr(r)?) } else { None };
+            Stmt::DeleteRows { table, db, cond, line }
+        }
+        62 => Stmt::CloseDatabase { name: r.str()?, line: r.u32()? as usize },
         _ => return Err(file_err("Corrupt bytecode file (bad statement)")),
     })
 }

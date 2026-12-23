@@ -1,6 +1,10 @@
 # SEPL-Rust — Implementation Plan (Windows-only, native GUI)
 
-Status: **plan — no code written yet**
+Status: **in active development** — milestones M1-M5 (lexer/parser, tree-walk
+interpreter, Win32 GUI, bytecode VM, editor themes) are implemented and pushed.
+The structured database dialect (open as, typed columns with primary keys,
+find/update/delete with `where`, explicit `close`, `.count`/`.first`/`.isEmpty`
+results) is implemented in both the Rust and Python interpreters.
 Target: a Rust implementation of SEPL for **Windows 10/11 x64**, with a
 **native Win32 GUI**, distributed as a single executable, keeping the
 whole SEPL language surface including a **Python scripting bridge**.

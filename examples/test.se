@@ -498,6 +498,58 @@ for each student in allStudents:
     say "  Student: " + student.studentName
 
 Note that ============================================================
+Note that SECTION 16b: Database - structured dialect
+Note that ============================================================
+
+say "--- Section 16b: Database structured dialect ---"
+
+schoolDb2 = open the database "sepl_test2.db" as schoolDb2
+
+create a table called courses in schoolDb2:
+    add an integer column called courseId as the primary key
+    add a text column called courseName
+    add a decimal column called price
+    add a boolean column called active
+
+add a new record to courses in schoolDb2 with courseName = "Math", price = 9.5, active = true
+add a new record to courses in schoolDb2 with courseName = "Art", price = 4, active = false
+add a new record to courses in schoolDb2:
+    courseName = "Chemistry"
+    price = 7.25
+    active = true
+
+pricey = find all records in courses in schoolDb2 where price > 5
+check(pricey.count == 2, "find where returns matching records")
+check(pricey.first.courseName == "Math", "first property")
+check(pricey.isEmpty == false, "isEmpty property on results")
+
+emptyResult = find all records in courses in schoolDb2 where courseName == "History"
+check(emptyResult.isEmpty == true, "isEmpty on empty result")
+
+allCourses = find all records in courses in schoolDb2
+check(number of records in allCourses == 3, "find all records without where")
+
+update courses in schoolDb2:
+    set price = 10.5 where courseName == "Art"
+
+artCourse = find all records in courses in schoolDb2 where courseName == "Art"
+check(artCourse.first.price == 10.5, "update with where changes one record")
+
+update all records in courses in schoolDb2:
+    set active = true
+
+activeOnes = find all records in courses in schoolDb2 where active == true
+check(activeOnes.count == 3, "update all records changes every record")
+
+add a date column called startDate to courses in schoolDb2
+
+delete records from courses in schoolDb2 where courseName == "Chemistry"
+afterDelete = find all records in courses in schoolDb2
+check(afterDelete.count == 2, "delete with where removes matching records")
+
+close the database schoolDb2
+
+Note that ============================================================
 Note that SECTION 17: Reserved keyword compliance
 Note that ============================================================
 

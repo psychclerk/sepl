@@ -6,7 +6,9 @@ program — including full windowed (GUI) programs — without learning
 complex symbols first.
 
 SEPL is one single Python file (`sepl.py`). If you have Python 3.11
-or newer, you can run SEPL programs today.
+or newer, you can run SEPL programs today. A native Rust version lives in
+`rust/` — it speaks the same language, including the database dialect below,
+and compiles to a single `sepl.exe` (see `docs/SEPL-RUST-PLAN.md`).
 
 ---
 
@@ -303,28 +305,65 @@ baseName("/home/me/note.txt")   # "note.txt"
 
 ## 11. Databases (SQLite)
 
+Databases follow one consistent pattern: every operation names exactly what
+it acts on — the database, the table, or a record — and every operation that
+returns records can be assigned with `=`.
+
 ```
+# Open — either assign the result, or use "as" to name it
 schoolDatabase = open the database "school.db"
+open the database "school.db" as schoolDatabase
 
+# Create a table with typed columns; mark one as the primary key
 create a table called students in schoolDatabase:
+    add an integer column called studentId as the primary key
     add a text column called studentName
-    add a number column called studentAge
+    add an integer column called studentAge
 
-add a new students to schoolDatabase with studentName = "Anika", studentAge = 10
-add a new students to schoolDatabase with studentName = "Rahul", studentAge = 12
+# Column types: text, integer, decimal, boolean, date (and the older "number")
 
-query schoolDatabase with "SELECT * FROM students WHERE studentAge > ?" parameters [10]
-say number of items in queryResult
+# Insert records — inline or as an indented block
+add a new record to students in schoolDatabase with studentName = "Anika", studentAge = 10
+add a new record to students in schoolDatabase:
+    studentName = "Rahul"
+    studentAge = 12
 
-allStudents = find all students in schoolDatabase
-for each student in allStudents:
-    say student.studentName
+# Add a column later
+add a date column called startDate to students in schoolDatabase
 
-change the students.studentAge to 11      # updates the current database
+# Find — assign the result; a "where" clause filters the records
+queryResult = find all records in students in schoolDatabase where studentAge > 10
+say queryResult.count                # number of records returned
+say queryResult.first.studentName    # first record
+say queryResult.isEmpty              # true when nothing matched
+
+# Update — a "where" condition is required; to change every record say
+# "update all records"
+update students in schoolDatabase:
+    set studentAge = 11 where studentName == "Anika"
+
+update all records in students in schoolDatabase:
+    set studentAge = 11
+
+# Delete — a "where" condition is required; "delete all records" removes everything
+delete records from students in schoolDatabase where studentName == "Anika"
+
+# Close the database when you are done with it
+close the database schoolDatabase
 ```
 
-Queries use `?` placeholders and a `parameters [...]` list — this keeps
-your database safe from SQL injection.
+Rules the interpreter enforces:
+
+- `update` and `delete` reject a statement with no `where` condition and no
+  explicit `all records` — accidental bulk changes are parse errors, not
+  surprises.
+- Results are lists of records (a record behaves like a dictionary:
+  `student.studentName`). Every result supports `.count`, `.first`, `.last`
+  and `.isEmpty`; `number of records in queryResult` works too.
+- For cases the structured forms do not cover you can still run SQL directly:
+  `query schoolDatabase with "SELECT ... WHERE age > ?" parameters [10]` —
+  the `?` placeholders and a `parameters [...]` list keep your database safe
+  from SQL injection.
 
 ---
 
@@ -858,13 +897,25 @@ ___ = clock()                           # time in seconds; subtract two for elap
 
 ```
 ___ = open the database "___"
+open the database "___" as ___
 create a table called ___ in ___:
+      add an integer column called ___ as the primary key
       add a text column called ___
-      add a number column called ___
-add a new ___ to ___ with ___ = ___, ___ = ___
-query ___ with "___" parameters [___]   # rows land in `queryResult`
-find all ___ in ___                     # all rows
-change the ___.___ to ___               # update the current database
+      add an integer column called ___
+      add a decimal column called ___
+      add a boolean column called ___
+      add a date column called ___
+add a ___ column called ___ to ___ in ___     # add a column later
+add a new record to ___ in ___ with ___ = ___, ___ = ___
+___ = find all records in ___ in ___ where ___  # result supports .count, .first, .isEmpty
+update ___ in ___:                        # a "where" condition is required
+      set ___ = ___ where ___
+update all records in ___ in ___:         # changes every record
+      set ___ = ___
+delete records from ___ in ___ where ___  # a "where" condition is required
+delete all records from ___ in ___
+close the database ___
+query ___ with "___" parameters [___]     # rows land in `queryResult`
 ```
 
 ### Classes and objects
