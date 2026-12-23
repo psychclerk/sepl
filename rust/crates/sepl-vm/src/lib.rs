@@ -115,7 +115,7 @@ impl Interpreter {
         Ok(Value::Nothing)
     }
 
-    fn run_block(&self, body: &[Stmt], env: &mut Vars) -> PResult<Value> {
+    pub fn run_block(&self, body: &[Stmt], env: &mut Vars) -> PResult<Value> {
         for n in body {
             self.execute(n, env)?;
         }
@@ -773,11 +773,11 @@ impl Interpreter {
             | Expr::AskDialog { .. } => {
                 gui_host::eval_gui(self, node, env)
             }
-            Expr::FileExists { path, line } => {
+            Expr::FileExists { path, line: _ } => {
                 let p = self.eval(path, env)?.to_text();
                 Ok(Value::Bool(std::path::Path::new(&p).exists()))
             }
-            Expr::AskConsole { prompt, line } => {
+            Expr::AskConsole { prompt, line: _ } => {
                 let p = self.eval(prompt, env)?.to_text();
                 (self.stdout_fn)(&p);
                 let raw = (self.stdin_fn)();
@@ -1030,7 +1030,7 @@ impl Interpreter {
 
         // python bridge call of a bound name
         #[cfg(feature = "bridge")]
-        if let Some(b) = &self.bridge {
+        if let Some(_b) = &self.bridge {
             if let Some(v) = self.globals.borrow().get(name).cloned() {
             if matches!(v, Value::Py(_)) {
                 let mut vals = Vec::new();
@@ -1229,7 +1229,7 @@ impl Interpreter {
                 self.call_task_with_locals(&method, args, kwargs, &mut local, line)
             }
             Value::Module(m) => {
-                let mut aexprs: Vec<Expr> = Vec::new();
+                let aexprs: Vec<Expr> = Vec::new();
                 let _ = &aexprs;
                 // rebuild value args as literals for call_in_module
                 let mut lits = Vec::new();

@@ -31,23 +31,105 @@ pub fn install() {}
 /// Register the Win32 backend as the VM's GUI host (Windows only).
 #[cfg(windows)]
 pub fn install() {
-    install_gui_host(Rc::new(Win32Host::new()));
+    let host = Rc::new(Win32Host::new());
+    HOST_CELL.with(|c| *c.borrow_mut() = Some(host.clone()));
+    install_gui_host(host);
 }
 
-#[cfg(not(windows))]
-struct NoGui;
+#[cfg(windows)]
+pub struct WindowData {
+    pub name: String,
+    pub is_main: bool,
+    pub hwnd: isize,
+    pub root_layout: Option<String>,
+    pub statusbar: Option<isize>,
+    pub statusbar_parts: usize,
+    pub toolbar: Option<isize>,
+    pub bg: u32,
+    pub shown: bool,
+}
 
-#[cfg(not(windows))]
-struct NoState;
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct LayoutNode {
+    pub kind: String,
+    pub parent_window: String,
+    pub children: Vec<LayoutChild>,
+}
+
+#[cfg(windows)]
+#[derive(Clone)]
+pub enum LayoutChild {
+    Widget(String),
+    Layout(String),
+    Separator,
+}
+
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct WidgetInfo {
+    pub hwnd: isize,
+    pub kind: String,
+    pub align: Option<String>,
+    pub id: u32,
+    pub buddy: Option<isize>,
+    pub bg: Option<u32>,
+}
 
 #[cfg(windows)]
 pub struct GuiState {
-    pub windows: HashMap<String, window::WindowHandle>,
-    pub widgets: HashMap<String, window::WidgetHandle>,
-    pub kinds: HashMap<String, String>,
-    pub notebook_pages: HashMap<String, usize>,
-    pub menus: HashMap<String, window::MenuHandle>,
-    pub statusbar_fields: HashMap<String, usize>,
+    pub windows: HashMap<String, WindowData>,
+    pub widgets: HashMap<String, WidgetInfo>,
+    pub layouts: HashMap<String, LayoutNode>,
+    pub menus: HashMap<String, isize>,
+    pub menu_handlers: HashMap<u32, (String, Rc<Vec<Stmt>>)>,
+    pub control_handlers: HashMap<(String, String), Rc<Vec<Stmt>>>,
+    pub statusbars: HashMap<String, isize>,
+    pub statusbar_parts: HashMap<String, usize>,
+    pub toolbars: HashMap<String, isize>,
+    pub tabs: HashMap<String, (usize, String)>,
+    pub fonts: Vec<isize>,
+    pub id_names: HashMap<u32, String>,
+    pub tree_state: HashMap<String, isize>,
+    pub widget_by_hwnd: HashMap<isize, String>,
+    pub menu_bars: HashMap<String, isize>,
+    pub current_window: String,
+    pub next_id: u32,
+}
+
+#[cfg(windows)]
+impl GuiState {
+    pub fn new() -> Self {
+        GuiState {
+            windows: HashMap::new(),
+            widgets: HashMap::new(),
+            layouts: HashMap::new(),
+            menus: HashMap::new(),
+            menu_handlers: HashMap::new(),
+            control_handlers: HashMap::new(),
+            statusbars: HashMap::new(),
+            statusbar_parts: HashMap::new(),
+            toolbars: HashMap::new(),
+            tabs: HashMap::new(),
+            fonts: Vec::new(),
+            id_names: HashMap::new(),
+            tree_state: HashMap::new(),
+            widget_by_hwnd: HashMap::new(),
+            menu_bars: HashMap::new(),
+            current_window: String::new(),
+            next_id: 2000,
+        }
+    }
+}
+
+#[cfg(windows)]
+thread_local! {
+    static HOST_CELL: RefCell<Option<Rc<Win32Host>>> = const { RefCell::new(None) };
+}
+
+#[cfg(windows)]
+pub fn host_cell() -> Option<Rc<Win32Host>> {
+    HOST_CELL.with(|h| h.borrow().clone())
 }
 
 #[cfg(windows)]
