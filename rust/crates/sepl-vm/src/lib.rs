@@ -550,22 +550,23 @@ impl Interpreter {
             Stmt::UpdateRows { table, db, sets, line } => {
                 let conn = self.db_conn(db, *line)?;
                 for (f, v, cond) in sets {
-                    let rowids = self.matching_rowids(&conn, table, cond.as_ref(), env, *line)?;
-                    if rowids.is_empty() { continue; }
-                    let val = self.eval(v, env)?;
-                    let placeholders: Vec<&str> = rowids.iter().map(|_| "?").collect();
-                    let mut params = vec![val];
-                    params.extend(rowids.iter().map(|r| Value::Int(*r)));
-                    conn.borrow_mut()
-                        .execute(&format!("UPDATE {} SET {} = ? WHERE rowid IN ({})",
-                            table, f, placeholders.join(", ")), params_from(&params))
-                        .map_err(|e| db_err(e, *line))?;
+                    let matches =
+                        self.matching_rows(&conn, table, cond.as_ref(), env, *line)?;
+                    for (rid, row_env) in matches {
+                        let val = self.eval(v, &mut { row_env })?;
+                        conn.borrow_mut()
+                            .execute(&format!("UPDATE {} SET {} = ? WHERE rowid = ?",
+                                table, f), params_from(&[val, Value::Int(rid)]))
+                            .map_err(|e| db_err(e, *line))?;
+                    }
                 }
                 Ok(Value::Nothing)
             }
             Stmt::DeleteRows { table, db, cond, line } => {
                 let conn = self.db_conn(db, *line)?;
-                let rowids = self.matching_rowids(&conn, table, cond.as_ref(), env, *line)?;
+                let rowids: Vec<i64> = self
+                    .matching_rows(&conn, table, cond.as_ref(), env, *line)?
+                    .into_iter().map(|(rid, _)| rid).collect();
                 if !rowids.is_empty() {
                     let placeholders: Vec<&str> = rowids.iter().map(|_| "?").collect();
                     let params: Vec<Value> = rowids.iter().map(|r| Value::Int(*r)).collect();
@@ -1045,10 +1046,13 @@ impl Interpreter {
         Ok(out)
     }
 
-    /// Rowids of the records matching a `where` condition (all records when
-    /// the condition is empty). Used by `update` and `delete`.
-    fn matching_rowids(&self, conn: &Rc<RefCell<rusqlite::Connection>>, table: &str,
-                       cond: Option<&Expr>, env: &mut Vars, line: usize) -> PResult<Vec<i64>> {
+    /// (rowid, per-row env) pairs for the records matching a `where`
+    /// condition (all records when the condition is empty). The row env
+    /// carries the record's fields as variables, so `where` conditions and
+    /// `set` expressions can refer to them. Used by `update` and `delete`.
+    fn matching_rows(&self, conn: &Rc<RefCell<rusqlite::Connection>>, table: &str,
+                     cond: Option<&Expr>, env: &mut Vars, line: usize)
+                     -> PResult<Vec<(i64, Vars)>> {
         let rows = read_rows(conn, &format!("SELECT rowid AS __sepl_rowid__, * FROM {}", table), &[], line)?;
         let mut out = Vec::new();
         for row in rows {
@@ -1066,22 +1070,20 @@ impl Interpreter {
                 Some(r) => r,
                 None => continue,
             };
+            let mut row_env = env.clone();
+            if let Value::Dict(d) = &row {
+                for (k, v) in d.borrow().iter() {
+                    if let Value::Str(kn) = k {
+                        row_env.insert(kn.clone(), v.clone());
+                    }
+                }
+            }
             let keep = match cond {
                 None => true,
-                Some(c) => {
-                    let mut row_env = env.clone();
-                    if let Value::Dict(d) = &row {
-                        for (k, v) in d.borrow().iter() {
-                            if let Value::Str(kn) = k {
-                                row_env.insert(kn.clone(), v.clone());
-                            }
-                        }
-                    }
-                    self.eval(c, &mut row_env)?.truthy()
-                }
+                Some(c) => self.eval(c, &mut row_env)?.truthy(),
             };
             if keep {
-                out.push(rid);
+                out.push((rid, row_env));
             }
         }
         Ok(out)
