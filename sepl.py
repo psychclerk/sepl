@@ -3792,13 +3792,6 @@ class Interpreter:
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
-
-                w = wx.TreeCtrl(container,
-                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS | wx.TR_LINES_AT_ROOT,
-                                size=(-1, 130))
-                w.AddRoot("root")
-                sizer.Add(w, 1, expand, 4)
-                self.widgets[new_name] = w
             elif node.control_type == "separator":
                 w = wx.StaticLine(container)
                 sizer.Add(w, 0, expand, 8)
