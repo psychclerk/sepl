@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.2 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.3 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3787,14 +3787,14 @@ class Interpreter:
                 return
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
-                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS | wx.TR_LINES_AT_ROOT,
                                 size=(-1, 130))
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
 
                 w = wx.TreeCtrl(container,
-                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS | wx.TR_LINES_AT_ROOT,
                                 size=(-1, 130))
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
@@ -6473,8 +6473,14 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
+SEPL_VERSION = "0.4.3"
+
+
 def _main():
     argv = sys.argv[1:]
+    if "--version" in argv or "-V" in argv:
+        print(f"SEPL {SEPL_VERSION}")
+        sys.exit(0)
     use_jit = "--jit" in argv
     debug = "--debug" in argv
     args = [a for a in argv if a not in ("--jit", "--debug")]
