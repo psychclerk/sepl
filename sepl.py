@@ -3650,6 +3650,9 @@ class Interpreter:
                     f"Cannot add controls to '{target}'", node.line
                 )
             plain = wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM
+            expand = wx.EXPAND | plain
+            is_horizontal = (isinstance(sizer, wx.BoxSizer)
+                             and sizer.GetOrientation() == wx.HORIZONTAL)
             centered = wx.ALIGN_CENTER_VERTICAL | plain
             if node.control_type == "heading":
                 w = wx.StaticText(container, label=node.text)
