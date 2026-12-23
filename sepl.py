@@ -3708,7 +3708,7 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "progressbar":
                 w = wx.Gauge(container, range=100)
-                sizer.Add(w, 0, plain, 4)
+                sizer.Add(w, 0, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "listview":
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
