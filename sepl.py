@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.12 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.13 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3443,6 +3443,7 @@ class Interpreter:
             self.current_window_name = node.name
 
             def _tab_navigate(event, frame=frame):
+                handled = False
                 try:
                     if (event.GetKeyCode() == wx.WXK_TAB
                             and not event.ControlDown()
@@ -3455,15 +3456,16 @@ class Interpreter:
                                 is_editor = isinstance(focus, _stc.StyledTextCtrl)
                             except Exception:
                                 is_editor = False
-                        if focus is not None and not is_editor:
-                            focus.Navigate(not event.ShiftDown())
-                            return
+                        if not is_editor:
+                            handled = self._tab_move(
+                                frame, focus, back=bool(event.ShiftDown()))
                 except Exception:
-                    pass
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
+                    handled = False
+                if not handled:
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
 
             frame.Bind(wx.EVT_CHAR_HOOK, _tab_navigate)
         elif isinstance(node, CloseWindow):
@@ -4780,6 +4782,76 @@ class Interpreter:
     def _window_alive(self, win) -> bool:
         try:
             return win.GetHandle() != 0
+        except Exception:
+            return False
+
+    def _tab_navigable(self, w) -> bool:
+        try:
+            for cls in (wx.StaticText, wx.StaticBitmap, wx.Gauge,
+                        wx.Panel, wx.Notebook, wx.ScrolledWindow,
+                        wx.MenuBar, wx.ToolBar, wx.StatusBar):
+                if isinstance(w, cls):
+                    return False
+            try:
+                import wx.stc as _stc
+                if isinstance(w, _stc.StyledTextCtrl):
+                    return False
+            except Exception:
+                pass
+            for cls in (wx.TextCtrl, wx.Button, wx.CheckBox,
+                        wx.ComboBox, wx.ListBox, wx.Slider,
+                        wx.SpinCtrl, wx.TreeCtrl, wx.ListCtrl,
+                        wx.Choice):
+                if isinstance(w, cls):
+                    return True
+            return False
+        except Exception:
+            return False
+
+    def _tab_chain(self, frame) -> list:
+        chain = []
+
+        def walk(w):
+            try:
+                children = list(w.GetChildren())
+            except Exception:
+                return
+            for c in children:
+                if self._tab_navigable(c):
+                    chain.append(c)
+                walk(c)
+
+        walk(frame)
+        return chain
+
+    def _tab_move(self, frame, focus, back: bool) -> bool:
+        try:
+            chain = self._tab_chain(frame)
+            if len(chain) < 1:
+                return False
+            idx = None
+            if focus is not None:
+                for i, w in enumerate(chain):
+                    if w is focus:
+                        idx = i
+                        break
+                if idx is None:
+                    p = focus.GetParent()
+                    while p is not None and idx is None:
+                        for i, w in enumerate(chain):
+                            if w is p:
+                                idx = i
+                                break
+                        p = p.GetParent()
+            if idx is None:
+                chain[0].SetFocus()
+                return True
+            step = -1 if back else 1
+            nxt = chain[(idx + step) % len(chain)]
+            if nxt is focus:
+                return False
+            nxt.SetFocus()
+            return True
         except Exception:
             return False
 
@@ -6644,7 +6716,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.12"
+SEPL_VERSION = "0.4.13"
 
 
 def _main():
