@@ -4068,6 +4068,8 @@ class Interpreter:
                         if (isinstance(pcont, wx.Panel)
                                 and isinstance(pcont.GetParent(), wx.Notebook)):
                             proportion = 1
+                    else:
+                        proportion = 1
                     base.Add(container, proportion, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
