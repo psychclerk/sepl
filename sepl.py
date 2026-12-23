@@ -2957,6 +2957,7 @@ class Interpreter:
         self.modules: Dict[str, 'SEPLModule'] = {}
         self.stdin_fn = input
         self.stdout_fn = print
+        self.debug = "--debug" in sys.argv
         self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
         self.widget_types: Dict[str, str] = {}
@@ -4113,11 +4114,22 @@ class Interpreter:
                 # interpreter). This window is serviced by that loop; on
                 # close, clean up only this loop's own windows and never
                 # touch the windows of the outer program or other loops.
+                # Compare by window id: Phoenix may hand the destroy event a
+                # reinstated wrapper, so identity (`is`) is unreliable here.
                 keep = list(_SEPL_EVLOOP_STATE["loops"])
+                main_win_id = win.GetId()
 
                 def _on_child_destroy(event, main_win=win, interp=self,
-                                      keep=keep):
-                    if event.GetEventObject() is main_win:
+                                      keep=keep, main_win_id=main_win_id):
+                    try:
+                        eobj = event.GetEventObject()
+                        mine = (eobj is main_win
+                                or (eobj is not None
+                                    and eobj.GetId() == main_win_id))
+                    except Exception:
+                        mine = True
+                    if mine:
+                        self._dbg_teardown(f"sub window '{main_win.GetName() or main_win_id}' destroyed; cleaning up its own windows")
                         try:
                             wx.CallAfter(interp._destroy_other_windows,
                                          main_win, own_only=True, keep=keep)
@@ -4136,12 +4148,27 @@ class Interpreter:
             _SEPL_EVLOOP_STATE["owner"] = self
             _SEPL_EVLOOP_STATE["loops"].append(win)
             try:
-                def _on_evloop_destroy(event, main_win=win, interp=self):
-                    if event.GetEventObject() is main_win:
+                main_win_id = win.GetId()
+
+                def _on_evloop_destroy(event, main_win=win, interp=self,
+                                       app=app, main_win_id=main_win_id):
+                    try:
+                        eobj = event.GetEventObject()
+                        mine = (eobj is main_win
+                                or (eobj is not None
+                                    and eobj.GetId() == main_win_id))
+                    except Exception:
+                        mine = True
+                    if mine:
+                        self._dbg_teardown("main window of the event loop destroyed; exiting loop")
                         try:
                             wx.CallAfter(interp._destroy_other_windows, main_win)
                         except Exception:
                             interp._destroy_other_windows(main_win)
+                        try:
+                            wx.CallAfter(app.ExitMainLoop)
+                        except Exception:
+                            app.ExitMainLoop()
                     try:
                         event.Skip()
                     except Exception:
@@ -4675,6 +4702,13 @@ class Interpreter:
             return
         self._error_dialog(self._friendly_exception(exc))
 
+    def _dbg_teardown(self, message: str) -> None:
+        if self.debug:
+            try:
+                print(f"[SEPL-TEARDOWN] {message}", file=sys.stderr)
+            except Exception:
+                pass
+
     def _destroy_other_windows(self, main_win, own_only: bool = False,
                                keep=None):
         keep = keep or []
@@ -4687,16 +4721,20 @@ class Interpreter:
             for w in tops:
                 if w is main_win or w in keep or w in active_loop_wins:
                     continue
+                self._dbg_teardown("sweep closing a top-level window")
                 try:
                     w.Close()
                 except Exception:
                     pass
         for name, w in list(self.windows.items()):
             if w is main_win:
+                self._dbg_teardown(f"removing main window '{name}' from registry")
                 self.windows.pop(name, None)
                 continue
             if w in keep or w in active_loop_wins:
+                self._dbg_teardown(f"keeping active loop window '{name}'")
                 continue
+            self._dbg_teardown(f"destroying window '{name}'")
             try:
                 w.Destroy()
             except Exception:
