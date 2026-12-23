@@ -1103,3 +1103,34 @@ show an error saying "___"
 ```
 
 Happy coding!
+
+---
+
+## 20. The visual IDE (PWCT-style)
+
+SEPL ships with a visual, PWCT-like IDE where you build programs from
+steps instead of typing code:
+
+```
+python sepl.py --ide
+```
+
+(or `python sepl_ide.py [file.se]`).
+
+- The **Components Browser** on the left lists every statement as a
+  component, grouped by category (Program, Output, Input, Variables,
+  Logic, Tasks, Controls, Layouts, Events, Menus).
+- Double-click a component (or use **Insert after** / **Insert inside**
+  on the toolbar) to add a step. Block components like `if`, loops,
+  `when` events and tasks show their contents as indented colored bars
+  with an **End** marker, like PWCT's time grid.
+- Click a step to select it, then **Edit step** fills its fields
+  through small prompts, or **Up**/**Down**/**Delete** to rearrange.
+- **Program > Run** runs the generated program with the SEPL
+  interpreter; **Program > View generated SEPL** shows the SEPL code
+  the steps produce.
+- **File > Open** loads an existing `.se` file and shows it as steps.
+  Statements the IDE knows become editable components; anything else
+  is kept as a raw gray step and preserved verbatim.
+- **File > Save** writes the generated SEPL code back to a `.se` file
+  that runs with the normal interpreter (and the JIT).

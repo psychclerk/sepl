@@ -1,0 +1,1313 @@
+"""
+sepl_ide.py — a PWCT-style visual IDE for SEPL.
+
+Programs are built as a tree of colored "steps" picked from a Components
+Browser on the left, edited through small forms, and generated into SEPL
+source code. Existing .se files can be opened and shown as steps.
+
+Run it with:
+    python sepl.py --ide [file.se]
+    python sepl_ide.py [file.se]
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import wx
+import sepl
+
+
+# --------------------------------------------------------------------------
+# Component palette
+# --------------------------------------------------------------------------
+
+CAT_COLORS = {
+    "Program":  ("#4472C4", "#FFFFFF"),
+    "Output":   ("#70AD47", "#FFFFFF"),
+    "Input":    ("#2EB8B8", "#FFFFFF"),
+    "Variables": ("#ED7D31", "#FFFFFF"),
+    "Logic":    ("#FFC000", "#000000"),
+    "Tasks":    ("#7030A0", "#FFFFFF"),
+    "Controls": ("#C55A11", "#FFFFFF"),
+    "Layouts":  ("#6F42C1", "#FFFFFF"),
+    "Events":   ("#E03E52", "#FFFFFF"),
+    "Menus":    ("#8B5E3C", "#FFFFFF"),
+    "Raw":      ("#9E9E9E", "#FFFFFF"),
+}
+
+END_COLOR = ("#5A5A5A", "#FFFFFF")
+
+
+def _c(cid, cat, label, fields, gen, block=False, end=""):
+    return {"id": cid, "cat": cat, "label": label, "fields": fields,
+            "gen": gen, "block": block, "end": end}
+
+
+COMPONENTS = {}
+_ORDER = []
+
+
+def _reg(comp):
+    COMPONENTS[comp["id"]] = comp
+    _ORDER.append(comp["id"])
+
+
+_reg(_c("new_window", "Program", "Create a window",
+        [("name", "Window name", "mainWindow")],
+        lambda f: f"create a window called {f['name']}"))
+_reg(_c("window_title", "Program", "Set window title (its)",
+        [("text", "Title", "My App")],
+        lambda f: f'set its title to "{f["text"]}"'))
+_reg(_c("window_size", "Program", "Set window size (its)",
+        [("w", "Width", "400"), ("h", "Height", "300")],
+        lambda f: f'set its size to {f["w"]} by {f["h"]}'))
+_reg(_c("window_position", "Program", "Move a window",
+        [("win", "Window", "mainWindow"), ("x", "Left", "100"),
+         ("y", "Top", "50")],
+        lambda f: f'set {f["win"]} position to {f["x"]} by {f["y"]}'))
+_reg(_c("center_window", "Program", "Center the window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"center the window {f['win']}"))
+_reg(_c("show_window", "Program", "Show the window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"show {f['win']}"))
+_reg(_c("run_loop", "Program", "Run the event loop",
+        [], lambda f: "run the event loop"))
+_reg(_c("close_window", "Program", "Close a window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"close the window {f['win']}"))
+_reg(_c("statusbar", "Program", "Add a statusbar",
+        [("name", "Statusbar name", "statusBar"),
+         ("win", "Window", "mainWindow")],
+        lambda f: f"add a statusbar called {f['name']} on {f['win']}"))
+_reg(_c("statusbar_text", "Program", "Set statusbar text",
+        [("name", "Statusbar", "statusBar"), ("text", "Text", "Ready")],
+        lambda f: f'set {f["name"]} text to "{f["text"]}"'))
+
+_reg(_c("say", "Output", "Say (print) text",
+        [("text", "Expression", '"Hello"')],
+        lambda f: f"say {f['text']}"))
+_reg(_c("say_color", "Output", "Say text in a color",
+        [("text", "Expression", '"Important!"'), ("color", "Color", "red")],
+        lambda f: f"say {f['text']} in {f['color']}"))
+_reg(_c("note", "Output", "Note (comment)",
+        [("text", "Note text", "explain the program here")],
+        lambda f: f"Note that {f['text']}"))
+_reg(_c("show_info", "Output", "Show an info box",
+        [("text", "Message", '"Done"')],
+        lambda f: f'show an info saying {f["text"]}'))
+_reg(_c("show_warning", "Output", "Show a warning box",
+        [("text", "Message", '"Careful"')],
+        lambda f: f'show a warning saying {f["text"]}'))
+_reg(_c("show_error", "Output", "Show an error box",
+        [("text", "Message", '"Something went wrong"')],
+        lambda f: f'show an error saying {f["text"]}'))
+
+_reg(_c("ask_text", "Input", "Ask for text",
+        [("var", "Variable", "name"), ("prompt", "Prompt", '"What is your name?"')],
+        lambda f: f'{f["var"]} = ask {f["prompt"]}'))
+_reg(_c("ask_number", "Input", "Ask for a number",
+        [("var", "Variable", "age"), ("prompt", "Prompt", '"How old are you?"')],
+        lambda f: f'{f["var"]} = ask for a number saying {f["prompt"]}'))
+
+_reg(_c("assign", "Variables", "Set a variable",
+        [("name", "Variable", "total"), ("value", "Expression", "0")],
+        lambda f: f'{f["name"]} = {f["value"]}'))
+_reg(_c("constant", "Variables", "Define a constant",
+        [("value", "Value", "3.14159"), ("name", "Name", "piValue")],
+        lambda f: f"define {f['value']} as {f['name']}"))
+
+_reg(_c("if", "Logic", "If", [("cond", "Condition", 'name == "Bob"')],
+        lambda f: f"if {f['cond']}:", block=True, end="end if"))
+_reg(_c("otherwise", "Logic", "Otherwise",
+        [], lambda f: "otherwise:"))
+_reg(_c("repeat_times", "Logic", "Repeat n times",
+        [("count", "Count", "5")],
+        lambda f: f"repeat {f['count']} times:", block=True, end="end repeat"))
+_reg(_c("repeat_while", "Logic", "Repeat while",
+        [("cond", "Condition", "count <= 3")],
+        lambda f: f"repeat while {f['cond']}:", block=True, end="end repeat"))
+_reg(_c("repeat_until", "Logic", "Repeat until",
+        [("cond", "Condition", "count == 10")],
+        lambda f: f"repeat until {f['cond']}:", block=True, end="end repeat"))
+_reg(_c("for_each", "Logic", "For each item",
+        [("var", "Item variable", "fruit"),
+         ("collection", "List or dictionary", "fruitList")],
+        lambda f: f"for each {f['var']} in {f['collection']}:",
+        block=True, end="end repeat"))
+_reg(_c("skip", "Logic", "Skip this repetition", [],
+        lambda f: "skip this repetition"))
+_reg(_c("stop", "Logic", "Stop repeating", [],
+        lambda f: "stop repeating"))
+
+_reg(_c("task_def", "Tasks", "Define a task",
+        [("name", "Task name", "doWork")],
+        lambda f: f"define a task called {f['name']}:",
+        block=True, end="end task"))
+_reg(_c("receive", "Tasks", "Receive a parameter",
+        [("name", "Parameter", "firstNumber")],
+        lambda f: f"receive {f['name']}"))
+_reg(_c("receive_default", "Tasks", "Receive a parameter with default",
+        [("name", "Parameter", "secondNumber"), ("value", "Default", "0")],
+        lambda f: f"receive {f['name']} with default value {f['value']}"))
+_reg(_c("return", "Tasks", "Return a value",
+        [("value", "Expression", "total")],
+        lambda f: f"return {f['value']}"))
+_reg(_c("call_task", "Tasks", "Call a task",
+        [("name", "Task", "doWork"), ("args", "Arguments", "")],
+        lambda f: f"call {f['name']}({f['args']})"))
+
+_CTRL_COMPS = [
+    ("add_label", "a label", "Label"),
+    ("add_textbox", "a text box", "Text box"),
+    ("add_textarea", "a text area", "Text area"),
+    ("add_button", "a button", "Button"),
+    ("add_checkbox", "a checkbox", "Check box"),
+    ("add_dropdown", "a dropdown", "Drop down"),
+    ("add_slider", "a slider", "Slider"),
+    ("add_spinner", "a spinner", "Spinner"),
+    ("add_progress", "a progress bar", "Progress bar"),
+    ("add_list", "a list", "List"),
+    ("add_listview", "a list view", "List view"),
+    ("add_tree", "a tree", "Tree"),
+    ("add_image", "an image", "Image"),
+    ("add_codeeditor", "a code editor", "Code editor"),
+    ("add_markdownviewer", "a markdown viewer", "Markdown viewer"),
+    ("add_webview", "a web view", "Web view"),
+]
+for _cid, _phrase, _label in _CTRL_COMPS:
+    _reg(_c(_cid, "Controls", "Add " + _label.lower(),
+            [("name", "Name", "my" + _label.replace(" ", "")),
+             ("target", "Window or layout", "mainCol")],
+            (lambda phrase: (lambda f: f"add {phrase} called {f['name']} to {f['target']}"))(_phrase)))
+_reg(_c("add_separator", "Controls", "Add a separator",
+        [("target", "Window or layout", "mainCol")],
+        lambda f: f"add a separator to {f['target']}"))
+_reg(_c("add_heading", "Controls", "Add a heading",
+        [("text", "Heading text", "Big title"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: f'add a heading saying "{f["text"]}" to {f["target"]}'))
+_reg(_c("set_font", "Controls", "Set font",
+        [("name", "Widget", "lblName"), ("font", "Font name", "Arial"),
+         ("size", "Size (or blank)", "12"), ("style", "bold, italic (or blank)", "bold")],
+        lambda f: (f'set {f["name"]} font to "{f["font"]}"'
+                   + (f" size {f['size']}" if f["size"] else "")
+                   + (f" {f['style']}" if f["style"] else ""))))
+_reg(_c("set_caption", "Controls", "Set caption",
+        [("name", "Widget", "lblName"), ("text", "Caption", "Name :")],
+        lambda f: f'set {f["name"]} caption to "{f["text"]}"'))
+_reg(_c("set_text", "Controls", "Set text",
+        [("name", "Widget", "edtName"), ("text", "Expression", '""')],
+        lambda f: f"set {f['name']} text to {f['text']}"))
+_reg(_c("set_value", "Controls", "Set value",
+        [("name", "Widget", "demoBar"), ("value", "Expression", "50")],
+        lambda f: f"set {f['name']} value to {f['value']}"))
+_reg(_c("set_items", "Controls", "Set items",
+        [("name", "Widget", "fruitChoice"),
+         ("items", "List", '["Apple", "Banana", "Cherry"]')],
+        lambda f: f"set {f['name']} items to {f['items']}"))
+_reg(_c("lv_column", "Controls", "List view: add a column",
+        [("label", "Caption", "Item"), ("lv", "List view", "priceList")],
+        lambda f: f'add a column saying "{f["label"]}" to {f["lv"]}'))
+_reg(_c("lv_column_width", "Controls", "List view: add a column with width",
+        [("label", "Caption", "Item"), ("lv", "List view", "priceList"),
+         ("w", "Width (pixels)", "170")],
+        lambda f: f'add a column saying "{f["label"]}" to {f["lv"]} with width {f["w"]}'))
+_reg(_c("lv_row", "Controls", "List view: add a row",
+        [("values", "Values list", '["Apples", "1.20"]'),
+         ("lv", "List view", "priceList")],
+        lambda f: f"add a row with {f['values']} to {f['lv']}"))
+_reg(_c("lv_colwidth", "Controls", "List view: set a column width",
+        [("lv", "List view", "priceList"), ("label", "Column caption", "Price"),
+         ("w", "Width (pixels)", "100")],
+        lambda f: f'set {f["lv"]} "{f["label"]}" column width to {f["w"]}'))
+_reg(_c("lv_gridlines", "Controls", "List view: grid lines on/off",
+        [("lv", "List view", "priceList"), ("state", "on or off", "on")],
+        lambda f: f"set {f['lv']} grid lines to {f['state']}"))
+_reg(_c("tree_branch", "Controls", "Tree: add a branch",
+        [("name", "Branch name", "fruitsBranch"), ("text", "Caption", "Fruits"),
+         ("tree", "Tree or branch", "categoryTree")],
+        lambda f: f'add a branch called {f["name"]} saying "{f["text"]}" to {f["tree"]}'))
+_reg(_c("tree_leaf", "Controls", "Tree: add a leaf",
+        [("text", "Caption", "Apple"), ("branch", "Tree or branch", "fruitsBranch")],
+        lambda f: f'add a leaf saying "{f["text"]}" to {f["branch"]}'))
+
+_reg(_c("vlayout", "Layouts", "Create a vertical layout",
+        [("name", "Layout name", "mainCol"), ("parent", "Window or layout", "mainWindow")],
+        lambda f: f"create a vertical layout called {f['name']} in {f['parent']}"))
+_reg(_c("hlayout", "Layouts", "Create a horizontal layout",
+        [("name", "Layout name", "buttonCol"), ("parent", "Window or layout", "mainWindow")],
+        lambda f: f"create a horizontal layout called {f['name']} in {f['parent']}"))
+_reg(_c("gridlayout", "Layouts", "Create a grid layout",
+        [("name", "Layout name", "formGrid"), ("parent", "Window or layout", "mainCol")],
+        lambda f: f"create a grid layout called {f['name']} in {f['parent']}"))
+_reg(_c("tablayout", "Layouts", "Create a tab layout",
+        [("name", "Layout name", "mainTabs"), ("parent", "Window or layout", "mainCol")],
+        lambda f: f"create a tab layout called {f['name']} in {f['parent']}"))
+_reg(_c("add_tab", "Layouts", "Add a tab page",
+        [("name", "Page name", "firstTab"), ("text", "Tab title", "First"),
+         ("tabs", "Tab layout", "mainTabs")],
+        lambda f: f'add a tab called {f["name"]} saying "{f["text"]}" to {f["tabs"]}'))
+_reg(_c("remove_tab", "Layouts", "Remove a tab page",
+        [("name", "Page name", "firstTab"), ("tabs", "Tab layout", "mainTabs")],
+        lambda f: f"remove a tab called {f['name']} from {f['tabs']}"))
+
+_reg(_c("when_clicked", "Events", "When a button is clicked",
+        [("control", "Button", "btnHello")],
+        lambda f: f"when {f['control']} is clicked:", block=True, end="end when"))
+_reg(_c("when_changed", "Events", "When a control is changed",
+        [("control", "Control", "nameBox")],
+        lambda f: f"when {f['control']} is changed:", block=True, end="end when"))
+_reg(_c("when_entered", "Events", "When text is entered",
+        [("control", "Text box", "nameBox")],
+        lambda f: f"when {f['control']} is entered:", block=True, end="end when"))
+_reg(_c("when_closed", "Events", "When a window is closed",
+        [("control", "Window", "mainWindow")],
+        lambda f: f"when {f['control']} is closed:", block=True, end="end when"))
+_reg(_c("when_event", "Events", "When a custom event fires",
+        [("control", "Widget", "codeDemo"), ("event", "Event name", "caretmoved")],
+        lambda f: f"when {f['control']} is {f['event']}:", block=True,
+        end="end when"))
+
+_reg(_c("menu", "Menus", "Add a menu",
+        [("name", "Menu name", "fileMenu"), ("text", "Menu title", "&File")],
+        lambda f: f'add a menu called {f["name"]} saying "{f["text"]}"'))
+_reg(_c("menu_item", "Menus", "Add a menu item",
+        [("text", "Item title", "&Quit"), ("menu", "Menu", "fileMenu"),
+         ("shortcut", "Shortcut (or blank)", "Ctrl+Q")],
+        lambda f: (f'add a menu item saying "{f["text"]}"'
+                   + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
+                   + f" to {f['menu']}:"), block=True, end="end menu item"))
+_reg(_c("menu_sep", "Menus", "Add a menu separator",
+        [("menu", "Menu", "fileMenu")],
+        lambda f: f"add a menu separator to {f['menu']}"))
+_reg(_c("toolbar", "Menus", "Add a toolbar",
+        [("name", "Toolbar name", "mainToolbar"), ("win", "Window", "mainWindow")],
+        lambda f: f"add a toolbar called {f['name']} on {f['win']}"))
+_reg(_c("tool", "Menus", "Add a toolbar tool",
+        [("name", "Tool name", "infoTool"), ("text", "Label", "Info"),
+         ("icon", "Icon (or blank)", "file"), ("toolbar", "Toolbar", "mainToolbar")],
+        lambda f: (f'add a tool called {f["name"]} saying "{f["text"]}"'
+                   + (f' with icon "{f["icon"]}"' if f["icon"] else "")
+                   + f" to {f['toolbar']}:"), block=True, end="end tool"))
+
+RAW_COMP = _c("raw", "Raw", "Raw SEPL line", [("text", "SEPL line", "")],
+              lambda f: f["text"])
+COMPONENTS["raw"] = RAW_COMP
+
+
+# --------------------------------------------------------------------------
+# Step model and code generation
+# --------------------------------------------------------------------------
+
+class Step:
+    def __init__(self, comp, fields=None, text="", children=None):
+        self.comp = comp
+        self.fields = dict(fields or {})
+        self.text = text
+        self.children = children if children is not None else []
+
+
+def _gen_block_body(children, indent):
+    lines = []
+    for child in children:
+        lines.extend(gen_step(child, indent))
+    return lines, False
+
+
+def gen_step(step, indent=0):
+    pad = "    " * indent
+    if step.comp == "raw":
+        out = [pad + step.text] if step.text.strip() else []
+        for child in step.children:
+            out.extend(gen_step(child, indent + 1))
+        return out
+    comp = COMPONENTS.get(step.comp)
+    if comp is None:
+        return [pad + step.text] if step.text.strip() else []
+    if step.comp == "if":
+        lines = [pad + comp["gen"](step.fields)]
+        split = None
+        for i, child in enumerate(step.children):
+            if child.comp == "otherwise":
+                split = i
+                break
+        if split is None:
+            for child in step.children:
+                lines.extend(gen_step(child, indent + 1))
+            if not step.children:
+                lines.append(pad + '    say ""')
+        else:
+            for child in step.children[:split]:
+                lines.extend(gen_step(child, indent + 1))
+            if not any(gen_step(c, indent + 1)
+                       for c in step.children[:split]):
+                lines.append(pad + '    say ""')
+            lines.append(pad + "otherwise:")
+            for child in step.children[split + 1:]:
+                lines.extend(gen_step(child, indent + 1))
+            if not any(gen_step(c, indent + 1)
+                       for c in step.children[split + 1:]):
+                lines.append(pad + '    say ""')
+        return lines
+    lines = [pad + comp["gen"](step.fields)]
+    if comp["block"]:
+        body = []
+        for child in step.children:
+            body.extend(gen_step(child, indent + 1))
+        lines.extend(body if body else [pad + '    say ""'])
+    return lines
+
+
+def steps_to_code(steps):
+    out = []
+    for st in steps:
+        out.extend(gen_step(st, 0))
+    return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Importing an existing .se file into steps
+# --------------------------------------------------------------------------
+
+def expr_text(node):
+    if node is None:
+        return None
+    cls = type(node).__name__
+    try:
+        if cls == "Literal":
+            v = node.value
+            if isinstance(v, str):
+                return '"' + v.replace('\\', '\\\\').replace('"', '\\"') + '"'
+            if v is True:
+                return "true"
+            if v is False:
+                return "false"
+            return str(v)
+        if cls == "Identifier":
+            return node.name
+        if cls == "BinOp":
+            l, r = expr_text(node.left), expr_text(node.right)
+            if l is None or r is None:
+                return None
+            return f"{l} {node.op} {r}"
+        if cls == "UnaryOp":
+            v = expr_text(node.operand)
+            if v is None:
+                return None
+            return f"not {v}" if node.op == "not" else f"{node.op}{v}"
+        if cls == "ListLiteral":
+            parts = [expr_text(i) for i in node.items]
+            if any(p is None for p in parts):
+                return None
+            return "[" + ", ".join(parts) + "]"
+        if cls == "ListAccess":
+            o, i = expr_text(node.target), expr_text(node.index)
+            if o is None or i is None:
+                return None
+            return f"item {i} in {o}"
+        if cls == "ReadControlText":
+            return f"text in {node.control}"
+        if cls == "ReadControlValue":
+            return f"value in {node.control}"
+        if cls == "ReadSelection":
+            return f"selection in {node.control}"
+        if cls == "ReadCaret":
+            return f"caret {node.part} in {node.control}"
+        if cls == "CallExpr":
+            parts = [expr_text(a) for a in node.args]
+            if any(p is None for p in parts):
+                return None
+            prefix = f"{node.module}." if getattr(node, "module", None) else ""
+            return f"{prefix}{node.name}({', '.join(parts)})"
+    except Exception:
+        return None
+    return None
+
+
+def _src_line(lines, lineno):
+    if 1 <= lineno <= len(lines):
+        return lines[lineno - 1].strip()
+    return ""
+
+
+def _raw_step_for(node, lines):
+    return Step("raw", text=_src_line(lines, getattr(node, "line", 1)))
+
+
+def _stmts_to_steps(stmts, lines):
+    out = []
+    for node in stmts:
+        steps = _node_to_steps(node, lines)
+        out.extend(steps)
+    return out
+
+
+def _if_fallback(node, lines):
+    fb = Step("raw", text=_src_line(lines, node.line))
+    _cond, body = node.branches[0]
+    fb.children.extend(_stmts_to_steps(body, lines))
+    for cond, body in node.branches[1:]:
+        header = Step("raw", text=_src_line(lines, getattr(cond, "line", 1)))
+        fb.children.append(header)
+        fb.children.extend(_stmts_to_steps(body, lines))
+    if node.otherwise is not None:
+        fb.children.append(Step("raw", text="otherwise:"))
+        fb.children.extend(_stmts_to_steps(node.otherwise, lines))
+    return [fb]
+
+
+def _node_to_steps(node, lines):
+    cls = type(node).__name__
+    handler = _IMPORTERS.get(cls)
+    if handler is not None:
+        result = handler(node, lines)
+        if result is not None:
+            if isinstance(result, Step):
+                return [result]
+            return list(result)
+    if cls == "If":
+        return _if_fallback(node, lines)
+    fallback = _raw_step_for(node, lines)
+    for value in vars(node).values() if hasattr(node, "__dataclass_fields__") \
+            else []:
+        if isinstance(value, list) and value \
+                and all(isinstance(n, sepl.Node) for n in value):
+            fallback.children.extend(_stmts_to_steps(value, lines))
+    return [fallback]
+
+
+def _blk(comp, fields, body, lines):
+    return Step(comp, fields, children=_stmts_to_steps(body, lines))
+
+
+def _imp_say(node, lines):
+    text = expr_text(node.value)
+    if text is None:
+        return None
+    if node.color:
+        return Step("say_color", {"text": text, "color": node.color})
+    return Step("say", {"text": text})
+
+
+def _imp_assign(node, lines):
+    if type(node.target).__name__ != "Identifier":
+        return None
+    value = expr_text(node.value)
+    if value is None:
+        return None
+    return Step("assign", {"name": node.target.name, "value": value})
+
+
+def _imp_ask(node, lines):
+    prompt = expr_text(node.prompt)
+    if prompt is None:
+        return None
+    var = node.target_var or "answer"
+    if node.typed == "number":
+        return Step("ask_number", {"var": var, "prompt": prompt})
+    return Step("ask_text", {"var": var, "prompt": prompt})
+
+
+def _imp_if(node, lines):
+    if len(node.branches) > 1:
+        return None
+    cond, body = node.branches[0]
+    cond_text = expr_text(cond)
+    if cond_text is None:
+        return None
+    step = _blk("if", {"cond": cond_text}, list(body), lines)
+    if node.otherwise is not None:
+        step.children.append(Step("otherwise"))
+        step.children.extend(_stmts_to_steps(node.otherwise, lines))
+    return step
+
+
+def _imp_repeat_times(node, lines):
+    count = expr_text(node.count)
+    if count is None:
+        return None
+    return _blk("repeat_times", {"count": count}, node.body, lines)
+
+
+def _imp_repeat_while(node, lines):
+    cond = expr_text(node.condition)
+    if cond is None:
+        return None
+    return _blk("repeat_while", {"cond": cond}, node.body, lines)
+
+
+def _imp_repeat_until(node, lines):
+    cond = expr_text(node.condition)
+    if cond is None:
+        return None
+    return _blk("repeat_until", {"cond": cond}, node.body, lines)
+
+
+def _imp_for_each(node, lines):
+    coll = expr_text(node.collection)
+    if coll is None:
+        return None
+    return _blk("for_each", {"var": node.var, "collection": coll},
+                node.body, lines)
+
+
+def _imp_task_def(node, lines):
+    step = Step("task_def", {"name": node.name})
+    for pname, pdefault in node.params:
+        if pdefault is None:
+            step.children.append(Step("receive", {"name": pname}))
+        else:
+            dv = expr_text(pdefault)
+            if dv is None:
+                return None
+            step.children.append(
+                Step("receive_default", {"name": pname, "value": dv}))
+    step.children.extend(_stmts_to_steps(node.body, lines))
+    return step
+
+
+def _imp_return(node, lines):
+    if node.value is None:
+        return Step("return", {"value": ""})
+    value = expr_text(node.value)
+    if value is None:
+        return None
+    return Step("return", {"value": value})
+
+
+def _imp_call_statement(node, lines):
+    call = node.call
+    if type(call).__name__ != "CallExpr":
+        return None
+    args = [expr_text(a) for a in call.args]
+    if any(a is None for a in args):
+        return None
+    return Step("call_task",
+                {"name": call.name, "args": ", ".join(args)})
+
+
+def _imp_create_window(node, lines):
+    return Step("new_window", {"name": node.name})
+
+
+def _imp_set_window_property(node, lines):
+    if node.window != "__current__":
+        return None
+    if node.prop == "title":
+        v = node.value
+        if type(v).__name__ == "Literal" and isinstance(v.value, str):
+            return Step("window_title", {"text": v.value})
+        return None
+    if node.prop == "size":
+        w, h = node.value
+        wv = expr_text(w) if isinstance(w, sepl.Node) else str(w)
+        hv = expr_text(h) if isinstance(h, sepl.Node) else str(h)
+        if wv is None or hv is None:
+            return None
+        return Step("window_size", {"w": wv, "h": hv})
+    return None
+
+
+_ADD_PHRASES = {
+    "label": "add_label", "textbox": "add_textbox", "textarea": "add_textarea",
+    "button": "add_button", "checkbox": "add_checkbox",
+    "dropdown": "add_dropdown", "slider": "add_slider",
+    "spinner": "add_spinner", "progressbar": "add_progress",
+    "listbox": "add_list", "listview": "add_listview", "tree": "add_tree",
+    "image": "add_image", "codeeditor": "add_codeeditor",
+    "markdownviewer": "add_markdownviewer", "webview": "add_webview",
+}
+
+
+def _imp_add_control(node, lines):
+    if node.control_type == "separator":
+        return Step("add_separator", {"target": node.window_or_layout})
+    if node.control_type == "tab":
+        text = node.text or node.name
+        return Step("add_tab", {"name": node.name, "text": text,
+                                "tabs": node.window_or_layout})
+    if node.control_type == "heading":
+        text = node.text or ""
+        return Step("add_heading", {"text": text,
+                                    "target": node.window_or_layout})
+    cid = _ADD_PHRASES.get(node.control_type)
+    if cid is None:
+        return None
+    steps = [Step(cid, {"name": node.name,
+                        "target": node.window_or_layout})]
+    if node.control_type == "checkbox" and node.text:
+        steps.append(Step("set_caption", {"name": node.name,
+                                          "text": node.text}))
+    return steps
+
+
+_PROP_COMPS = {
+    "caption": ("set_caption", "text"),
+    "label": ("set_caption", "text"),
+    "text": ("set_text", "text"),
+    "value": ("set_value", "value"),
+    "items": ("set_items", "items"),
+}
+
+
+def _imp_set_control_property(node, lines):
+    if node.prop == "gridlines":
+        state = "on" if bool(node.value) else "off"
+        return Step("lv_gridlines", {"lv": node.control, "state": state})
+    entry = _PROP_COMPS.get(node.prop)
+    if entry is None:
+        return None
+    cid, field = entry
+    v = node.value
+    if type(v).__name__ == "Literal":
+        val = v.value
+        if cid in ("set_caption", "set_text") and not isinstance(val, str):
+            return None
+        if cid == "set_items":
+            if isinstance(val, str):
+                text = '["' + val + '"]'
+            else:
+                items = expr_text(v)
+                if items is None:
+                    return None
+                text = items
+            return Step(cid, {"name": node.control, "items": text})
+        if isinstance(val, str):
+            if cid in ("set_text", "set_value"):
+                return Step(cid, {"name": node.control,
+                                  field: '"' + val.replace('\\', '\\\\')
+                                  .replace('"', '\\"') + '"'})
+            return Step(cid, {"name": node.control, field: val})
+        text = expr_text(v)
+        if text is None:
+            return None
+        return Step(cid, {"name": node.control, field: text})
+    text = expr_text(v)
+    if text is None:
+        return None
+    return Step(cid, {"name": node.control, field: text})
+
+
+def _imp_set_widget_font(node, lines):
+    size = expr_text(node.size) if isinstance(node.size, sepl.Node) else (
+        str(node.size) if node.size is not None else "")
+    if size is None:
+        return None
+    return Step("set_font", {"name": node.widget, "font": node.font_name,
+                             "size": size,
+                             "style": ("bold italic"
+                                       if node.bold and node.italic
+                                       else "bold" if node.bold
+                                       else "italic" if node.italic
+                                       else "")})
+
+
+def _imp_list_set_col_width(node, lines):
+    w = expr_text(node.width)
+    if w is None:
+        return None
+    return Step("lv_colwidth", {"lv": node.target, "label": node.label,
+                                "w": w})
+
+
+def _imp_create_layout(node, lines):
+    cid = {"vertical": "vlayout", "horizontal": "hlayout",
+           "grid": "gridlayout", "tab": "tablayout"}.get(node.layout_type)
+    if cid is None:
+        return None
+    return Step(cid, {"name": node.name, "parent": node.parent or "mainWindow"})
+
+
+def _imp_remove_tab(node, lines):
+    return Step("remove_tab", {"name": node.name, "tabs": node.notebook})
+
+
+def _imp_create_statusbar(node, lines):
+    win = node.window or "mainWindow"
+    return Step("statusbar", {"name": node.name, "win": win})
+
+
+def _imp_set_status_field(node, lines):
+    value = expr_text(node.value)
+    if value is None:
+        return None
+    text = f"set {node.control} text to {value}"
+    if node.field and node.field > 1:
+        text += f" in field {node.field}"
+    return Step("raw", text=text)
+
+
+def _imp_menu_create(node, lines):
+    label = node.label or node.name
+    return Step("menu", {"name": node.name, "text": label})
+
+
+def _imp_menu_separator(node, lines):
+    return Step("menu_sep", {"menu": node.menu})
+
+
+def _imp_create_toolbar(node, lines):
+    return Step("toolbar", {"name": node.name,
+                            "win": node.window or "mainWindow"})
+
+
+def _imp_add_tool(node, lines):
+    return _blk("tool", {"name": node.name, "text": node.label or "",
+                         "icon": node.icon or "",
+                         "toolbar": node.toolbar}, node.body, lines)
+
+
+def _imp_menu_item(node, lines):
+    label = node.label
+    if not isinstance(label, str):
+        label = expr_text(label)
+        if label is None:
+            return None
+        label = label.strip('"')
+    return Step("menu_item", {"text": label, "menu": node.menu,
+                              "shortcut": node.shortcut or ""},
+                children=_stmts_to_steps(node.body, lines))
+
+
+def _imp_list_add_column(node, lines):
+    if node.width is not None:
+        w = expr_text(node.width)
+        if w is None:
+            return None
+        return Step("lv_column_width", {"label": node.label,
+                                        "lv": node.target, "w": w})
+    return Step("lv_column", {"label": node.label, "lv": node.target})
+
+
+def _imp_list_add_row(node, lines):
+    values = expr_text(node.values)
+    if values is None:
+        return None
+    return Step("lv_row", {"values": values, "lv": node.target})
+
+
+def _imp_tree_add_branch(node, lines):
+    label = expr_text(node.label)
+    if label is None:
+        return None
+    name = node.name or ""
+    if not name:
+        return Step("raw",
+                    text=f'add a branch saying {label} to {node.target}')
+    return Step("tree_branch", {"name": name, "text": label.strip('"'),
+                                "tree": node.target})
+
+
+def _imp_tree_add_leaf(node, lines):
+    label = expr_text(node.label)
+    if label is None:
+        return None
+    return Step("tree_leaf", {"text": label.strip('"'), "branch": node.target})
+
+
+def _imp_bind_event(node, lines):
+    cmap = {"clicked": "when_clicked", "changed": "when_changed",
+            "entered": "when_entered", "closed": "when_closed"}
+    cid = cmap.get(node.event)
+    if cid is None:
+        if node.event not in ("caretmoved", "textchanged", "keypressed",
+                              "resized", "selected"):
+            return None
+        cid = "when_event"
+    fields = {"control": node.widget}
+    if cid == "when_event":
+        fields["event"] = node.event
+    return _blk(cid, fields, node.body, lines)
+
+
+def _imp_when_clicked(node, lines):
+    return _blk("when_clicked", {"control": node.control}, node.body, lines)
+
+
+def _imp_when_changed(node, lines):
+    return _blk("when_changed", {"control": node.control}, node.body, lines)
+
+
+def _imp_when_entered(node, lines):
+    return _blk("when_entered", {"control": node.control}, node.body, lines)
+
+
+def _imp_run_event_loop(node, lines):
+    return Step("run_loop", {})
+
+
+def _imp_show_window(node, lines):
+    return Step("show_window", {"win": node.name})
+
+
+def _imp_close_window(node, lines):
+    return Step("close_window", {"win": node.name})
+
+
+def _imp_center_window(node, lines):
+    return Step("center_window", {"win": node.name})
+
+
+_IMPORTERS = {
+    "Say": _imp_say, "Assign": _imp_assign, "Ask": _imp_ask,
+    "If": _imp_if, "RepeatTimes": _imp_repeat_times,
+    "RepeatWhile": _imp_repeat_while, "RepeatUntil": _imp_repeat_until,
+    "ForEach": _imp_for_each, "TaskDef": _imp_task_def,
+    "Return": _imp_return, "CallStatement": _imp_call_statement,
+    "CreateWindow": _imp_create_window,
+    "SetWindowProperty": _imp_set_window_property,
+    "ShowWindow": _imp_show_window, "CloseWindow": _imp_close_window,
+    "CenterWindow": _imp_center_window, "AddControl": _imp_add_control,
+    "SetControlProperty": _imp_set_control_property,
+    "CreateLayout": _imp_create_layout, "RemoveTab": _imp_remove_tab,
+    "CreateStatusbar": _imp_create_statusbar,
+    "SetStatusField": _imp_set_status_field,
+    "MenuCreate": _imp_menu_create, "MenuItemDef": _imp_menu_item,
+    "MenuSeparator": _imp_menu_separator,
+    "CreateToolbar": _imp_create_toolbar, "AddTool": _imp_add_tool,
+    "ListAddColumn": _imp_list_add_column, "ListAddRow": _imp_list_add_row,
+    "ListSetColumnWidth": _imp_list_set_col_width,
+    "SetWidgetFont": _imp_set_widget_font,
+    "TreeAddBranch": _imp_tree_add_branch, "TreeAddLeaf": _imp_tree_add_leaf,
+    "BindEvent": _imp_bind_event, "WhenClicked": _imp_when_clicked,
+    "WhenChanged": _imp_when_changed, "WhenEntered": _imp_when_entered,
+    "RunEventLoop": _imp_run_event_loop,
+}
+
+
+def import_source(source):
+    lines = source.splitlines()
+    program = sepl.Parser(sepl.Lexer(source).tokenize()).parse()
+    body = program.body if isinstance(program, sepl.Program) else program
+    return _stmts_to_steps(body, lines)
+
+
+# --------------------------------------------------------------------------
+# The IDE window
+# --------------------------------------------------------------------------
+
+def _step_label(step):
+    if step.comp == "raw":
+        return step.text
+    comp = COMPONENTS.get(step.comp)
+    if comp is None:
+        return step.text
+    try:
+        return comp["gen"](step.fields)
+    except Exception:
+        return comp["label"]
+
+
+class IdeFrame(wx.Frame):
+    def __init__(self, path=None):
+        super().__init__(None, title="SEPL Visual IDE", size=(1000, 640),
+                         style=wx.DEFAULT_FRAME_STYLE | wx.TAB_TRAVERSAL)
+        self.steps = []
+        self.selected = None
+        self.selected_parent = None
+        self.path = path
+        self._bars = {}
+        self._all_bars = []
+        self._parents = {}
+        self._init_menu()
+        self._init_ui()
+        if path:
+            self.open_path(path)
+        self.Centre()
+        self.Show(True)
+
+    # ---- UI construction ----
+
+    def _init_menu(self):
+        bar = wx.MenuBar()
+        mfile = wx.Menu()
+        self._bind_menu(mfile, "New", self.on_new)
+        self._bind_menu(mfile, "Open", self.on_open)
+        self._bind_menu(mfile, "Save", self.on_save)
+        mfile.AppendSeparator()
+        self._bind_menu(mfile, "Exit", self.on_exit)
+        bar.Append(mfile, "&File")
+        mprog = wx.Menu()
+        self._bind_menu(mprog, "Run", self.on_run)
+        self._bind_menu(mprog, "View generated SEPL", self.on_view_code)
+        bar.Append(mprog, "&Program")
+        mhelp = wx.Menu()
+        self._bind_menu(mhelp, "About", self.on_about)
+        bar.Append(mhelp, "&Help")
+        self.SetMenuBar(bar)
+
+    def _bind_menu(self, menu, label, fn):
+        item = menu.Append(-1, label)
+        self.Bind(wx.EVT_MENU, lambda e, f=fn: f(), item)
+
+    def _init_ui(self):
+        root = wx.Panel(self)
+        root.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        vs = root.GetSizer()
+
+        btnbar = wx.Panel(root)
+        btnbar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
+        for label, fn in (("Run", self.on_run),
+                          ("Edit step", self.on_edit),
+                          ("Insert inside", lambda: self.on_add(inside=True)),
+                          ("Insert after", lambda: self.on_add(inside=False)),
+                          ("Up", lambda: self.on_move(-1)),
+                          ("Down", lambda: self.on_move(1)),
+                          ("Delete", self.on_delete)):
+            b = wx.Button(btnbar, label=label)
+            b.Bind(wx.EVT_BUTTON, lambda e, f=fn: f())
+            btnbar.GetSizer().Add(b, 0, wx.ALL, 4)
+        vs.Add(btnbar, 0, wx.EXPAND)
+
+        split = wx.BoxSizer(wx.HORIZONTAL)
+        vs.Add(split, 1, wx.EXPAND)
+
+        self.browser = wx.TreeCtrl(root, size=(260, -1))
+        split.Add(self.browser, 0, wx.EXPAND | wx.ALL, 4)
+        self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
+        self._fill_browser()
+
+        self.canvas = wx.ScrolledWindow(root)
+        self.canvas.SetScrollRate(10, 10)
+        self.canvas.SetBackgroundColour(wx.Colour(250, 250, 250))
+        self.canvas.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        split.Add(self.canvas, 1, wx.EXPAND | wx.ALL, 4)
+
+        self.status = wx.StaticText(root, label="Ready")
+        vs.Add(self.status, 0, wx.EXPAND | wx.ALL, 4)
+
+    def _fill_browser(self):
+        self.browser.AddRoot("Components")
+        cats = []
+        for cid in _ORDER:
+            comp = COMPONENTS[cid]
+            if comp["cat"] not in cats:
+                cats.append(comp["cat"])
+        self._cat_nodes = {}
+        for cat in cats:
+            node = self.browser.AppendItem(self.browser.GetRootItem(), cat)
+            self._cat_nodes[cat] = node
+        for cid in _ORDER:
+            comp = COMPONENTS[cid]
+            item = self.browser.AppendItem(self._cat_nodes[comp["cat"]],
+                                           comp["label"])
+            self._comp_by_item = getattr(self, "_comp_by_item", {})
+            self._comp_by_item[item] = cid
+
+    # ---- steps rendering ----
+
+    def rebuild(self):
+        sizer = self.canvas.GetSizer()
+        for child in self._all_bars:
+            try:
+                child.Destroy()
+            except Exception:
+                pass
+        self._all_bars = []
+        self._bars = {}
+        self._parents = {}
+        try:
+            sizer.Clear(True)
+        except Exception:
+            pass
+        self._render_steps(self.steps, 0, None)
+        self.canvas.Layout()
+        self._update_status()
+
+    def _render_steps(self, steps, depth, parent, block_depth=None):
+        for step in steps:
+            self._parents[id(step)] = (parent, steps)
+            eff = depth
+            if step.comp == "otherwise" and block_depth is not None:
+                eff = block_depth
+            self._render_bar(step, eff)
+            comp = COMPONENTS.get(step.comp, {})
+            if comp.get("block"):
+                self._render_steps(step.children, depth + 1, step,
+                                   block_depth=depth)
+                self._render_end(comp.get("end", "end"), depth)
+
+    def _render_end(self, label, depth):
+        sizer = self.canvas.GetSizer()
+        bg, fg = END_COLOR
+        bar = self._make_bar(label if label else "end", bg, fg, depth,
+                             selectable=False)
+        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, 2)
+
+    def _make_bar(self, text, bg, fg, depth, selectable=True, step=None):
+        bar = wx.Panel(self.canvas, size=(-1, 28))
+        bar.SetBackgroundColour(wx.Colour(bg))
+        bar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
+        lbl = wx.StaticText(bar, label=("    " * depth) + "  " + text)
+        try:
+            f = lbl.GetFont()
+            f.SetPointSize(10)
+            lbl.SetFont(f)
+        except Exception:
+            pass
+        try:
+            lbl.SetForegroundColour(wx.Colour(fg))
+        except Exception:
+            pass
+        bar.GetSizer().Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
+        if selectable and step is not None:
+            def on_click(event, s=step):
+                self.select(s)
+            bar.Bind(wx.EVT_LEFT_DOWN, on_click)
+            lbl.Bind(wx.EVT_LEFT_DOWN, on_click)
+            self._bars[id(step)] = bar
+        self._all_bars.append(bar)
+        return bar
+
+    def _render_bar(self, step, depth):
+        comp = COMPONENTS.get(step.comp, {})
+        bg, fg = CAT_COLORS.get(comp.get("cat", "Raw"), ("#9E9E9E", "#FFFFFF"))
+        if step is self.selected:
+            bg = self._shift(bg, 30)
+        sizer = self.canvas.GetSizer()
+        bar = self._make_bar(_step_label(step), bg, fg, depth, True, step)
+        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, 2)
+
+    def _shift(self, hexcolor, amount):
+        try:
+            r = int(hexcolor[1:3], 16) + amount
+            g = int(hexcolor[3:5], 16) + amount
+            b = int(hexcolor[5:7], 16) + amount
+            return "#%02X%02X%02X" % (min(r, 255), min(g, 255), min(b, 255))
+        except Exception:
+            return hexcolor
+
+    def select(self, step):
+        self.selected = step
+        self.rebuild()
+
+    def _update_status(self):
+        try:
+            n = self._count(self.steps)
+            name = os.path.basename(self.path) if self.path else "(untitled)"
+            self.status.SetLabel(
+                f"{name} - {n} steps"
+                + (f" - selected: {_step_label(self.selected)[:60]}"
+                   if self.selected is not None else ""))
+        except Exception:
+            pass
+
+    def _count(self, steps):
+        n = 0
+        for s in steps:
+            n += 1
+            comp = COMPONENTS.get(s.comp, {})
+            if comp.get("block"):
+                n += self._count(s.children)
+        return n
+
+    # ---- editing operations ----
+
+    def on_add(self, comp_id=None, inside=False):
+        if comp_id is None:
+            comp_id = getattr(self, "_pending_comp", None)
+        if comp_id is None:
+            return
+        step = Step(comp_id, {k: d for k, _p, d in
+                              COMPONENTS[comp_id]["fields"]})
+        target_list, index = self._insert_point(inside)
+        target_list.insert(index, step)
+        self.selected = step
+        self.rebuild()
+
+    def _insert_point(self, inside):
+        sel = self.selected
+        if sel is None:
+            return self.steps, len(self.steps)
+        _parent, siblings = self._parents.get(id(sel), (None, self.steps))
+        comp = COMPONENTS.get(sel.comp, {})
+        if inside and comp.get("block"):
+            return sel.children, 0
+        if sel.comp == "otherwise":
+            _p2, sibs2 = self._parents.get(id(sel), (None, []))
+            return sibs2, sibs2.index(sel) + 1
+        return siblings, siblings.index(sel) + 1
+
+    def on_edit(self):
+        step = self.selected
+        if step is None:
+            return
+        if step.comp == "raw":
+            new_text = self._prompt_line("SEPL line", step.text)
+            if new_text is not None:
+                step.text = new_text
+                self.rebuild()
+            return
+        comp = COMPONENTS.get(step.comp)
+        if comp is None:
+            return
+        for key, prompt, _default in comp["fields"]:
+            value = self._prompt_line(prompt, step.fields.get(key, ""))
+            if value is None:
+                return
+            step.fields[key] = value
+        self.rebuild()
+
+    def _prompt_line(self, prompt, value):
+        dlg = wx.TextEntryDialog(None, prompt, "SEPL Visual IDE", str(value))
+        try:
+            if dlg.ShowModal() == wx.ID_OK:
+                return dlg.GetValue()
+        finally:
+            try:
+                dlg.Destroy()
+            except Exception:
+                pass
+        return None
+
+    def on_delete(self):
+        step = self.selected
+        if step is None:
+            return
+        _parent, siblings = self._parents.get(id(step), (None, self.steps))
+        if step in siblings:
+            siblings.remove(step)
+        self.selected = None
+        self.rebuild()
+
+    def on_move(self, delta):
+        step = self.selected
+        if step is None:
+            return
+        _parent, siblings = self._parents.get(id(step), (None, self.steps))
+        i = siblings.index(step)
+        j = i + delta
+        if 0 <= j < len(siblings):
+            siblings[i], siblings[j] = siblings[j], siblings[i]
+            self.rebuild()
+
+    # ---- browser events ----
+
+    def on_browser_activate(self, event):
+        try:
+            comp_id = self._comp_by_item.get(event.GetItem())
+        except Exception:
+            comp_id = None
+        if comp_id:
+            self.on_add(comp_id=comp_id, inside=False)
+
+    # ---- file operations ----
+
+    def on_new(self):
+        self.steps = []
+        self.selected = None
+        self.path = None
+        self.rebuild()
+
+    def on_open(self):
+        dlg = wx.FileDialog(None, "Open SEPL program", style=wx.FD_OPEN)
+        try:
+            if dlg.ShowModal() == wx.ID_OK:
+                self.open_path(dlg.GetPath())
+        finally:
+            try:
+                dlg.Destroy()
+            except Exception:
+                pass
+
+    def open_path(self, path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                source = f.read()
+            self.steps = import_source(source)
+            self.path = path
+            self.selected = None
+            self.rebuild()
+            self.status.SetLabel(f"Opened {path} - {self._count(self.steps)} steps")
+        except Exception as exc:
+            self._error(f"Cannot open {path}:\n{exc}")
+
+    def on_save(self):
+        if self.path is None:
+            dlg = wx.FileDialog(None, "Save SEPL program",
+                                style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+            try:
+                if dlg.ShowModal() != wx.ID_OK:
+                    return
+                self.path = dlg.GetPath()
+            finally:
+                try:
+                    dlg.Destroy()
+                except Exception:
+                    pass
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write(steps_to_code(self.steps))
+            self.status.SetLabel(f"Saved {self.path}")
+        except Exception as exc:
+            self._error(f"Cannot save {self.path}:\n{exc}")
+
+    def on_run(self):
+        code = steps_to_code(self.steps)
+        try:
+            fd, tmp = tempfile.mkstemp(suffix=".se", prefix="sepl_ide_")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(code)
+        except Exception as exc:
+            self._error(f"Cannot create a temporary file:\n{exc}")
+            return
+        sepl_py = os.path.join(_HERE, "sepl.py")
+        if not os.path.exists(sepl_py):
+            self._error(f"sepl.py not found next to sepl_ide.py:\n{sepl_py}")
+            return
+        try:
+            subprocess.Popen([sys.executable, sepl_py, tmp],
+                             cwd=os.path.dirname(self.path or tmp) or None)
+            self.status.SetLabel("Program started (run output goes to the "
+                                 "console that started the IDE)")
+        except Exception as exc:
+            self._error(f"Cannot start the program:\n{exc}")
+
+    def on_view_code(self):
+        code = steps_to_code(self.steps)
+        frame = wx.Frame(None, title="Generated SEPL", size=(640, 480))
+        frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        txt = wx.TextCtrl(frame, value=code,
+                          style=wx.TE_MULTILINE | wx.TE_READONLY)
+        mono = txt.GetFont()
+        try:
+            mono.SetFaceName("Consolas")
+            txt.SetFont(mono)
+        except Exception:
+            pass
+        frame.GetSizer().Add(txt, 1, wx.EXPAND)
+        frame.CentreOnScreen()
+        frame.Show(True)
+
+    def on_about(self):
+        wx.MessageBox(
+            "SEPL Visual IDE - build programs from steps, PWCT-style.\n"
+            "Pick a component on the left, edit the fields, and SEPL code\n"
+            "is generated for you.",
+            "About", wx.OK | wx.ICON_INFORMATION)
+
+    def on_exit(self):
+        self.Close(True)
+
+    def _error(self, text):
+        self.status.SetLabel("Error - see the dialog")
+        wx.MessageBox(text, "SEPL Visual IDE", wx.OK | wx.ICON_ERROR)
+
+
+def run(args=None):
+    args = list(args or [])
+    app = wx.App(False)
+    frame = IdeFrame(args[0] if args else None)
+    app.MainLoop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

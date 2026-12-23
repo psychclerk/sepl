@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.16 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.17 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6802,7 +6802,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.16"
+SEPL_VERSION = "0.4.17"
 
 
 def _main():
@@ -6810,11 +6810,22 @@ def _main():
     if "--version" in argv or "-V" in argv:
         print(f"SEPL {SEPL_VERSION}")
         sys.exit(0)
+    if "--ide" in argv:
+        ide_args = [a for a in argv if a != "--ide"]
+        try:
+            import sepl_ide
+        except ImportError as exc:
+            print(f"Cannot start the visual IDE: {exc}", file=sys.stderr)
+            print("sepl_ide.py must sit next to sepl.py and wxPython "
+                  "must be installed.", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(sepl_ide.run(ide_args))
     use_jit = "--jit" in argv
     debug = "--debug" in argv
     args = [a for a in argv if a not in ("--jit", "--debug")]
     if len(args) < 1:
         print("Usage: python sepl.py [--jit] [--debug] <program.se>")
+        print("       python sepl.py --ide [file.se]")
         sys.exit(1)
     path = args[0]
     try:
