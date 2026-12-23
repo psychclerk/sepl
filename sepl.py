@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.1 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.2 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -4685,13 +4685,14 @@ class Interpreter:
     def _destroy_other_windows(self, main_win, own_only: bool = False,
                                keep=None):
         keep = keep or []
+        active_loop_wins = set(_SEPL_EVLOOP_STATE["loops"])
         if not own_only:
             try:
                 tops = list(wx.GetTopLevelWindows())
             except Exception:
                 tops = []
             for w in tops:
-                if w is main_win or w in keep:
+                if w is main_win or w in keep or w in active_loop_wins:
                     continue
                 try:
                     w.Close()
@@ -4701,7 +4702,7 @@ class Interpreter:
             if w is main_win:
                 self.windows.pop(name, None)
                 continue
-            if w in keep:
+            if w in keep or w in active_loop_wins:
                 continue
             try:
                 w.Destroy()
