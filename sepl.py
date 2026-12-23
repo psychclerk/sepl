@@ -166,10 +166,12 @@ ANSI_COLORS = {
     "brightcyan": 96, "brightwhite": 97,
 }
 
-# Tracks the interpreter that currently owns the process-wide GUI event loop.
-# A program started with runProgram()/runJIT() from another SEPL program
-# (e.g. the editor) must not touch windows belonging to that other program.
-_SEPL_EVLOOP_STATE = {"owner": None}
+# Tracks the interpreter that currently owns the process-wide GUI event loop
+# and the main windows of every active loop. A program started with
+# runProgram()/runJIT() from another SEPL program (e.g. the editor), or a
+# second `run the event loop` inside the same program (e.g. a preview
+# window), must not touch windows belonging to the outer program/loop.
+_SEPL_EVLOOP_STATE = {"owner": None, "loops": []}
 
 # wx allows only one wx.App per process. It is shared by every interpreter,
 # so a program run from another program (e.g. the editor) never creates a
@@ -4097,17 +4099,23 @@ class Interpreter:
             win.Show(True)
             self._evloop_window = win
             state_owner = _SEPL_EVLOOP_STATE["owner"]
-            if state_owner is not None and state_owner is not self:
-                # A program run from another SEPL program (e.g. the editor):
-                # its window is serviced by the already-running event loop.
-                # On close, clean up only this program's own windows and
-                # never touch the windows of the hosting program.
-                def _on_child_destroy(event, main_win=win, interp=self):
+            if state_owner is not None:
+                # An event loop is already running (this or another
+                # interpreter). This window is serviced by that loop; on
+                # close, clean up only this loop's own windows and never
+                # touch the windows of the outer program or other loops.
+                keep = list(_SEPL_EVLOOP_STATE["loops"])
+
+                def _on_child_destroy(event, main_win=win, interp=self,
+                                      keep=keep):
                     if event.GetEventObject() is main_win:
                         try:
-                            interp._destroy_other_windows(main_win, own_only=True)
+                            wx.CallAfter(interp._destroy_other_windows,
+                                         main_win, own_only=True, keep=keep)
                         except Exception:
-                            pass
+                            interp._destroy_other_windows(main_win,
+                                                          own_only=True,
+                                                          keep=keep)
                     try:
                         event.Skip()
                     except Exception:
@@ -4116,6 +4124,7 @@ class Interpreter:
                 win.Bind(wx.EVT_WINDOW_DESTROY, _on_child_destroy)
                 return
             _SEPL_EVLOOP_STATE["owner"] = self
+            _SEPL_EVLOOP_STATE["loops"].append(win)
             try:
                 def _on_evloop_destroy(event, main_win=win, interp=self):
                     if event.GetEventObject() is main_win:
@@ -4167,7 +4176,10 @@ class Interpreter:
                 except Exception:
                     pass
             finally:
-                if _SEPL_EVLOOP_STATE["owner"] is self:
+                if win in _SEPL_EVLOOP_STATE["loops"]:
+                    _SEPL_EVLOOP_STATE["loops"].remove(win)
+                if (not _SEPL_EVLOOP_STATE["loops"]
+                        and _SEPL_EVLOOP_STATE["owner"] is self):
                     _SEPL_EVLOOP_STATE["owner"] = None
         elif isinstance(node, CreateStatusbar):
             self._ensure_app(node.line)
@@ -4653,14 +4665,16 @@ class Interpreter:
             return
         self._error_dialog(self._friendly_exception(exc))
 
-    def _destroy_other_windows(self, main_win, own_only: bool = False):
+    def _destroy_other_windows(self, main_win, own_only: bool = False,
+                               keep=None):
+        keep = keep or []
         if not own_only:
             try:
                 tops = list(wx.GetTopLevelWindows())
             except Exception:
                 tops = []
             for w in tops:
-                if w is main_win:
+                if w is main_win or w in keep:
                     continue
                 try:
                     w.Close()
@@ -4668,6 +4682,10 @@ class Interpreter:
                     pass
         for name, w in list(self.windows.items()):
             if w is main_win:
+                if own_only:
+                    self.windows.pop(name, None)
+                continue
+            if w in keep:
                 continue
             try:
                 w.Destroy()
