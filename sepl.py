@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.5 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.6 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3255,26 +3255,7 @@ class Interpreter:
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
         elif isinstance(node, Ask):
-            if node.typed:
-                raw = self.stdin_fn()
-                try:
-                    if node.typed == "number":
-                        val = float(raw) if "." in raw else int(raw)
-                    elif node.typed == "boolean":
-                        val = raw.lower() in ("true", "yes", "1")
-                    else:
-                        val = raw
-                except ValueError:
-                    raise SEPLRuntimeError(
-                        f"Cannot convert '{raw}' to {node.typed}", node.line,
-                        correction=f"Enter a valid {node.typed}"
-                    )
-                env[node.target_var] = val
-            else:
-                prompt = self._to_text(self.eval(node.prompt, env))
-                if prompt:
-                    self.stdout_fn(prompt)
-                env["answer"] = self.stdin_fn()
+            self._perform_ask(node, env)
         elif isinstance(node, If):
             for cond, body in node.branches:
                 if self._truthy(self.eval(cond, env)):
@@ -4121,9 +4102,11 @@ class Interpreter:
                 # underlying C++ window is gone.
                 keep = list(_SEPL_EVLOOP_STATE["loops"])
                 main_win_id = win.GetId()
+                wname = win.GetName() or win_name
 
                 def _on_child_destroy(event, main_win=win, interp=self,
-                                      keep=keep, main_win_id=main_win_id):
+                                      keep=keep, main_win_id=main_win_id,
+                                      wname=wname):
                     try:
                         eobj = event.GetEventObject()
                         mine = (eobj is main_win
@@ -4132,7 +4115,7 @@ class Interpreter:
                     except Exception:
                         mine = True
                     if mine:
-                        self._dbg_teardown(f"sub window '{main_win.GetName() or main_win_id}' destroyed; cleaning up its own windows")
+                        self._dbg_teardown(f"sub window '{wname}' destroyed; cleaning up its own windows")
                         try:
                             wx.CallAfter(interp._destroy_other_windows,
                                          main_win, own_only=True, keep=keep)
@@ -4148,7 +4131,7 @@ class Interpreter:
                 child_watchdog = wx.Timer(app)
 
                 def _on_child_watchdog_tick(event, main_win=win, interp=self,
-                                            keep=keep,
+                                            keep=keep, wname=wname,
                                             timer=child_watchdog):
                     try:
                         if not interp._window_alive(main_win):
@@ -4156,7 +4139,7 @@ class Interpreter:
                                 timer.Stop()
                             except Exception:
                                 pass
-                            interp._dbg_teardown(f"sub window '{main_win.GetName() or main_win_id}' gone (watchdog); cleaning up its own windows")
+                            interp._dbg_teardown(f"sub window '{wname}' gone (watchdog); cleaning up its own windows")
                             try:
                                 wx.CallAfter(interp._destroy_other_windows,
                                              main_win, own_only=True,
@@ -4176,7 +4159,8 @@ class Interpreter:
             self._evloop_window = win
             _SEPL_EVLOOP_STATE["owner"] = self
             _SEPL_EVLOOP_STATE["loops"].append(win)
-            self._dbg_teardown(f"event loop for '{win.GetName() or win_name}' owns the loop (blocking)")
+            wname = win.GetName() or win_name
+            self._dbg_teardown(f"event loop for '{wname}' owns the loop (blocking)")
             try:
                 main_win_id = win.GetId()
 
@@ -4727,6 +4711,11 @@ class Interpreter:
         if isinstance(exc, SEPLError):
             self._error_dialog(self.format_error(exc))
             return
+        try:
+            import traceback as _tb
+            print("".join(_tb.format_exception(exc)), file=sys.stderr)
+        except Exception:
+            pass
         self._error_dialog(self._friendly_exception(exc))
 
     def _window_alive(self, win) -> bool:
@@ -4734,6 +4723,68 @@ class Interpreter:
             return win.GetHandle() != 0
         except Exception:
             return False
+
+    def _perform_ask(self, node, env) -> Any:
+        prompt = ""
+        if node.prompt is not None:
+            prompt = self._to_text(self.eval(node.prompt, env))
+        use_gui = False
+        try:
+            app = wx.GetApp()
+            if app is None:
+                app = _SEPL_WX_APP["app"]
+            use_gui = app is not None
+        except Exception:
+            use_gui = False
+
+        def store(val):
+            if node.target_var:
+                env[node.target_var] = val
+            else:
+                env["answer"] = val
+            return val
+
+        if not use_gui:
+            if prompt:
+                self.stdout_fn(prompt)
+            try:
+                raw = self.stdin_fn()
+            except (EOFError, OSError):
+                raw = ""
+            if node.typed == "number":
+                try:
+                    val = float(raw) if "." in str(raw) else int(raw)
+                except (TypeError, ValueError):
+                    raise SEPLRuntimeError(
+                        f"Cannot convert '{raw}' to number", node.line,
+                        correction="Enter a valid number"
+                    )
+                return store(val)
+            if node.typed == "boolean":
+                return store(str(raw).lower() in ("true", "yes", "1"))
+            return store(raw)
+
+        self._ensure_app(node.line)
+        if node.typed == "number":
+            dlg = wx.NumberEntryDialog(self._dialog_parent(),
+                                       prompt or "Enter a number", "",
+                                       "SEPL", 0, -1000000, 1000000)
+            ok = dlg.ShowModal() == wx.ID_OK
+            val = dlg.GetValue() if ok else None
+            dlg.Destroy()
+            return store(val)
+        if node.typed == "boolean":
+            dlg = wx.MessageDialog(self._dialog_parent(),
+                                   prompt or "Yes or no?", "SEPL",
+                                   wx.YES_NO | wx.ICON_QUESTION)
+            val = dlg.ShowModal() == wx.ID_YES
+            dlg.Destroy()
+            return store(val)
+        dlg = wx.TextEntryDialog(self._dialog_parent(), prompt, "SEPL")
+        ok = dlg.ShowModal() == wx.ID_OK
+        val = dlg.GetValue() if ok else None
+        dlg.Destroy()
+        return store(val)
 
     def _dbg_teardown(self, message: str) -> None:
         if self.debug:
@@ -5602,6 +5653,8 @@ class Interpreter:
             return [dict(zip(cols, r)) for r in rows]
         if isinstance(node, FindRecords):
             return self._find_records(node, env)
+        if isinstance(node, Ask):
+            return self._perform_ask(node, env)
         raise SEPLRuntimeError(
             f"Cannot evaluate node {type(node).__name__}", node.line
         )
@@ -6541,7 +6594,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.5"
+SEPL_VERSION = "0.4.6"
 
 
 def _main():
