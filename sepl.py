@@ -166,6 +166,11 @@ ANSI_COLORS = {
     "brightcyan": 96, "brightwhite": 97,
 }
 
+# Tracks the interpreter that currently owns the process-wide GUI event loop.
+# A program started with runProgram()/runJIT() from another SEPL program
+# (e.g. the editor) must not touch windows belonging to that other program.
+_SEPL_EVLOOP_STATE = {"owner": None}
+
 
 @dataclass
 class Token:
@@ -3187,7 +3192,9 @@ class Interpreter:
             if self.current_window_name == node.name:
                 self.current_window_name = None
             if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
+                state_owner = _SEPL_EVLOOP_STATE["owner"]
+                own_only = state_owner is not None and state_owner is not self
+                self._destroy_other_windows(win, own_only=own_only)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3444,7 +3451,9 @@ class Interpreter:
             if self.current_window_name == node.name:
                 self.current_window_name = None
             if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
+                state_owner = _SEPL_EVLOOP_STATE["owner"]
+                own_only = state_owner is not None and state_owner is not self
+                self._destroy_other_windows(win, own_only=own_only)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
@@ -4066,56 +4075,79 @@ class Interpreter:
             win = self._find_window(win_name)
             win.Show(True)
             self._evloop_window = win
-
-            def _on_evloop_destroy(event, main_win=win, interp=self):
-                if event.GetEventObject() is main_win:
+            state_owner = _SEPL_EVLOOP_STATE["owner"]
+            if state_owner is not None and state_owner is not self:
+                # A program run from another SEPL program (e.g. the editor):
+                # its window is serviced by the already-running event loop.
+                # On close, clean up only this program's own windows and
+                # never touch the windows of the hosting program.
+                def _on_child_destroy(event, main_win=win, interp=self):
+                    if event.GetEventObject() is main_win:
+                        try:
+                            interp._destroy_other_windows(main_win, own_only=True)
+                        except Exception:
+                            pass
                     try:
-                        wx.CallAfter(interp._destroy_other_windows, main_win)
-                    except Exception:
-                        interp._destroy_other_windows(main_win)
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
-
-            win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
-            watchdog = wx.Timer(app)
-
-            def _watchdog_tick(event, win_id=win.GetId(), app=app,
-                               timer=watchdog):
-                try:
-                    if wx.Window.FindWindowById(win_id) is None:
-                        for w in list(wx.GetTopLevelWindows()):
-                            try:
-                                w.Close()
-                            except Exception:
-                                pass
-                        for w in list(wx.GetTopLevelWindows()):
-                            try:
-                                w.Destroy()
-                            except Exception:
-                                pass
-                        timer.Stop()
-                        app.Exit()
-                except Exception:
-                    pass
-
-            app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
-            watchdog.Start(400, wx.TIMER_CONTINUOUS)
-            app.MainLoop()
-            try:
-                watchdog.Stop()
-            except Exception:
-                pass
-            try:
-                pending = [w for w in wx.GetTopLevelWindows() if w is not win]
-                for w in pending:
-                    try:
-                        w.Destroy()
+                        event.Skip()
                     except Exception:
                         pass
-            except Exception:
-                pass
+
+                win.Bind(wx.EVT_WINDOW_DESTROY, _on_child_destroy)
+                return
+            _SEPL_EVLOOP_STATE["owner"] = self
+            try:
+                def _on_evloop_destroy(event, main_win=win, interp=self):
+                    if event.GetEventObject() is main_win:
+                        try:
+                            wx.CallAfter(interp._destroy_other_windows, main_win)
+                        except Exception:
+                            interp._destroy_other_windows(main_win)
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+
+                win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
+                watchdog = wx.Timer(app)
+
+                def _watchdog_tick(event, win_id=win.GetId(), app=app,
+                                   timer=watchdog):
+                    try:
+                        if wx.Window.FindWindowById(win_id) is None:
+                            for w in list(wx.GetTopLevelWindows()):
+                                try:
+                                    w.Close()
+                                except Exception:
+                                    pass
+                            for w in list(wx.GetTopLevelWindows()):
+                                try:
+                                    w.Destroy()
+                                except Exception:
+                                    pass
+                            timer.Stop()
+                            app.Exit()
+                    except Exception:
+                        pass
+
+                app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
+                watchdog.Start(400, wx.TIMER_CONTINUOUS)
+                app.MainLoop()
+                try:
+                    watchdog.Stop()
+                except Exception:
+                    pass
+                try:
+                    pending = [w for w in wx.GetTopLevelWindows() if w is not win]
+                    for w in pending:
+                        try:
+                            w.Destroy()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            finally:
+                if _SEPL_EVLOOP_STATE["owner"] is self:
+                    _SEPL_EVLOOP_STATE["owner"] = None
         elif isinstance(node, CreateStatusbar):
             self._ensure_app(node.line)
             win_name = node.window or self.current_window_name or "mainWindow"
@@ -4600,18 +4632,19 @@ class Interpreter:
             return
         self._error_dialog(self._friendly_exception(exc))
 
-    def _destroy_other_windows(self, main_win):
-        try:
-            tops = list(wx.GetTopLevelWindows())
-        except Exception:
-            tops = []
-        for w in tops:
-            if w is main_win:
-                continue
+    def _destroy_other_windows(self, main_win, own_only: bool = False):
+        if not own_only:
             try:
-                w.Close()
+                tops = list(wx.GetTopLevelWindows())
             except Exception:
-                pass
+                tops = []
+            for w in tops:
+                if w is main_win:
+                    continue
+                try:
+                    w.Close()
+                except Exception:
+                    pass
         for name, w in list(self.windows.items()):
             if w is main_win:
                 continue
