@@ -196,8 +196,29 @@ fn layout_grid(host: &Win32Host, hwnd: isize, entries: &[(String, String)], area
             layout_container(host, hwnd, k, &kids, &rect);
             continue;
         }
+        // Non-stretchy controls keep their natural (creation) size; the grid
+        // cell only determines the position. Stretchy kinds (text areas,
+        // lists, trees, tabs) fill their cell.
+        if !is_stretchy(k) {
+            let (w, h) = current_size(host, name);
+            place(host, name, rect.x, rect.y, w, h);
+            continue;
+        }
         place(host, name, rect.x, rect.y, rect.w, rect.h);
     }
+}
+
+/// Current client size of a widget (falls back to the creation default).
+fn current_size(host: &Win32Host, name: &str) -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    if let Some(wi) = host.state.borrow().widgets.get(name) {
+        let mut r = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(HWND(wi.hwnd as *mut _), &mut r);
+        }
+        return (r.right - r.left, r.bottom - r.top);
+    }
+    (120, 28)
 }
 
 fn layout_notebook(host: &Win32Host, hwnd: isize, tab_name: &str, rect: &Rect) {
