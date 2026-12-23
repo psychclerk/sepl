@@ -144,8 +144,6 @@ KEYWORDS = {
     # database
     "open", "database", "table", "column", "find", "all", "whose",
     "is", "change", "query", "parameters",
-    "update", "delete", "where", "record", "records",
-    "integer", "decimal", "date", "primary",
     # common
     "with", "default", "value", "current", "directory",
     # output colors and screen
@@ -167,102 +165,6 @@ ANSI_COLORS = {
     "brightyellow": 93, "brightblue": 94, "brightmagenta": 95,
     "brightcyan": 96, "brightwhite": 97,
 }
-
-_WX_APP_SINGLETON = None
-
-_APP_ICON_PNG_BASE64 = (
-    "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"
-)
-
 
 
 @dataclass
@@ -1089,7 +991,6 @@ class InsertRow(Node):
 class FindAll(Node):
     table: str
     database: str
-    cond: Optional[Node] = None
 
 
 @dataclass
@@ -1121,34 +1022,6 @@ class SafeInsert(Node):
     database: str
     fields: List[str]
     values: List[Node]
-
-
-@dataclass
-class AddColumn(Node):
-    table: str
-    database: str
-    name: str
-    coltype: str
-    primary_key: bool
-
-
-@dataclass
-class UpdateRows(Node):
-    table: str
-    database: str
-    sets: List[Tuple[str, Node, Optional[Node]]]
-
-
-@dataclass
-class DeleteRows(Node):
-    table: str
-    database: str
-    cond: Optional[Node]
-
-
-@dataclass
-class CloseDatabase(Node):
-    name: str
 
 
 # ============================================================================
@@ -1296,21 +1169,9 @@ class Parser:
                 return Cls(line)
             if kw == "close":
                 self.advance()
-                if self.match_keyword("the"):
-                    self.advance()
-                    if self.match_keyword("database"):
-                        self.advance()
-                        name = self.expect("IDENT").value
-                        return CloseDatabase(line, name)
-                    self.consume_keyword("window")
-                    name = self.expect("IDENT").value
-                    return CloseWindow(line, name)
-                if self.match_keyword("menu"):
-                    self.advance()
-                    name = self.expect("IDENT").value
-                    return MenuClear(line, name)
+                self.consume_keyword("the", "window")
                 name = self.expect("IDENT").value
-                return CloseDatabase(line, name)
+                return CloseWindow(line, name)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -1399,8 +1260,6 @@ class Parser:
                 return self.parse_when()
             if kw == "find":
                 return self.parse_find()
-            if kw == "open":
-                return self.parse_expression()
             if kw == "write":
                 self.advance()
                 value = self.parse_expression()
@@ -1421,10 +1280,6 @@ class Parser:
                 return self.parse_constructor()
             if kw == "query":
                 return self.parse_query_statement()
-            if kw == "update":
-                return self.parse_update()
-            if kw == "delete":
-                return self.parse_delete()
             if kw == "write":
                 self.advance()
                 value = self.parse_expression()
@@ -1820,23 +1675,12 @@ class Parser:
             if self.peek().type == "INDENT":
                 self.advance()
                 while self.peek().type not in ("DEDENT", "EOF"):
-                    if self.match_keyword("add"):
-                        self.advance()
-                        if self.match_keyword("a"):
-                            self.advance()
-                        elif self.match_keyword("an"):
-                            self.advance()
-                        coltype = self.advance().value.lower()
+                    if self.match_keyword("add", "a"):
+                        self.consume_keyword("add", "a")
+                        coltype = self.advance().value
                         self.consume_keyword("column", "called")
                         cname = self.expect("IDENT").value
-                        pk = False
-                        if self.match_keyword("as"):
-                            self.advance()
-                            if self.match_keyword("the"):
-                                self.advance()
-                            self.consume_keyword("primary", "key")
-                            pk = True
-                        columns.append((coltype, cname, pk))
+                        columns.append((coltype, cname))
                     else:
                         self.advance()
                 if self.peek().type == "DEDENT":
@@ -1878,37 +1722,6 @@ class Parser:
             self.consume_keyword("to")
             dvar = self.expect("IDENT").value
             return DictAddEntry(line, k, v, dvar)
-        if self.match_keyword("a") or self.match_keyword("an"):
-            save = self.pos
-            self.advance()
-            if self.peek().type in ("IDENT", "KEYWORD") \
-                    and str(self.peek().value).lower() in (
-                        "text", "number", "integer", "decimal",
-                        "boolean", "date") \
-                    and self.peek(1).type == "KEYWORD" \
-                    and str(self.peek(1).value).lower() == "column":
-                coltype = str(self.advance().value).lower()
-                self.consume_keyword("column")
-                if self.match_keyword("called"):
-                    self.consume_keyword("called")
-                cname = self.expect("IDENT").value
-                pk = False
-                if self.match_keyword("as"):
-                    self.advance()
-                    if self.match_keyword("the"):
-                        self.advance()
-                    self.consume_keyword("primary", "key")
-                    pk = True
-                self.consume_keyword("to")
-                if self.match_keyword("the"):
-                    self.advance()
-                    self.consume_keyword("table")
-                table = self.expect("IDENT").value
-                self.consume_keyword("in")
-                db = self.expect("IDENT").value
-                return AddColumn(line, table, db, cname, coltype, pk)
-            self.pos = save
-
         if self.peek().type in ("STRING", "NUMBER", "IDENT"):
             save = self.pos
             try:
@@ -2148,16 +1961,8 @@ class Parser:
                 return ListAddRow(line, values, target)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
-                record_form = False
-                if self.match_keyword("record"):
-                    self.advance()
-                    self.consume_keyword("to")
-                    record_form = True
                 table = self.advance().value
-                if record_form:
-                    self.consume_keyword("in")
-                else:
-                    self.consume_keyword("to")
+                self.consume_keyword("to")
                 db = self.expect("IDENT").value
                 # Inline with-clause: add a new users to db with userName = "...", userAge = 25
                 if self.match_keyword("with"):
@@ -2177,8 +1982,6 @@ class Parser:
                     return SafeInsert(line, table, db, fields, vals)
                 # Indented set-block: capture following indented `set field to expr` lines
                 values = []
-                if self.peek().type == "OP" and self.peek().value == ":":
-                    self.advance()
                 if self.peek().type == "INDENT":
                     self.advance()
                     while self.peek().type not in ("DEDENT", "EOF"):
@@ -2187,12 +1990,6 @@ class Parser:
                             self.advance()
                             fname = self.advance().value
                             self.consume_keyword("to")
-                            val_expr = self.parse_expression()
-                            values.append((fname, val_expr))
-                        elif self.peek().type == "IDENT" \
-                                and self.peek(1).type == "OP" and self.peek(1).value == "=":
-                            fname = self.advance().value
-                            self.advance()
                             val_expr = self.parse_expression()
                             values.append((fname, val_expr))
                         else:
@@ -2459,21 +2256,10 @@ class Parser:
         self.consume_keyword("find")
         if self.match_keyword("all"):
             self.consume_keyword("all")
-            if self.match_keyword("records"):
-                self.advance()
-                self.consume_keyword("in")
-                table = self.expect("IDENT").value
-                self.consume_keyword("in")
-                db = self.expect("IDENT").value
-            else:
-                table = self.advance().value
-                self.consume_keyword("in")
-                db = self.expect("IDENT").value
-            cond = None
-            if self.match_keyword("where"):
-                self.advance()
-                cond = self.parse_expression()
-            return FindAll(line, table, db, cond)
+            table = self.advance().value
+            self.consume_keyword("in")
+            db = self.expect("IDENT").value
+            return FindAll(line, table, db)
         if self.match_keyword("the"):
             self.consume_keyword("the")
             table = self.advance().value
@@ -2501,86 +2287,6 @@ class Parser:
         self.consume_keyword("give", "it", "a", "property", "called")
         name = self.expect("IDENT").value
         return Assign(line, "__property__", Literal(line, name))
-
-    def parse_update(self) -> Node:
-        line = self.peek().line
-        self.consume_keyword("update")
-        all_records = False
-        if self.match_keyword("all"):
-            self.advance()
-            self.consume_keyword("records")
-            self.consume_keyword("in")
-            all_records = True
-        table = self.advance().value
-        self.consume_keyword("in")
-        db = self.expect("IDENT").value
-        sets = []
-        if self.peek().type == "OP" and self.peek().value == ":":
-            self.advance()
-            if self.peek().type == "INDENT":
-                self.advance()
-                while self.peek().type not in ("DEDENT", "EOF"):
-                    if self.match_keyword("set"):
-                        self.advance()
-                        fname = self.expect("IDENT").value
-                        self.expect("OP", "=")
-                        val = self.parse_expression()
-                        cond = None
-                        if self.match_keyword("where"):
-                            self.advance()
-                            cond = self.parse_expression()
-                        sets.append((fname, val, cond))
-                    else:
-                        while self.peek().type not in ("DEDENT", "EOF"):
-                            self.advance()
-                            if self.peek().type in ("DEDENT", "EOF"):
-                                break
-                if self.peek().type == "DEDENT":
-                    self.advance()
-        else:
-            if self.match_keyword("set"):
-                self.advance()
-            fname = self.expect("IDENT").value
-            self.expect("OP", "=")
-            val = self.parse_expression()
-            cond = None
-            if self.match_keyword("where"):
-                self.advance()
-                cond = self.parse_expression()
-            sets.append((fname, val, cond))
-        if not all_records and all(cond is None for _, _, cond in sets):
-            raise SEPLParseError(
-                "An update needs a 'where' condition — use "
-                "'update all records in <table> in <db>' to change every record",
-                line)
-        return UpdateRows(line, table, db, sets)
-
-    def parse_delete(self) -> Node:
-        line = self.peek().line
-        self.consume_keyword("delete")
-        all_records = False
-        if self.match_keyword("all"):
-            self.advance()
-            self.consume_keyword("records")
-            all_records = True
-        else:
-            if self.match_keyword("record"):
-                self.advance()
-            self.consume_keyword("records")
-        self.consume_keyword("from")
-        table = self.advance().value
-        self.consume_keyword("in")
-        db = self.expect("IDENT").value
-        cond = None
-        if self.match_keyword("where"):
-            self.advance()
-            cond = self.parse_expression()
-        if not all_records and cond is None:
-            raise SEPLParseError(
-                "A delete needs a 'where' condition — use "
-                "'delete all records from <table> in <db>' to remove every record",
-                line)
-        return DeleteRows(line, table, db, cond)
 
     def parse_query_statement(self) -> Node:
         line = self.peek().line
@@ -2731,10 +2437,7 @@ class Parser:
         expr = self.parse_primary()
         while self.peek().type == "PUNCT" and self.peek().value == ".":
             self.advance()
-            if self.peek().type in ("IDENT", "KEYWORD"):
-                attr = self.advance().value
-            else:
-                attr = self.expect("IDENT").value
+            attr = self.expect("IDENT").value
             if self.peek().type == "OP" and self.peek().value == "(":
                 args, kwargs = self._parse_call_arguments()
                 expr = MethodCall(expr.line, expr, attr, args, kwargs=kwargs)
@@ -2918,25 +2621,14 @@ class Parser:
             return Identifier(line, "item")
         if tok.type == "KEYWORD" and tok.value == "number":
             self.advance()
-            self.consume_keyword("of")
-            if self.match_keyword("items"):
-                self.advance()
-            elif self.match_keyword("records"):
-                self.advance()
-            elif self.match_keyword("rows"):
-                self.advance()
-            self.consume_keyword("in")
+            self.consume_keyword("of", "items", "in")
             target = self.parse_primary()
             return ListCount(line, target)
         if tok.type == "KEYWORD" and tok.value == "open":
             self.advance()
             self.consume_keyword("the", "database")
             path = self.parse_expression()
-            name = ""
-            if self.match_keyword("as"):
-                self.advance()
-                name = self.expect("IDENT").value
-            return OpenDatabase(line, path, name)
+            return OpenDatabase(line, path, "")
         if tok.type == "KEYWORD" and tok.value == "find":
             return self.parse_find()
         if tok.type == "KEYWORD" and tok.value == "keys":
@@ -2991,20 +2683,6 @@ class StopLoopSignal(Exception):
 
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-
-def _db_col_type(ctype: str) -> str:
-    return {
-        "text": "TEXT",
-        "number": "NUMERIC",
-        "integer": "INTEGER",
-        "int": "INTEGER",
-        "decimal": "REAL",
-        "float": "REAL",
-        "boolean": "INTEGER",
-        "bool": "INTEGER",
-        "date": "TEXT",
-    }.get(ctype, "TEXT")
 
 
 def _safe_ident(name: str, line: int) -> str:
@@ -3078,7 +2756,6 @@ class Interpreter:
         self.widget_types: Dict[str, str] = {}
         self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
-        self.tab_page_ids: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
         self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
@@ -3307,19 +2984,17 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
             try:
-                win.Close()
+                win.Destroy()
             except AttributeError:
-                try:
-                    win.Destroy()
-                except Exception:
-                    pass
-            try:
-                if win.IsBeingDeleted():
-                    del self.windows[node.name]
-            except Exception:
-                self.windows.pop(node.name, None)
+                if hasattr(win, "destroy"):
+                    win.destroy()
+                else:
+                    win.Close()
+            del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
+            if getattr(self, "_evloop_window", None) is win:
+                self._destroy_other_windows(win)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3366,7 +3041,26 @@ class Interpreter:
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
         elif isinstance(node, Ask):
-            self.eval(node, env)
+            if node.typed:
+                raw = self.stdin_fn()
+                try:
+                    if node.typed == "number":
+                        val = float(raw) if "." in raw else int(raw)
+                    elif node.typed == "boolean":
+                        val = raw.lower() in ("true", "yes", "1")
+                    else:
+                        val = raw
+                except ValueError:
+                    raise SEPLRuntimeError(
+                        f"Cannot convert '{raw}' to {node.typed}", node.line,
+                        correction=f"Enter a valid {node.typed}"
+                    )
+                env[node.target_var] = val
+            else:
+                prompt = self._to_text(self.eval(node.prompt, env))
+                if prompt:
+                    self.stdout_fn(prompt)
+                env["answer"] = self.stdin_fn()
         elif isinstance(node, If):
             for cond, body in node.branches:
                 if self._truthy(self.eval(cond, env)):
@@ -3521,7 +3215,6 @@ class Interpreter:
             frame.SetBackgroundColour(wx.Colour(240, 240, 240))
             frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
             frame.Show(False)
-            self._apply_window_icon(frame)
             self.windows[node.name] = frame
             self.current_window_name = node.name
 
@@ -3557,6 +3250,8 @@ class Interpreter:
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
+            if getattr(self, "_evloop_window", None) is win:
+                self._destroy_other_windows(win)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
@@ -3588,18 +3283,11 @@ class Interpreter:
                     f"'{nb_name}' is not a tab layout", node.line
                 )
             page = self.layouts.get(tab_name, {}).get("container")
-            page_id = self.tab_page_ids.get(tab_name)
             idx = None
             for i in range(nb.GetPageCount()):
-                p = nb.GetPage(i)
-                if (page is not None and p is page) or p.GetId() == page_id:
+                if nb.GetPage(i) is page:
                     idx = i
                     break
-            if idx is None:
-                for i in range(nb.GetPageCount()):
-                    if nb.GetPageText(i) == tab_name:
-                        idx = i
-                        break
             if idx is None:
                 raise SEPLRuntimeError(
                     f"No tab called '{tab_name}' in '{nb_name}'", node.line
@@ -3608,13 +3296,12 @@ class Interpreter:
                 if isinstance(w, wx.Window):
                     p = getattr(w, "GetParent", lambda: None)()
                     while p is not None:
-                        if p is nb.GetPage(idx):
+                        if p is page:
                             self.widgets.pop(wname, None)
                             self.widget_types.pop(wname, None)
                             break
                         p = p.GetParent()
-            self.layouts.pop(tab_name, None)
-            self.tab_page_ids.pop(tab_name, None)
+            self.layouts.pop(node.name, None)
             self._suppress_tab_events = True
             try:
                 nb.DeletePage(idx)
@@ -3651,9 +3338,6 @@ class Interpreter:
                 )
             plain = wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM
             expand = wx.EXPAND | plain
-            is_horizontal = (isinstance(sizer, wx.BoxSizer)
-                             and sizer.GetOrientation() == wx.HORIZONTAL)
-            centered = wx.ALIGN_CENTER_VERTICAL | plain
             if node.control_type == "heading":
                 w = wx.StaticText(container, label=node.text)
                 f = w.GetFont()
@@ -3662,7 +3346,11 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                sizer.Add(w, 1, expand, 4)
+                if sizer.GetOrientation() == wx.VERTICAL:
+                    sizer.Add(w, 0, expand, 4)
+                else:
+                    w.SetMinSize((240, -1))
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -3670,21 +3358,15 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "label":
                 w = wx.StaticText(container, label="")
-                if is_horizontal:
-                    sizer.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | plain, 4)
-                else:
-                    sizer.Add(w, 0, plain, 4)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
-                sizer.Add(w, 0, expand, 4)
+                sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "checkbox":
                 w = wx.CheckBox(container, label=node.text or new_name)
-                if is_horizontal:
-                    sizer.Add(w, 0, wx.ALIGN_CENTER_VERTICAL | plain, 4)
-                else:
-                    sizer.Add(w, 0, plain, 4)
+                sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "dropdown":
                 w = wx.ComboBox(container, style=wx.CB_READONLY)
@@ -3902,29 +3584,16 @@ class Interpreter:
                 page.SetSizer(wx.BoxSizer(wx.VERTICAL))
                 container.AddPage(page, node.text or new_name)
                 self.layouts[new_name] = {"container": page, "sizer": page.GetSizer()}
-                self.tab_page_ids[new_name] = page.GetId()
             else:
                 raise SEPLRuntimeError(
                     f"Unknown control type '{node.control_type}'", node.line
                 )
             if new_name and node.control_type != "tab":
                 self.widget_types[new_name] = node.control_type
-            if sizer is not None and sizer.GetChildren():
-                stretch_types = ("textarea", "list", "listview", "tree",
-                                 "codeeditor", "markdownviewer", "webview")
-                sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
-                if node.control_type in stretch_types:
-                    if (isinstance(sizer, wx.BoxSizer)
-                            and sizer.GetOrientation() == wx.VERTICAL):
-                        sitem.SetProportion(1)
-                        if node.control_type in ("list", "listview", "tree"):
-                            sitem.GetWindow().SetMinSize((-1, 150))
-                    sitem.SetFlag(sitem.GetFlag() | wx.EXPAND)
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
-                vertical = (isinstance(sizer, wx.BoxSizer)
-                            and sizer.GetOrientation() == wx.VERTICAL)
+                vertical = sizer.GetOrientation() == wx.VERTICAL
                 hflags = {"left": wx.ALIGN_LEFT,
                           "right": wx.ALIGN_RIGHT,
                           "center": wx.ALIGN_CENTER_HORIZONTAL}
@@ -4172,12 +3841,15 @@ class Interpreter:
                 elif node.layout_type == "horizontal":
                     sizer = wx.BoxSizer(wx.HORIZONTAL)
                 else:
-                    sizer = wx.FlexGridSizer(0, 2, 4, 4)
-                    sizer.AddGrowableCol(1, 1)
-                    sizer.AddGrowableRow(0, 1)
+                    sizer = wx.GridSizer(0, 2, 4, 4)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
-            base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                if node.layout_type == "tab" or not node.parent:
+                    base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                else:
+                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+            if node.layout_type == "tab":
+                base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
             entry = self.layouts.get(node.layout)
             widget = self.widgets.get(node.item)
@@ -4202,84 +3874,53 @@ class Interpreter:
             win.Show(True)
             self._evloop_window = win
 
-            already_running = getattr(app, "_sepl_in_mainloop", False)
-            if already_running:
-                try:
-                    app.SetExitOnFrameDelete(False)
-                except Exception:
-                    pass
-                return
-            try:
-                app.SetExitOnFrameDelete(True)
-            except Exception:
-                pass
-
-            def _on_evloop_destroy(event, main_win=win, interp=self,
-                                   is_top=not already_running):
+            def _on_evloop_destroy(event, main_win=win, interp=self):
                 if event.GetEventObject() is main_win:
                     try:
                         wx.CallAfter(interp._destroy_other_windows, main_win)
                     except Exception:
                         interp._destroy_other_windows(main_win)
-                    if is_top:
-                        try:
-                            wx.CallAfter(interp._exit_mainloop)
-                        except Exception:
-                            pass
                 try:
                     event.Skip()
                 except Exception:
                     pass
 
             win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
-
-            if already_running:
-                return
-
-            app._sepl_in_mainloop = True
             watchdog = wx.Timer(app)
 
             def _watchdog_tick(event, win_id=win.GetId(), app=app,
-                               timer=watchdog, interp=self):
+                               timer=watchdog):
                 try:
                     if wx.Window.FindWindowById(win_id) is None:
-                        for name, w in list(interp.windows.items()):
-                            if w is win:
-                                continue
+                        for w in list(wx.GetTopLevelWindows()):
                             try:
                                 w.Close()
                             except Exception:
                                 pass
-                        for name, w in list(interp.windows.items()):
-                            if w is win:
-                                continue
+                        for w in list(wx.GetTopLevelWindows()):
                             try:
                                 w.Destroy()
                             except Exception:
                                 pass
-                            interp.windows.pop(name, None)
                         timer.Stop()
-                        app.ExitMainLoop()
+                        app.Exit()
                 except Exception:
                     pass
 
             app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
             watchdog.Start(400, wx.TIMER_CONTINUOUS)
             app.MainLoop()
-            app._sepl_in_mainloop = False
             try:
                 watchdog.Stop()
             except Exception:
                 pass
             try:
-                pending = [(name, w) for name, w in list(self.windows.items())
-                           if w is not win]
-                for name, w in pending:
+                pending = [w for w in wx.GetTopLevelWindows() if w is not win]
+                for w in pending:
                     try:
                         w.Destroy()
                     except Exception:
                         pass
-                    self.windows.pop(name, None)
             except Exception:
                 pass
         elif isinstance(node, CreateStatusbar):
@@ -4356,18 +3997,10 @@ class Interpreter:
             item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
                 self.tree_items[node.name] = (tree, item)
-            try:
-                tree.Expand(parent_item)
-            except Exception:
-                pass
         elif isinstance(node, TreeAddLeaf):
             tree, parent_item = self._tree_target(
                 self._resolve_widget_name(node.target, env), node.line)
             tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
-            try:
-                tree.Expand(parent_item)
-            except Exception:
-                pass
         elif isinstance(node, SetWidgetFont):
             wname = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(wname)
@@ -4494,106 +4127,33 @@ class Interpreter:
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.name, node.line)
             cols_sql = ", ".join(
-                f"{_safe_ident(cname, node.line)} {_db_col_type(ctype)}"
-                f"{' PRIMARY KEY' if pk else ''}"
-                for ctype, cname, pk in node.columns
+                f"{_safe_ident(cname, node.line)} {'INTEGER' if ctype == 'number' else 'TEXT'}"
+                for ctype, cname in node.columns
             )
-            try:
-                conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
-                conn.commit()
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
+            conn.commit()
         elif isinstance(node, InsertRow):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
             fields = [_safe_ident(f, node.line) for f, _ in node.values]
             vals = [self.eval(v, env) for _, v in node.values]
-            if not fields:
-                raise SEPLRuntimeError(
-                    "An 'add a new record' needs at least one field — use "
-                    "'add a new record to <table> in <db> with field = value'",
-                    node.line)
             placeholders = ", ".join("?" for _ in vals)
-            try:
-                conn.execute(
-                    f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
-                    vals
-                )
-                conn.commit()
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+            conn.execute(
+                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                vals
+            )
+            conn.commit()
         elif isinstance(node, SafeInsert):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
             fields = [_safe_ident(f, node.line) for f in node.fields]
             vals = [self.eval(v, env) for v in node.values]
-            if not fields:
-                raise SEPLRuntimeError(
-                    "An 'add a new record' needs at least one field — use "
-                    "'add a new record to <table> in <db> with field = value'",
-                    node.line)
             placeholders = ", ".join("?" for _ in vals)
-            try:
-                conn.execute(
-                    f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
-                    vals
-                )
-                conn.commit()
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(f"Database error: {e}", node.line)
-        elif isinstance(node, AddColumn):
-            conn = self._get_db(node.database, env)
-            try:
-                conn.execute(
-                    f"ALTER TABLE {_safe_ident(node.table, node.line)} "
-                    f"ADD COLUMN {_safe_ident(node.name, node.line)} "
-                    f"{_db_col_type(node.coltype)}"
-                    f"{' PRIMARY KEY' if node.primary_key else ''}")
-                conn.commit()
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(f"Database error: {e}", node.line)
-        elif isinstance(node, UpdateRows):
-            conn = self._get_db(node.database, env)
-            tname = _safe_ident(node.table, node.line)
-            for fname, val_expr, cond in node.sets:
-                matches = self._matching_rows(conn, node.table, cond, env, node.line)
-                try:
-                    for rid, row_env in matches:
-                        val = self.eval(val_expr, row_env)
-                        conn.execute(
-                            f"UPDATE {tname} SET {_safe_ident(fname, node.line)} = ? "
-                            f"WHERE rowid = ?",
-                            (val, rid))
-                    conn.commit()
-                except sqlite3.Error as e:
-                    raise SEPLRuntimeError(f"Database error: {e}", node.line)
-        elif isinstance(node, DeleteRows):
-            conn = self._get_db(node.database, env)
-            tname = _safe_ident(node.table, node.line)
-            rowids = [rid for rid, _ in self._matching_rows(
-                conn, node.table, node.cond, env, node.line)]
-            if rowids:
-                try:
-                    marks = ", ".join("?" for _ in rowids)
-                    conn.execute(f"DELETE FROM {tname} WHERE rowid IN ({marks})", rowids)
-                    conn.commit()
-                except sqlite3.Error as e:
-                    raise SEPLRuntimeError(f"Database error: {e}", node.line)
-        elif isinstance(node, CloseDatabase):
-            if node.name in self.databases:
-                self.databases.pop(node.name)
-                if self.last_database == node.name:
-                    self.last_database = next(iter(self.databases), None)
-            elif isinstance(env.get(node.name), sqlite3.Connection):
-                env.pop(node.name, None)
-                if self.last_database == node.name:
-                    self.last_database = next(iter(self.databases), None)
-            elif node.name in self.windows:
-                win = self._find_window(node.name)
-                win.Destroy()
-            else:
-                raise SEPLRuntimeError(
-                    f"'{node.name}' is not an open database", node.line)
+            conn.execute(
+                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                vals
+            )
+            conn.commit()
         elif isinstance(node, ParameterisedQuery):
             conn = self._get_db(node.database, env)
             sql = self._to_text(self.eval(node.sql, env))
@@ -4610,8 +4170,9 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
-            rows = self._find_all_rows(conn, node, env)
-            env["queryResult"] = rows
+            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+            cols = [d[0] for d in cur.description]
+            env["queryResult"] = [dict(zip(cols, r)) for r in cur.fetchall()]
         elif isinstance(node, FindOne):
             conn = self._get_db(node.database, env)
             val = self.eval(node.value, env)
@@ -4668,48 +4229,6 @@ class Interpreter:
                 cdef.methods.append(m)
         if cdef.constructor is None and parent.constructor is not None:
             cdef.constructor = parent.constructor
-
-    def _find_all_rows(self, conn: sqlite3.Connection, node: "FindAll",
-                       env: Dict[str, Any]) -> List[Dict[str, Any]]:
-        try:
-            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
-        except sqlite3.Error as e:
-            raise SEPLRuntimeError(
-                f"Cannot read records from '{node.table}': {e}", node.line)
-        cols = [d[0] for d in cur.description]
-        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
-        if node.cond is None:
-            return rows
-        out = []
-        for row in rows:
-            row_env = dict(env)
-            row_env.update(row)
-            if self.eval(node.cond, row_env):
-                out.append(row)
-        return out
-
-    def _matching_rows(self, conn: sqlite3.Connection, table: str,
-                       cond: Optional[Node], env: Dict[str, Any],
-                       line: int) -> List[Tuple[int, Dict[str, Any]]]:
-        """(rowid, per-row env) pairs for the records matching `cond`.
-        The row env carries the record's fields as variables, so `where`
-        conditions and `set` expressions can refer to them."""
-        cur = conn.execute(
-            f"SELECT rowid AS __sepl_rowid__, * FROM {_safe_ident(table, line)}")
-        cols = [d[0] for d in cur.description]
-        out = []
-        for r in cur.fetchall():
-            row = dict(zip(cols, r))
-            rid = row.get("__sepl_rowid__")
-            if rid is None:
-                continue
-            row_env = dict(env)
-            for k, v in row.items():
-                if k != "__sepl_rowid__":
-                    row_env[k] = v
-            if cond is None or self.eval(cond, row_env):
-                out.append((rid, row_env))
-        return out
 
     def _get_db(self, name: str, env: Dict[str, Any]) -> sqlite3.Connection:
         if name == "__current_db__":
@@ -4807,7 +4326,11 @@ class Interpreter:
         self._error_dialog(self._friendly_exception(exc))
 
     def _destroy_other_windows(self, main_win):
-        for name, w in list(self.windows.items()):
+        try:
+            tops = list(wx.GetTopLevelWindows())
+        except Exception:
+            tops = []
+        for w in tops:
             if w is main_win:
                 continue
             try:
@@ -4822,25 +4345,6 @@ class Interpreter:
             except Exception:
                 pass
             self.windows.pop(name, None)
-
-    def _exit_mainloop(self):
-        app = getattr(self, "wx_app", None)
-        if app is None:
-            app = _WX_APP_SINGLETON
-        if app is not None:
-            try:
-                app.ExitMainLoop()
-            except Exception:
-                pass
-
-    def _apply_window_icon(self, frame):
-        try:
-            import io as _io
-            img = wx.Image(_io.BytesIO(base64.b64decode(_APP_ICON_PNG_BASE64)),
-                           wx.BITMAP_TYPE_ANY)
-            frame.SetIcon(wx.Icon(wx.Bitmap(img)))
-        except Exception:
-            pass
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
@@ -4958,27 +4462,20 @@ class Interpreter:
                 "resized": wx.EVT_SIZE,
             }
             if event_word == "closed":
-                def close_handler(event, node=node, env=env,
-                                  widget=widget, interp=self):
+                def close_handler(event, node=node, env=env):
                     try:
                         for n in node.body:
-                            interp.execute(n, env)
+                            self.execute(n, env)
                     except Exception as exc:
-                        interp._handle_event_exception(exc)
-                    if getattr(interp, "_close_vetoed", False):
-                        interp._close_vetoed = False
+                        self._handle_event_exception(exc)
+                    if getattr(self, "_close_vetoed", False):
+                        self._close_vetoed = False
                         try:
                             event.Veto()
                         except Exception:
                             pass
-                        return
-                    try:
-                        widget.Destroy()
-                    except Exception:
-                        try:
-                            event.Skip()
-                        except Exception:
-                            pass
+                    else:
+                        event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif wtype in ("codeeditor", "markdowneditor") \
                     and event_word == "caretmoved":
@@ -5018,19 +4515,7 @@ class Interpreter:
                 widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif event_word in generic:
-                if event_word in ("resized", "keypressed"):
-                    def passthrough_handler(event, handler=handler):
-                        try:
-                            handler(event)
-                        except Exception as exc:
-                            self._handle_event_exception(exc)
-                        try:
-                            event.Skip()
-                        except Exception:
-                            pass
-                    widget.Bind(generic[event_word], passthrough_handler)
-                else:
-                    widget.Bind(generic[event_word], handler)
+                widget.Bind(generic[event_word], handler)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown event '{event_word}'", line,
@@ -5084,15 +4569,11 @@ class Interpreter:
         )
 
     def _ensure_app(self, line: int = 0):
-        global _WX_APP_SINGLETON
         if wx is None:
             raise SEPLRuntimeError(
                 "wxPython is not available in this environment", line,
                 correction="Install wxPython to use the GUI (pip install wxPython)"
             )
-        if _WX_APP_SINGLETON is not None:
-            self.wx_app = _WX_APP_SINGLETON
-            return self.wx_app
         if self.wx_app is None:
             if sys.platform == "win32":
                 try:
@@ -5110,7 +4591,6 @@ class Interpreter:
                     f"Cannot start wxPython: {e}", line,
                     correction="A display server must be available for the GUI"
                 )
-        _WX_APP_SINGLETON = self.wx_app
         return self.wx_app
     def _markdown_to_html(self, md: str) -> str:
         import re as _re
@@ -5521,27 +5001,8 @@ class Interpreter:
                 return "#%02x%02x%02x" % (c.Red(), c.Green(), c.Blue())
             return None
         if isinstance(node, InputDialog):
+            self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
-            console_fallback = False
-            try:
-                self._ensure_app(node.line)
-            except SEPLRuntimeError:
-                # No wxPython or no display: fall back to a console prompt
-                # so simple scripts still run without the GUI stack.
-                console_fallback = True
-            if console_fallback:
-                if prompt:
-                    self.stdout_fn(prompt)
-                raw = self.stdin_fn()
-                if node.typed == "number":
-                    raw = raw.strip()
-                    try:
-                        return float(raw) if "." in raw else int(raw)
-                    except ValueError:
-                        raise SEPLRuntimeError(
-                            f"Cannot convert '{raw}' to a number", node.line,
-                            correction="Enter a valid number")
-                return raw
             if node.typed == "number":
                 dlg = wx.NumberEntryDialog(self._dialog_parent(), prompt, "",
                                            "SEPL", 0, -1000000, 1000000)
@@ -5660,17 +5121,6 @@ class Interpreter:
             obj = self.eval(node.obj, env)
             if isinstance(obj, PyModule):
                 return obj.get_attr(node.attr)
-            if isinstance(obj, list):
-                if node.attr == "count":
-                    return len(obj)
-                if node.attr == "isEmpty":
-                    return len(obj) == 0
-                if node.attr == "first":
-                    return obj[0] if obj else None
-                if node.attr == "last":
-                    return obj[-1] if obj else None
-            if isinstance(obj, dict) and node.attr == "isEmpty":
-                return len(obj) == 0
             if isinstance(obj, dict) and node.attr in obj:
                 return obj[node.attr]
             if isinstance(obj, SEPLObject):
@@ -5683,46 +5133,18 @@ class Interpreter:
             raise SEPLRuntimeError(f"Attribute '{node.attr}' not found", node.line)
         if isinstance(node, OpenDatabase):
             path = self.eval(node.path, env)
-            try:
-                conn = sqlite3.connect(path)
-                conn.execute("PRAGMA foreign_keys = ON")
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(
-                    f"Cannot open database '{path}': {e}", node.line)
+            conn = sqlite3.connect(path)
+            conn.execute("PRAGMA foreign_keys = ON")
             conn.commit()
-            key = node.var_name or "__anon__"
-            self.databases[key] = conn
-            self.last_database = key
-            if node.var_name:
-                env[node.var_name] = conn
+            self.databases["__anon__"] = conn
+            self.last_database = "__anon__"
             return conn
         if isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
-            return self._find_all_rows(conn, node, env)
-        if isinstance(node, Ask):
-            if node.typed:
-                raw = self.stdin_fn()
-                try:
-                    if node.typed == "number":
-                        val = float(raw) if "." in raw else int(raw)
-                    elif node.typed == "boolean":
-                        val = raw.lower() in ("true", "yes", "1")
-                    else:
-                        val = raw
-                except ValueError:
-                    raise SEPLRuntimeError(
-                        f"Cannot convert '{raw}' to {node.typed}", node.line,
-                        correction=f"Enter a valid {node.typed}"
-                    )
-                if node.target_var:
-                    env[node.target_var] = val
-                return val
-            prompt = self._to_text(self.eval(node.prompt, env))
-            if prompt:
-                self.stdout_fn(prompt)
-            val = self.stdin_fn()
-            env["answer"] = val
-            return val
+            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            return [dict(zip(cols, r)) for r in rows]
         raise SEPLRuntimeError(
             f"Cannot evaluate node {type(node).__name__}", node.line
         )
@@ -6074,10 +5496,7 @@ def _move_file(src: str, dst: str) -> None:
     shutil.move(src, dst)
 
 def _delete_file(path: str) -> None:
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
+    os.remove(path)
 
 def _file_size(path: str) -> int:
     return os.path.getsize(path)
@@ -6629,11 +6048,6 @@ def main():
         print("Usage: python sepl.py [--jit] [--debug] <program.se>")
         sys.exit(1)
     path = args[0]
-    if not os.path.exists(path):
-        print(f"SEPL Error: Cannot read '{path}': No such file or directory",
-              file=sys.stderr)
-        _log_error(f"SEPL Error: Cannot read '{path}': No such file or directory")
-        sys.exit(1)
     try:
         if use_jit:
             jit_execute_file(path)
