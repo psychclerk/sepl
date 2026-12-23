@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.10 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.11 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -3586,6 +3586,11 @@ class Interpreter:
                 else:
                     w.SetMinSize((120, -1))
                     sizer.Add(w, 1, expand, 4)
+                    try:
+                        best_h = w.GetBestSize().GetHeight()
+                        w.SetMaxSize((-1, int(best_h)))
+                    except Exception:
+                        pass
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -4105,14 +4110,16 @@ class Interpreter:
                 if node.layout_type == "tab" or not node.parent:
                     base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
                 else:
-                    proportion = 0
+                    proportion = 1
+                    if node.layout_type == "horizontal":
+                        proportion = 0
                     if node.parent in self.layouts:
                         pcont = self.layouts[node.parent]["container"]
                         if (isinstance(pcont, wx.Panel)
                                 and isinstance(pcont.GetParent(), wx.Notebook)):
-                            proportion = 1
+                            proportion = 1 if node.layout_type != "horizontal" else 0
                     else:
-                        proportion = 1
+                        proportion = 1 if node.layout_type != "horizontal" else 0
                     base.Add(container, proportion, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
@@ -6634,7 +6641,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.10"
+SEPL_VERSION = "0.4.11"
 
 
 def _main():
