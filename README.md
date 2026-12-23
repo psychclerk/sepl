@@ -1126,6 +1126,11 @@ python sepl.py --ide
   with an **End** marker, like PWCT's time grid.
 - Click a step to select it, then **Edit step** fills its fields
   through small prompts, or **Up**/**Down**/**Delete** to rearrange.
+- The **Time Grid** slider at the bottom records every change you make
+  (add, edit, move, delete, open) with the time it happened. Drag the
+  slider to scrub through how the program was built and restore any
+  earlier state; making an edit while viewing the past continues the
+  program from that point.
 - **Program > Run** runs the generated program with the SEPL
   interpreter; **Program > View generated SEPL** shows the SEPL code
   the steps produce.
