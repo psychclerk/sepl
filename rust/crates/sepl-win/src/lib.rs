@@ -74,6 +74,16 @@ pub struct WidgetInfo {
     pub id: u32,
     pub buddy: Option<isize>,
     pub bg: Option<u32>,
+    pub fg: Option<u32>,
+}
+
+#[cfg(windows)]
+#[derive(Clone, Default)]
+pub struct EditorState {
+    pub theme: String,
+    pub language: String,
+    pub font_name: Option<String>,
+    pub font_size: Option<f64>,
 }
 
 #[cfg(windows)]
@@ -95,6 +105,7 @@ pub struct GuiState {
     pub menu_bars: HashMap<String, isize>,
     pub current_window: String,
     pub next_id: u32,
+    pub editor_state: HashMap<String, EditorState>,
 }
 
 #[cfg(windows)]
@@ -118,6 +129,7 @@ impl GuiState {
             menu_bars: HashMap::new(),
             current_window: String::new(),
             next_id: 2000,
+            editor_state: HashMap::new(),
         }
     }
 }

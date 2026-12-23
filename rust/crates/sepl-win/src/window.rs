@@ -73,7 +73,7 @@ pub fn color_from_value(v: &Value) -> PResult<u32> {
     let hex = s.trim_start_matches('#');
     if hex.len() == 6 {
         if let Ok(n) = u32::from_str_radix(hex, 16) {
-            return Ok(n);
+            return Ok(((n & 0xff) << 16) | (n & 0xff00) | ((n >> 16) & 0xff));
         }
     }
     Err(SeplError::runtime(
@@ -198,13 +198,23 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         wam::WM_CTLCOLORSTATIC | wam::WM_CTLCOLOREDIT => {
             let child = lp.0 as isize;
             let wname = widget_name_of(&host, child).unwrap_or_default();
-            let bg = host.state.borrow().widgets.get(&wname).and_then(|w| w.bg);
-            if let Some(c) = bg {
+            let (bg, fg) = {
+                let st = host.state.borrow();
+                (st.widgets.get(&wname).and_then(|w| w.bg),
+                 st.widgets.get(&wname).and_then(|w| w.fg))
+            };
+            if bg.is_some() || fg.is_some() {
                 let hdc = windows::Win32::Graphics::Gdi::HDC(wp.0 as *mut _);
                 unsafe {
-                    windows::Win32::Graphics::Gdi::SetBkColor(hdc, COLORREF(c));
+                    if let Some(c) = bg {
+                        windows::Win32::Graphics::Gdi::SetBkColor(hdc, COLORREF(c));
+                    }
+                    if let Some(c) = fg {
+                        windows::Win32::Graphics::Gdi::SetTextColor(hdc, COLORREF(c));
+                    }
                 }
-                return LRESULT(CreateSolidBrush(COLORREF(c)).0 as isize);
+                return LRESULT(CreateSolidBrush(
+                    COLORREF(bg.unwrap_or(0x00ffffff))).0 as isize);
             }
             DefWindowProcW(hwnd, msg, wp, lp)
         }

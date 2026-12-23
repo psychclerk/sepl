@@ -199,6 +199,15 @@ source run's output exactly (no source needed). M4 is complete; M5–M6
 remain. The Python bridge also no longer double-evaluates nested task
 calls in arguments (the Rust stdlib dispatched unknown names after
 eagerly evaluating args; it now checks the name first).
+
+M5 groundwork: `set <editor> theme to ...` (light/dark/monokai/qbasic,
+editor background + text colors, same presets as sepl.py) and
+`set <editor> language to ...` (python/sepl/plaintext/markdown,
+validated and stored per editor) are implemented in the Win32 backend;
+hex colors now map to Win32 COLORREF byte order correctly (they were
+red/blue-swapped), and widget text color is applied in WM_CTLCOLOREDIT.
+Syntax coloring per token is a deliberate reduction — the Win32 EDIT
+control cannot do per-token styles; themes still restyle the editor.
 | M4 | Bytecode VM (`--bytecode`) | bench gate |
 | M5 | editor.se on Rust SEPL | tabs, themes, recents, find/replace |
 | M6 | Release engineering | single static exe + `.ico`; `sepl-full.zip`; GitHub Release |

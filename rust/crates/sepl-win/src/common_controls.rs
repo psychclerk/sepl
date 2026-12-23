@@ -275,6 +275,7 @@ pub(super) fn add_control(host: &Win32Host, interp: &Interpreter,
                     id,
                     buddy: None,
                     bg: None,
+                    fg: None,
                 });
                 host.state.borrow_mut().id_names.insert(id, key.clone());
                 host.state.borrow_mut().widget_by_hwnd.insert(hwnd, key.clone());
@@ -522,6 +523,60 @@ pub(super) fn set_prop(host: &Win32Host, interp: &Interpreter, control: &str,
                 unsafe {
                     SendMessageW(HWND(h as *mut _), WM_SETFONT, WPARAM(f as usize), LPARAM(1));
                 }
+            }
+            {
+                let mut st = host.state.borrow_mut();
+                if st.widgets.get(&key).map(|w| w.kind == "codeeditor").unwrap_or(false) {
+                    let es = st.editor_state.entry(key.clone()).or_default();
+                    es.font_name = Some(n);
+                    es.font_size = Some(sz);
+                }
+            }
+            Ok(Value::Nothing)
+        }
+        "theme" => {
+            let name_l = interp.eval(value, env)?.to_text().to_ascii_lowercase();
+            let preset = match theme_preset(&name_l) {
+                Some(p) => p,
+                None => {
+                    return Err(SeplError::runtime(
+                        format!("Unknown theme '{}'", name_l), line)
+                        .with_code("E2020", Some("Use light, dark, monokai or qbasic")));
+                }
+            };
+            let hwnd = {
+                let mut st = host.state.borrow_mut();
+                if st.widgets.get(&key).map(|w| w.kind == "codeeditor").unwrap_or(false) {
+                    let es = st.editor_state.entry(key.clone()).or_default();
+                    es.theme = name_l;
+                }
+                if let Some(w) = st.widgets.get_mut(&key) {
+                    w.bg = Some(preset.0);
+                    w.fg = Some(preset.1);
+                    Some(w.hwnd)
+                } else {
+                    None
+                }
+            };
+            if let Some(h) = hwnd {
+                unsafe {
+                    let _ = windows::Win32::Graphics::Gdi::InvalidateRect(
+                        HWND(h as *mut _), None, true);
+                }
+            }
+            Ok(Value::Nothing)
+        }
+        "language" => {
+            let name_l = interp.eval(value, env)?.to_text().to_ascii_lowercase();
+            if !matches!(name_l.as_str(), "python" | "sepl" | "plaintext" | "markdown") {
+                return Err(SeplError::runtime(
+                    format!("Unknown language '{}'", name_l), line)
+                    .with_code("E2020", Some("Use python, sepl, plaintext or markdown")));
+            }
+            let mut st = host.state.borrow_mut();
+            if st.widgets.get(&key).map(|w| w.kind == "codeeditor").unwrap_or(false) {
+                let es = st.editor_state.entry(key.clone()).or_default();
+                es.language = name_l;
             }
             Ok(Value::Nothing)
         }
@@ -775,5 +830,25 @@ fn statusbar_text(sb: isize, part: usize) -> String {
 
 pub(super) fn brush_for(colorref: u32) -> HBRUSH {
     unsafe { CreateSolidBrush(COLORREF(colorref)) }
+}
+
+
+
+#[cfg(windows)]
+type ColorPreset = (u32, u32);
+
+#[cfg(windows)]
+fn theme_preset(name: &str) -> Option<ColorPreset> {
+    fn rgb(hex: &str) -> u32 {
+        let n = u32::from_str_radix(hex, 16).unwrap_or(0);
+        ((n & 0xff) << 16) | (n & 0xff00) | ((n >> 16) & 0xff)
+    }
+    match name {
+        "light" => Some((rgb("ffffff"), rgb("000000"))),
+        "dark" => Some((rgb("2e2e2e"), rgb("f0f0f0"))),
+        "monokai" => Some((rgb("272822"), rgb("f8f8f2"))),
+        "qbasic" => Some((rgb("0000a8"), rgb("ffff55"))),
+        _ => None,
+    }
 }
 
