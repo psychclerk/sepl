@@ -541,6 +541,12 @@ update all records in courses in schoolDb2:
 activeOnes = find all records in courses in schoolDb2 where active == true
 check(activeOnes.count == 3, "update all records changes every record")
 
+update courses in schoolDb2:
+    set price = price + 1 where courseName == "Math"
+
+mathCourse = find all records in courses in schoolDb2 where courseName == "Math"
+check(mathCourse.first.price == 10.5, "set expression reads the record's own fields")
+
 add a date column called startDate to courses in schoolDb2
 
 delete records from courses in schoolDb2 where courseName == "Chemistry"

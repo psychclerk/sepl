@@ -4517,63 +4517,94 @@ class Interpreter:
                 f"{' PRIMARY KEY' if pk else ''}"
                 for ctype, cname, pk in node.columns
             )
-            conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
-            conn.commit()
+            try:
+                conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, InsertRow):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
             fields = [_safe_ident(f, node.line) for f, _ in node.values]
             vals = [self.eval(v, env) for _, v in node.values]
+            if not fields:
+                raise SEPLRuntimeError(
+                    "An 'add a new record' needs at least one field — use "
+                    "'add a new record to <table> in <db> with field = value'",
+                    node.line)
             placeholders = ", ".join("?" for _ in vals)
-            conn.execute(
-                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
-                vals
-            )
-            conn.commit()
+            try:
+                conn.execute(
+                    f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                    vals
+                )
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, SafeInsert):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
             fields = [_safe_ident(f, node.line) for f in node.fields]
             vals = [self.eval(v, env) for v in node.values]
+            if not fields:
+                raise SEPLRuntimeError(
+                    "An 'add a new record' needs at least one field — use "
+                    "'add a new record to <table> in <db> with field = value'",
+                    node.line)
             placeholders = ", ".join("?" for _ in vals)
-            conn.execute(
-                f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
-                vals
-            )
-            conn.commit()
+            try:
+                conn.execute(
+                    f"INSERT INTO {tname} ({', '.join(fields)}) VALUES ({placeholders})",
+                    vals
+                )
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, AddColumn):
             conn = self._get_db(node.database, env)
-            conn.execute(
-                f"ALTER TABLE {_safe_ident(node.table, node.line)} "
-                f"ADD COLUMN {_safe_ident(node.name, node.line)} "
-                f"{_db_col_type(node.coltype)}"
-                f"{' PRIMARY KEY' if node.primary_key else ''}")
-            conn.commit()
+            try:
+                conn.execute(
+                    f"ALTER TABLE {_safe_ident(node.table, node.line)} "
+                    f"ADD COLUMN {_safe_ident(node.name, node.line)} "
+                    f"{_db_col_type(node.coltype)}"
+                    f"{' PRIMARY KEY' if node.primary_key else ''}")
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, UpdateRows):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
             for fname, val_expr, cond in node.sets:
-                rowids = self._matching_rowids(conn, node.table, cond, env, node.line)
-                if not rowids:
-                    continue
-                val = self.eval(val_expr, env)
-                marks = ", ".join("?" for _ in rowids)
-                conn.execute(
-                    f"UPDATE {tname} SET {_safe_ident(fname, node.line)} = ? "
-                    f"WHERE rowid IN ({marks})",
-                    [val] + rowids)
-            conn.commit()
+                matches = self._matching_rows(conn, node.table, cond, env, node.line)
+                try:
+                    for rid, row_env in matches:
+                        val = self.eval(val_expr, row_env)
+                        conn.execute(
+                            f"UPDATE {tname} SET {_safe_ident(fname, node.line)} = ? "
+                            f"WHERE rowid = ?",
+                            (val, rid))
+                    conn.commit()
+                except sqlite3.Error as e:
+                    raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, DeleteRows):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
-            rowids = self._matching_rowids(conn, node.table, node.cond, env, node.line)
+            rowids = [rid for rid, _ in self._matching_rows(
+                conn, node.table, node.cond, env, node.line)]
             if rowids:
-                marks = ", ".join("?" for _ in rowids)
-                conn.execute(f"DELETE FROM {tname} WHERE rowid IN ({marks})", rowids)
-            conn.commit()
+                try:
+                    marks = ", ".join("?" for _ in rowids)
+                    conn.execute(f"DELETE FROM {tname} WHERE rowid IN ({marks})", rowids)
+                    conn.commit()
+                except sqlite3.Error as e:
+                    raise SEPLRuntimeError(f"Database error: {e}", node.line)
         elif isinstance(node, CloseDatabase):
             if node.name in self.databases:
                 self.databases.pop(node.name)
+                if self.last_database == node.name:
+                    self.last_database = next(iter(self.databases), None)
+            elif isinstance(env.get(node.name), sqlite3.Connection):
+                env.pop(node.name, None)
                 if self.last_database == node.name:
                     self.last_database = next(iter(self.databases), None)
             elif node.name in self.windows:
@@ -4659,7 +4690,11 @@ class Interpreter:
 
     def _find_all_rows(self, conn: sqlite3.Connection, node: "FindAll",
                        env: Dict[str, Any]) -> List[Dict[str, Any]]:
-        cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+        try:
+            cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+        except sqlite3.Error as e:
+            raise SEPLRuntimeError(
+                f"Cannot read records from '{node.table}': {e}", node.line)
         cols = [d[0] for d in cur.description]
         rows = [dict(zip(cols, r)) for r in cur.fetchall()]
         if node.cond is None:
@@ -4672,9 +4707,12 @@ class Interpreter:
                 out.append(row)
         return out
 
-    def _matching_rowids(self, conn: sqlite3.Connection, table: str,
-                         cond: Optional[Node], env: Dict[str, Any],
-                         line: int) -> List[int]:
+    def _matching_rows(self, conn: sqlite3.Connection, table: str,
+                       cond: Optional[Node], env: Dict[str, Any],
+                       line: int) -> List[Tuple[int, Dict[str, Any]]]:
+        """(rowid, per-row env) pairs for the records matching `cond`.
+        The row env carries the record's fields as variables, so `where`
+        conditions and `set` expressions can refer to them."""
         cur = conn.execute(
             f"SELECT rowid AS __sepl_rowid__, * FROM {_safe_ident(table, line)}")
         cols = [d[0] for d in cur.description]
@@ -4684,15 +4722,12 @@ class Interpreter:
             rid = row.get("__sepl_rowid__")
             if rid is None:
                 continue
-            if cond is None:
-                out.append(rid)
-                continue
             row_env = dict(env)
             for k, v in row.items():
                 if k != "__sepl_rowid__":
                     row_env[k] = v
-            if self.eval(cond, row_env):
-                out.append(rid)
+            if cond is None or self.eval(cond, row_env):
+                out.append((rid, row_env))
         return out
 
     def _get_db(self, name: str, env: Dict[str, Any]) -> sqlite3.Connection:
@@ -6567,6 +6602,11 @@ def main():
         print("Usage: python sepl.py [--jit] [--debug] <program.se>")
         sys.exit(1)
     path = args[0]
+    if not os.path.exists(path):
+        print(f"SEPL Error: Cannot read '{path}': No such file or directory",
+              file=sys.stderr)
+        _log_error(f"SEPL Error: Cannot read '{path}': No such file or directory")
+        sys.exit(1)
     try:
         if use_jit:
             jit_execute_file(path)
