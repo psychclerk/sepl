@@ -10,12 +10,16 @@ fn main() {
     sepl_win::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
+    let mut bytecode = false;
     let mut files: Vec<String> = Vec::new();
     for a in &args {
         match a.as_str() {
             "--jit" | "--bytecode" | "--debug" => {
                 if a == "--debug" {
                     debug = true;
+                }
+                if a == "--bytecode" {
+                    bytecode = true;
                 }
             }
             _ => files.push(a.clone()),
@@ -52,6 +56,27 @@ fn main() {
     let interp = Interpreter::new();
     *interp.source_lines.borrow_mut() = source.lines().map(String::from).collect();
     *interp.source_path.borrow_mut() = Some(path.clone());
+
+    if bytecode {
+        let module = match sepl_vm::bytecode::compile(&program) {
+
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{}", e);
+                errors::log_error(&e.to_string());
+                std::process::exit(1);
+            }
+        };
+        match sepl_vm::bytecode::run(&interp, &module) {
+            Ok(_) => return,
+            Err(e) => {
+                let report = interp.format_error(&e);
+                eprintln!("{}", report);
+                errors::log_error(&report);
+                std::process::exit(1);
+            }
+        }
+    }
 
     match interp.run(&program) {
         Ok(_) => {}

@@ -11,6 +11,7 @@ use value::{add, num};
 
 #[cfg(feature = "bridge")]
 pub mod bridge;
+pub mod bytecode;
 pub mod errors;
 pub mod gui_host;
 pub mod stdlib;
@@ -148,7 +149,7 @@ impl Interpreter {
     }
 
     fn lookup_dict(&self, name: &str, env: &Vars, line: usize)
-        -> PResult<Rc<RefCell<Vec<(Value, Value)>>>> {
+        -> PResult<Rc<RefCell<crate::value::DictData>>> {
         match self.name_lookup(name, env, line)? {
             Value::Dict(d) => Ok(d),
             other => Err(rt(format!("'{}' is not a dictionary (it is {})", name, other.to_text()), line)
@@ -415,34 +416,20 @@ impl Interpreter {
                 let k = self.eval(key, env)?;
                 let v = self.eval(value, env)?;
                 let d = self.lookup_dict(dict, env, *line)?;
-                let mut db = d.borrow_mut();
-                for (dk, dv) in db.iter_mut() {
-                    if values_eq_pub(dk, &k) {
-                        *dv = v.clone();
-                        return Ok(Value::Nothing);
-                    }
-                }
-                db.push((k, v));
+                d.borrow_mut().set(k, v);
                 Ok(Value::Nothing)
             }
             Stmt::DictAddEntryS { key, dict, value, line } => {
                 let k = self.eval(key, env)?;
                 let v = self.eval(value, env)?;
                 let d = self.lookup_dict(dict, env, *line)?;
-                let mut db = d.borrow_mut();
-                for (dk, dv) in db.iter_mut() {
-                    if values_eq_pub(dk, &k) {
-                        *dv = v.clone();
-                        return Ok(Value::Nothing);
-                    }
-                }
-                db.push((k, v));
+                d.borrow_mut().set(k, v);
                 Ok(Value::Nothing)
             }
             Stmt::RemoveKeyS { key, dict, line } => {
                 let k = self.eval(key, env)?;
                 let d = self.lookup_dict(dict, env, *line)?;
-                d.borrow_mut().retain(|(dk, _)| !values_eq_pub(dk, &k));
+                d.borrow_mut().remove_key(&k);
                 Ok(Value::Nothing)
             }
             Stmt::SortS { name, reverse, line } => {
@@ -786,7 +773,7 @@ impl Interpreter {
         }
     }
 
-    fn binop(&self, op: &str, l: Value, r: Value, line: usize) -> PResult<Value> {
+    pub fn binop(&self, op: &str, l: Value, r: Value, line: usize) -> PResult<Value> {
         let both_nums = l.is_number() && r.is_number();
         match op {
             "+" => Ok(add(&l, &r)),
@@ -1198,7 +1185,7 @@ impl Interpreter {
         self.call_method_values(target, attr, &vals, &kvs, env, line)
     }
 
-    fn call_method_values(
+    pub(crate) fn call_method_values(
         &self,
         target: &Value,
         attr: &str,
@@ -1318,12 +1305,16 @@ impl Interpreter {
     }
 }
 
-fn value_literal(v: &Value) -> Expr {
+pub(crate) fn value_literal(v: &Value) -> Expr {
     match v {
         Value::Int(i) => Expr::Num(*i as f64, 0),
         Value::Float(f) => Expr::Num(*f, 0),
         Value::Str(s) => Expr::Str(s.clone(), 0),
         Value::Bool(b) => Expr::Bool(*b, 0),
+        Value::List(l) => Expr::List(
+            l.borrow().iter().map(value_literal).collect(), 0),
+        Value::Dict(d) => Expr::Dict(
+            d.borrow().iter().map(|(k, v)| (value_literal(k), value_literal(v))).collect(), 0),
         _ => Expr::Nothing(0),
     }
 }
@@ -1333,27 +1324,10 @@ pub fn is_sepl_error(e: &SeplError) -> bool {
 }
 
 pub fn values_eq_pub(a: &Value, b: &Value) -> bool {
-    values_eq(a, b)
+    value::values_eq(a, b)
 }
 
-pub fn values_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Nothing, Value::Nothing) => true,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Float(x), Value::Float(y)) => x == y,
-        (Value::Int(x), Value::Float(y)) | (Value::Float(y), Value::Int(x)) => *x as f64 == *y,
-        (Value::Str(x), Value::Str(y)) => x == y,
-        (Value::List(x), Value::List(y)) => {
-            let xb = x.borrow();
-            let yb = y.borrow();
-            xb.len() == yb.len() && xb.iter().zip(yb.iter()).all(|(a, b)| values_eq(a, b))
-        }
-        _ => false,
-    }
-}
-
-fn values_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
+pub(crate) fn values_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a.as_f64(), b.as_f64()) {
         (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
         _ => a.to_text().cmp(&b.to_text()),

@@ -15,12 +15,139 @@ pub enum Value {
     Float(f64),
     Str(String),
     List(Rc<RefCell<Vec<Value>>>),
-    Dict(Rc<RefCell<Vec<(Value, Value)>>>),
+    Dict(Rc<RefCell<DictData>>),
     Object(Rc<SeplObject>),
     Module(Rc<SeplModule>),
     Db(crate::DbHandle),
     #[cfg(feature = "bridge")]
     Py(crate::bridge::PyObject),
+}
+
+#[derive(Clone, Default)]
+pub struct DictData {
+    pub entries: Vec<(Value, Value)>,
+    index: HashMap<u64, Vec<usize>>,
+}
+
+fn key_hash(k: &Value) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    match k {
+        Value::Nothing => { 0u8.hash(&mut h); }
+        Value::Bool(b) => { 1u8.hash(&mut h); b.hash(&mut h); }
+        Value::Int(i) => { 2u8.hash(&mut h); i.hash(&mut h); }
+        Value::Float(f) => {
+            if f.fract() == 0.0 && f.is_finite() {
+                2u8.hash(&mut h);
+                (*f as i64).hash(&mut h);
+            } else {
+                3u8.hash(&mut h);
+                f.to_bits().hash(&mut h);
+            }
+        }
+        Value::Str(s) => { 4u8.hash(&mut h); s.hash(&mut h); }
+        _ => return None,
+    }
+    Some(h.finish())
+}
+
+impl DictData {
+    pub fn new() -> Self {
+        DictData { entries: Vec::new(), index: HashMap::new() }
+    }
+
+    fn rebuild(&mut self) {
+        self.index.clear();
+        for (i, (k, _)) in self.entries.iter().enumerate() {
+            if let Some(h) = key_hash(k) {
+                self.index.entry(h).or_default().push(i);
+            }
+        }
+    }
+
+    pub fn find(&self, k: &Value) -> Option<usize> {
+        match key_hash(k) {
+            Some(h) => {
+                let bucket = self.index.get(&h)?;
+                bucket.iter().copied()
+                    .find(|&i| values_eq(&self.entries[i].0, k))
+            }
+            None => self.entries.iter()
+                .position(|(dk, _)| values_eq(dk, k)),
+        }
+    }
+
+    pub fn set(&mut self, k: Value, v: Value) {
+        if let Some(i) = self.find(&k) {
+            self.entries[i].1 = v;
+            return;
+        }
+        self.entries.push((k.clone(), v));
+        if let Some(h) = key_hash(&k) {
+            self.index.entry(h).or_default().push(self.entries.len() - 1);
+        }
+    }
+
+    pub fn remove_key(&mut self, k: &Value) {
+        let before = self.entries.len();
+        self.entries.retain(|(dk, _)| !values_eq(dk, k));
+        if self.entries.len() != before {
+            self.rebuild();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.index.clear();
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, (Value, Value)> {
+        self.entries.iter()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn push_entry(&mut self, k: Value, v: Value) {
+        self.set(k, v);
+    }
+
+    pub fn retain_entries(&mut self, keep: impl Fn(&(Value, Value)) -> bool) {
+        let before = self.entries.len();
+        self.entries.retain(keep);
+        if self.entries.len() != before {
+            self.rebuild();
+        }
+    }
+}
+
+pub fn values_eq(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Nothing, Value::Nothing) => true,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Float(x), Value::Float(y)) => x == y,
+        (Value::Int(x), Value::Float(y)) | (Value::Float(y), Value::Int(x)) => *x as f64 == *y,
+        (Value::Str(x), Value::Str(y)) => x == y,
+        (Value::List(x), Value::List(y)) => {
+            let xb = x.borrow();
+            let yb = y.borrow();
+            xb.len() == yb.len() && xb.iter().zip(yb.iter()).all(|(x, y)| values_eq(x, y))
+        }
+        (Value::Dict(x), Value::Dict(y)) => {
+            let xb = x.borrow();
+            let yb = y.borrow();
+            xb.entries.len() == yb.entries.len() && xb.entries.iter()
+                .zip(yb.entries.iter())
+                .all(|((xk, xv), (yk, yv))| values_eq(xk, yk) && values_eq(xv, yv))
+        }
+        _ => false,
+    }
 }
 
 pub struct SeplObject {
@@ -57,7 +184,7 @@ impl fmt::Debug for Value {
             Value::Dict(d) => {
                 write!(f, "{{")?;
                 let d = d.borrow();
-                for (i, (k, v)) in d.iter().enumerate() {
+                for (i, (k, v)) in d.entries.iter().enumerate() {
                     if i > 0 { write!(f, ", ")?; }
                     write!(f, "{:?}: {:?}", k, v)?;
                 }
@@ -77,7 +204,11 @@ impl Value {
         Value::List(Rc::new(RefCell::new(v)))
     }
     pub fn dict(v: Vec<(Value, Value)>) -> Value {
-        Value::Dict(Rc::new(RefCell::new(v)))
+        let mut data = DictData::new();
+        for (k, val) in v {
+            data.set(k, val);
+        }
+        Value::Dict(Rc::new(RefCell::new(data)))
     }
     pub fn is_number(&self) -> bool {
         matches!(self, Value::Int(_) | Value::Float(_))
@@ -98,7 +229,7 @@ impl Value {
             Value::Float(f) => *f != 0.0,
             Value::Str(s) => !s.is_empty(),
             Value::List(l) => !l.borrow().is_empty(),
-            Value::Dict(d) => !d.borrow().is_empty(),
+            Value::Dict(d) => !d.borrow().entries.is_empty(),
             _ => true,
         }
     }
@@ -125,6 +256,7 @@ impl Value {
             Value::Dict(d) => {
                 let items: Vec<String> = d
                     .borrow()
+                    .entries
                     .iter()
                     .map(|(k, v)| format!("{}: {}", k.to_text(), v.to_text()))
                     .collect();

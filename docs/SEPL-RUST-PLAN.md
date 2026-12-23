@@ -187,12 +187,15 @@ Everything the Python SEPL has:
 | M5 | editor.se on Rust SEPL | tabs, themes, recents, find/replace |
 | M6 | Release engineering | single static exe + `.ico`; `sepl-full.zip`; GitHub Release |
 
-Status (implementation in `rust/`): M1, M2 and M2.5 are complete —
+Status (implementation in `rust/`): M1, M2, M2.5 and M3 are complete.
 `cargo run -p sepl-cli -- examples/test.se` passes all 114 console
-checks (the 10 GUI-read checks need the M3 host, which is Windows-only
-and still a skeleton). The release build runs `bench.se` about 5x
-faster than the Python interpreter (0.15s vs 0.79s in the dev
-sandbox). M3–M6 remain.
+checks (the 10 GUI-read checks need the M3 host, which is Windows-only).
+The release build runs `bench.se` about 5x faster than the Python
+interpreter (0.15s vs 0.79s in the dev sandbox) on the tree-walking path,
+and `--bytecode` runs it in ~0.06s — under the Python JIT's 0.08s gate —
+with output identical to the tree-walker on every example. M4 is
+functionally complete (compile + run in memory); persisting `.sebc`
+files and M5–M6 remain.
 | M4 | Bytecode VM (`--bytecode`) | bench gate |
 | M5 | editor.se on Rust SEPL | tabs, themes, recents, find/replace |
 | M6 | Release engineering | single static exe + `.ico`; `sepl-full.zip`; GitHub Release |
