@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.13 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.14 — GUI, editor and JIT)
 """
 
 from __future__ import annotations
@@ -6716,7 +6716,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.13"
+SEPL_VERSION = "0.4.14"
 
 
 def _main():
