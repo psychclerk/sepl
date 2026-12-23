@@ -118,18 +118,16 @@ pub fn add_control(host: &EguiHost, interp: &Interpreter, kind: &str,
             };
             let tree = st.widgets.get_mut(&tree_key)
                 .ok_or_else(|| err(format!("No tree named '{}'", tree_key), line))?;
-            let mut new_node = TreeNode { label, children: Vec::new() };
             if is_branch_target {
                 if let Some(path) = &branch_path {
                     if let Some(n) = node_at_mut(&mut tree.tree, path) {
-                        n.children.push(TreeNode { label: new_node.label.clone(), children: Vec::new() });
+                        n.children.push(TreeNode { label, children: Vec::new() });
                     }
-                    new_node = TreeNode { label: String::new(), children: Vec::new() };
                 } else {
-                    tree.tree.push(new_node);
+                    tree.tree.push(TreeNode { label, children: Vec::new() });
                 }
             } else {
-                tree.tree.push(new_node);
+                tree.tree.push(TreeNode { label, children: Vec::new() });
             }
             let idx = tree.tree.len().saturating_sub(1);
             tree.current_branch = Some(vec![idx]);
@@ -213,10 +211,6 @@ pub fn add_statusbar(host: &EguiHost, name: String, window: &str, fields: usize,
     });
     st.windows.get_mut(&wkey).map(|w| w.statusbar = Some(name.to_ascii_lowercase()));
     Ok(Value::Nothing)
-}
-
-fn is_branch_widget(st: &GuiState, key: &str) -> bool {
-    st.widgets.get(key).map(|w| w.kind == "treebranch").unwrap_or(false)
 }
 
 /// Resolve a tree target: either a tree widget itself or a branch widget

@@ -233,7 +233,7 @@ pub fn color_dialog() -> Result<Value, SeplError> {
                 egui::Window::new("Pick a color")
                     .resizable(false).collapsible(false)
                     .show(ctx, |ui| {
-                        let mut c = egui::Color32::from_rgb(self.color[0], self.color[1], self.color[2]);
+                        let c = egui::Color32::from_rgb(self.color[0], self.color[1], self.color[2]);
                         ui.color_edit_button_srgb(&mut [self.color[0], self.color[1], self.color[2]]);
                         let _ = c;
                         ui.add_space(4.0);

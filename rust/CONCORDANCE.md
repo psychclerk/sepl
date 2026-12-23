@@ -13,7 +13,7 @@ with the egui backend installed (was 123/10 with no GUI host on non-Windows).
 | `sepl-lexer` | Lexer | ~285 |
 | `sepl-ast` | Parser + AST | ~2150 |
 | `sepl-vm` | Interpreter, bytecode, serializer, stdlib, sqlite, pyo3 bridge, `GuiHost` trait | ~5400 |
-| `sepl-win` | Win32 GUI backend (Windows-only) | ~2100 |
+| ~~`sepl-win`~~ | Win32 GUI backend — **removed**; egui is the only GUI backend | — |
 | `sepl-egui` | **egui GUI backend (cross-platform) — this work** | new |
 | `sepl-cli` | CLI (`sepl [--bytecode|--compile|--debug] file`) | ~148 |
 
@@ -67,6 +67,8 @@ with the egui backend installed (was 123/10 with no GUI host on non-Windows).
 - One native OS window (eframe/egui); each SEPL window is a floating,
   movable, resizable egui window inside it, with its own menus, toolbar,
   statusbar and layout tree.
+- The Win32 backend (`sepl-win`) was removed from the workspace; egui is the
+  sole GUI backend and builds on every desktop platform.
 - Event handlers run on the UI thread through the same seed-globals/run-block
   merge protocol the Win32 backend uses.
 - Blocking dialogs (`ask ok cancel`, file/folder/color, input dialogs) run as

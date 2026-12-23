@@ -1,6 +1,5 @@
 //! eframe application: renders the SEPL GUI model and dispatches events.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use eframe::egui;
@@ -297,7 +296,7 @@ impl SeplApp {
         let host = self.host.clone();
         match kind.as_str() {
             "heading" => {
-                let (text, fg, font) = widget_look(&host, key);
+                let (text, fg, _font) = widget_look(&host, key);
                 let mut rt = egui::RichText::new(text).heading();
                 if let Some(fg) = fg { rt = rt.color(color32(fg)); }
                 ui.add(egui::Label::new(rt));
@@ -528,7 +527,7 @@ impl SeplApp {
                 } else {
                     "[web view not supported in the egui backend]".to_string()
                 };
-                egui::Frame::default().stroke(egui::Stroke::new(1.0, egui::Color32::GRAY))
+                egui::Frame::default().stroke(egui::Stroke::new(1.0_f32, egui::Color32::GRAY))
                     .inner_margin(10.0).show(ui, |ui| {
                         ui.label(egui::RichText::new(note).weak());
                     });
@@ -647,8 +646,10 @@ fn apply_pending_edit(ctx: &egui::Context, host: &EguiHost, key: &str,
     let op = host.state.borrow_mut().pending_edit.remove(key);
     match op {
         Some(EditOp::SelectAll) => {
+            #[allow(deprecated)]
             if let Some(mut st) = egui::widgets::text_edit::TextEditState::load(ctx, out.response.id) {
                 let len = text.chars().count();
+                #[allow(deprecated)]
                 st.set_ccursor_range(Some(egui::text::CCursorRange {
                     primary: egui::text::CCursor::new(len),
                     secondary: egui::text::CCursor::new(0),

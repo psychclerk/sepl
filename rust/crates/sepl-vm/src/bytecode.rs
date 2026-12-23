@@ -1233,10 +1233,6 @@ impl<'a> Vm<'a> {
         }
     }
 
-    fn dispatch_err(&mut self, e: VmErr, _in_task: bool, _pc: &mut u32) -> VmResult<()> {
-        Err(e)
-    }
-
     fn step(&mut self, instr: &Instr, in_task: bool) -> VmResult<Flow> {
         match instr {
             Instr::Const(c) => {

@@ -23,9 +23,6 @@ mod widgets;
 
 pub use state::*;
 
-use app::SeplApp;
-use state::{attach_layout, create_menu, create_submenu, create_toolbar, dispatch,
-            editor_edit_op, go_to_line, set_window_prop};
 use widgets::{add_control, add_statusbar, read_widget, set_prop};
 
 pub struct EguiHost {
@@ -79,7 +76,7 @@ fn err(message: impl Into<String>, line: usize) -> SeplError {
     SeplError::runtime(message, line)
 }
 
-type Vars = HashMap<String, Value>;
+pub type Vars = HashMap<String, Value>;
 
 pub fn execute_gui(host: &EguiHost, interp: &Interpreter, node: &Stmt,
                    env: &mut Vars) -> PResult<Value> {
