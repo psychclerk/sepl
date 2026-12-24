@@ -144,7 +144,7 @@ _reg(_c("receive_default", "Tasks", "Receive a parameter with default",
         lambda f: f"receive {f['name']} with default value {f['value']}"))
 _reg(_c("return", "Tasks", "Return a value",
         [("value", "Expression", "total", "expr")],
-        lambda f: f"return {f['value']}"))
+        lambda f: (f"return {f['value']}" if f.get("value") else "return")))
 _reg(_c("call_task", "Tasks", "Call a task",
         [("name", "Task", "doWork"), ("args", "Arguments expression", "", "expr")],
         lambda f: f"call {f['name']}({f['args']})"))
@@ -1211,13 +1211,6 @@ class IdeFrame(wx.Frame):
         leftcol.SetMinSize(self._dip((180, -1)))
         split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
-        self.lineno_box = wx.TextCtrl(root, value="-", style=wx.TE_READONLY
-                                      | wx.TE_CENTRE)
-        self.lineno_box.Enable(False)
-        split.Add(self.lineno_box, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
-                  self._dip(4))
-        self.lineno_box.SetMinSize(self._dip((52, -1)))
-
         rightcol = wx.Panel(root)
         rightcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         rightcol.GetSizer().Add(wx.StaticText(rightcol,
@@ -1344,26 +1337,11 @@ class IdeFrame(wx.Frame):
             name = text.strip('"') or "menu_item"
         return name or st.comp
 
-    def _collect_gui_names(self):
-        names = []
-
-        def collect(stmts):
-            for st in stmts:
-                if st.comp in self._GUI_CREATE:
-                    n = self._gui_display_name(st)
-                    if n and n not in names:
-                        names.append(n)
-                if st.children:
-                    collect(st.children)
-
-        collect(self.steps)
-        return names
-
     def on_show_variables(self):
         code = steps_to_code(self.steps)
         variables = _collect_variables(code)
-        gui_names = self._collect_gui_names()
-        frame = wx.Frame(None, title="Variables and GUI elements",
+
+        frame = wx.Frame(None, title="Variables",
                          size=self._dip((340, 520)))
         self._vars_frame = frame
         panel = wx.Panel(frame)
@@ -1375,11 +1353,7 @@ class IdeFrame(wx.Frame):
         vbranch = tree.AppendItem(root, f"Variables ({len(variables)})")
         for n in variables:
             tree.AppendItem(vbranch, n)
-        gbranch = tree.AppendItem(root, f"GUI elements ({len(gui_names)})")
-        for n in gui_names:
-            tree.AppendItem(gbranch, n)
         tree.Expand(vbranch)
-        tree.Expand(gbranch)
         close = wx.Button(panel, label="Close")
         close.Bind(wx.EVT_BUTTON, lambda e: frame.Close())
         panel.GetSizer().Add(close, 0, wx.ALIGN_CENTER | wx.ALL, self._dip(6))
@@ -1536,7 +1510,6 @@ class IdeFrame(wx.Frame):
                 pass
         finally:
             self._syncing = False
-        self._update_lineno()
 
     def on_steps_tree_activate(self, event):
         try:
@@ -1573,19 +1546,8 @@ class IdeFrame(wx.Frame):
                                  block_depth=depth if comp.get("block")
                                  else None)
 
-    def _update_lineno(self):
-        box = getattr(self, "lineno_box", None)
-        if box is None:
-            return
-        line = getattr(self, "_step_line_map", {}).get(id(self.selected))
-        try:
-            box.SetValue(str(line) if line is not None else "-")
-        except Exception:
-            pass
-
     def select(self, step):
         self.selected = step
-        self._update_lineno()
         tree = getattr(self, "steps_tree", None)
         if tree is not None:
             item = getattr(self, "_tree_items", {}).get(id(step))
@@ -1608,10 +1570,13 @@ class IdeFrame(wx.Frame):
         try:
             n = self._count(self.steps)
             name = os.path.basename(self.path) if self.path else "(untitled)"
+            line = getattr(self, "_step_line_map", {}).get(
+                id(self.selected))
             self.status.SetLabel(
                 f"{name} - {n} steps"
                 + (f" - selected: {_step_label(self.selected)[:60]}"
-                   if self.selected is not None else ""))
+                   if self.selected is not None else "")
+                + (f" - line {line}" if line is not None else ""))
         except Exception:
             pass
 
