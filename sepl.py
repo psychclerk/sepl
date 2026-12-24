@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.45 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.46 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -4999,9 +4999,12 @@ class Interpreter:
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
-            return self.windows[self.current_window_name]
-        if self.windows:
-            return next(iter(self.windows.values()))
+            win = self.windows[self.current_window_name]
+            if self._window_alive(win):
+                return win
+        for win in self.windows.values():
+            if self._window_alive(win):
+                return win
         return None
 
     def _tree_target(self, name: str, line: int):
@@ -6805,7 +6808,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.45"
+SEPL_VERSION = "0.4.46"
 
 
 def _main():
