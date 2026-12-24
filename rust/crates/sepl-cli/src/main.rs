@@ -1,13 +1,12 @@
 //! SEPL command line interface.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use sepl_vm::{errors, Interpreter};
 
 fn main() {
-    sepl_win::install();
+    sepl_egui::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
     let mut bytecode = false;

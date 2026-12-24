@@ -1,0 +1,41 @@
+Note that ============================================================
+Note that SEPL Image Demo
+Note that Shows the image widget: loading, swapping and aligning
+Note that Run with: python3 sepl.py examples/images.se
+Note that ============================================================
+
+create a window called imageWindow
+set its title to "SEPL Image Demo"
+set its size to 480 by 460
+center the window imageWindow
+
+create a vertical layout called imageCol in imageWindow
+add a heading saying "Image widget demo" to imageCol
+add a label called infoLabel to imageCol
+set infoLabel caption to "Images load from files (png, jpg, gif, bmp)."
+
+add an image saying "images/logo.png" to imageCol aligned center
+add an image called swapPic to imageCol
+set swapPic image to "images/banner.png"
+
+picToggle = false
+
+add a button called swapBtn to imageCol
+set swapBtn caption to "Swap picture"
+when swapBtn is clicked:
+    if picToggle:
+        set swapPic image to "images/banner.png"
+    otherwise:
+        set swapPic image to "images/icon.png"
+    picToggle = not picToggle
+
+add a button called closeBtn to imageCol
+set closeBtn caption to "Close"
+when closeBtn is clicked:
+    close the window imageWindow
+
+when imageWindow is closed:
+    say "Image demo closed."
+
+show imageWindow
+run the event loop

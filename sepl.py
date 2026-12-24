@@ -1,11 +1,12 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4 — GUI, editor and JIT)
+Interpreter implementation in Python (Version 0.4.47 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
 import re
 import sys
+sys.dont_write_bytecode = True
 import os
 import math
 import time
@@ -165,6 +166,19 @@ ANSI_COLORS = {
     "brightyellow": 93, "brightblue": 94, "brightmagenta": 95,
     "brightcyan": 96, "brightwhite": 97,
 }
+
+# Tracks the interpreter that currently owns the process-wide GUI event loop
+# and the main windows of every active loop. A program started with
+# runProgram()/runJIT() from another SEPL program (e.g. the editor), or a
+# second `run the event loop` inside the same program (e.g. a preview
+# window), must not touch windows belonging to the outer program/loop.
+_SEPL_EVLOOP_STATE = {"owner": None, "loops": []}
+
+# wx allows only one wx.App per process. It is shared by every interpreter,
+# so a program run from another program (e.g. the editor) never creates a
+# second app — which would deregister the first and leave wx without an app
+# once the child interpreter goes away.
+_SEPL_WX_APP = {"app": None}
 
 
 @dataclass
@@ -817,6 +831,14 @@ class BindEvent(Node):
 class ListAddColumn(Node):
     label: str
     target: str
+    width: Optional[Node] = None
+
+
+@dataclass
+class ListSetColumnWidth(Node):
+    target: str
+    label: str
+    width: Node
 
 
 @dataclass
@@ -978,6 +1000,7 @@ class CreateTable(Node):
     name: str
     database: str
     columns: List[Tuple[str, str]]
+    primary_key: Optional[str] = None
 
 
 @dataclass
@@ -1022,6 +1045,52 @@ class SafeInsert(Node):
     database: str
     fields: List[str]
     values: List[Node]
+
+
+@dataclass
+class FindRecords(Node):
+    table: str
+    database: str
+    cond: Optional[Node] = None
+
+
+@dataclass
+class UpdateRecords(Node):
+    table: str
+    database: str
+    sets: List[Tuple[str, Node, Optional[Node]]]
+    all_records: bool = False
+
+
+@dataclass
+class DeleteRecords(Node):
+    table: str
+    database: str
+    cond: Optional[Node] = None
+    all_records: bool = False
+
+
+@dataclass
+class AddColumn(Node):
+    table: str
+    database: str
+    coltype: str
+    name: str
+
+
+@dataclass
+class CloseDatabase(Node):
+    name: str
+
+
+DB_COLUMN_TYPES = {
+    "number": "INTEGER",
+    "integer": "INTEGER",
+    "decimal": "REAL",
+    "boolean": "INTEGER",
+    "text": "TEXT",
+    "date": "TEXT",
+}
 
 
 # ============================================================================
@@ -1169,9 +1238,22 @@ class Parser:
                 return Cls(line)
             if kw == "close":
                 self.advance()
+                if self.match_keyword("the", "database"):
+                    self.consume_keyword("the", "database")
+                    name = self.expect_name().value
+                    return CloseDatabase(line, name)
                 self.consume_keyword("the", "window")
                 name = self.expect("IDENT").value
                 return CloseWindow(line, name)
+            if kw == "open":
+                self.advance()
+                self.consume_keyword("the", "database")
+                path = self.parse_expression()
+                var = ""
+                if self.match_keyword("as"):
+                    self.consume_keyword("as")
+                    var = self.expect_name().value
+                return OpenDatabase(line, path, var)
             if kw == "ask":
                 return self.parse_ask()
             if kw == "if":
@@ -1363,6 +1445,14 @@ class Parser:
                 self.advance()
                 value = self.parse_expression()
                 return AttributeAssign(line, Identifier(line, obj), attr, value)
+            if (tok.value == "update"
+                    and (self.peek(1).type == "IDENT"
+                         or (self.peek(1).type == "KEYWORD" and self.peek(1).value == "all"))):
+                return self.parse_update()
+            if (tok.value == "delete"
+                    and self.peek(1).type in ("IDENT", "KEYWORD")
+                    and str(self.peek(1).value).lower() in ("records", "all")):
+                return self.parse_delete_records()
             expr = self.parse_expression()
             return expr
 
@@ -1672,20 +1762,25 @@ class Parser:
             db = self.expect("IDENT").value
             self.expect("OP", ":")
             columns = []
+            primary_key = None
             if self.peek().type == "INDENT":
                 self.advance()
                 while self.peek().type not in ("DEDENT", "EOF"):
-                    if self.match_keyword("add", "a"):
-                        self.consume_keyword("add", "a")
+                    if self.match_keyword("add", "a") or self.match_keyword("add", "an"):
+                        self.consume_keyword("add")
+                        self.advance()
                         coltype = self.advance().value
                         self.consume_keyword("column", "called")
                         cname = self.expect("IDENT").value
+                        if self.match_keyword("as", "the", "primary", "key"):
+                            self.consume_keyword("as", "the", "primary", "key")
+                            primary_key = cname
                         columns.append((coltype, cname))
                     else:
                         self.advance()
                 if self.peek().type == "DEDENT":
                     self.advance()
-            return CreateTable(line, tname, db, columns)
+            return CreateTable(line, tname, db, columns, primary_key)
         save = self.pos
         if self.match_keyword("a") or self.match_keyword("an"):
             self.advance()
@@ -1722,6 +1817,26 @@ class Parser:
             self.consume_keyword("to")
             dvar = self.expect("IDENT").value
             return DictAddEntry(line, k, v, dvar)
+        if (self.match_keyword("an", "image", "called")
+                or self.match_keyword("a", "picture", "called")):
+            if self.match_keyword("an", "image", "called"):
+                self.consume_keyword("an", "image", "called")
+            else:
+                self.consume_keyword("a", "picture", "called")
+            name = self.expect("IDENT").value
+            self.consume_keyword("to")
+            win = self.expect("IDENT").value
+            return self._with_align(AddControl(line, "image", name, win))
+        if (self.match_keyword("an", "image", "saying")
+                or self.match_keyword("a", "picture", "saying")):
+            if self.match_keyword("an", "image", "saying"):
+                self.consume_keyword("an", "image", "saying")
+            else:
+                self.consume_keyword("a", "picture", "saying")
+            text = self.expect("STRING").value
+            self.consume_keyword("to")
+            win = self.expect("IDENT").value
+            return self._with_align(AddControl(line, "image", "", win, text))
         if self.peek().type in ("STRING", "NUMBER", "IDENT"):
             save = self.pos
             try:
@@ -1952,18 +2067,52 @@ class Parser:
                 label = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
-                return ListAddColumn(line, label, target)
+                width = None
+                if self.match_keyword("with", "width"):
+                    self.consume_keyword("with", "width")
+                    width = self.parse_expression()
+                return ListAddColumn(line, label, target, width)
             if self.match_keyword("a", "row", "with"):
                 self.consume_keyword("a", "row", "with")
                 values = self.parse_expression()
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return ListAddRow(line, values, target)
+            if (self.match_keyword("a") or self.match_keyword("an")) \
+                    and self.peek(1).type in ("IDENT", "KEYWORD") \
+                    and str(self.peek(1).value).lower() in DB_COLUMN_TYPES \
+                    and self.peek(2).type in ("IDENT", "KEYWORD") \
+                    and str(self.peek(2).value).lower() == "column" \
+                    and self.peek(3).type in ("IDENT", "KEYWORD") \
+                    and str(self.peek(3).value).lower() == "called":
+                self.advance()
+                coltype = self.advance().value
+                self.consume_keyword("column", "called")
+                cname = self.expect_name().value
+                self.consume_keyword("to")
+                table = self.expect_name().value
+                self.consume_keyword("in")
+                db = self.expect_name().value
+                return AddColumn(line, table, db, coltype, cname)
             if self.match_keyword("a", "new"):
                 self.consume_keyword("a", "new")
-                table = self.advance().value
-                self.consume_keyword("to")
-                db = self.expect("IDENT").value
+                record_form = False
+                if (self.peek().type in ("IDENT", "KEYWORD")
+                        and str(self.peek().value).lower() == "record"
+                        and str(self.peek(1).value).lower() == "to"):
+                    record_form = True
+                    self.advance()
+                if record_form:
+                    self.consume_keyword("to")
+                    table = self.expect_name().value
+                    self.consume_keyword("in")
+                    db = self.expect_name().value
+                else:
+                    table = self.advance().value
+                    self.consume_keyword("to")
+                    db = self.expect("IDENT").value
+                if self.peek().type == "OP" and self.peek().value == ":":
+                    self.advance()
                 # Inline with-clause: add a new users to db with userName = "...", userAge = 25
                 if self.match_keyword("with"):
                     self.consume_keyword("with")
@@ -1990,6 +2139,12 @@ class Parser:
                             self.advance()
                             fname = self.advance().value
                             self.consume_keyword("to")
+                            val_expr = self.parse_expression()
+                            values.append((fname, val_expr))
+                        elif self.peek().type == "IDENT" \
+                                and self.peek(1).type == "OP" and self.peek(1).value == "=":
+                            fname = self.advance().value
+                            self.advance()
                             val_expr = self.parse_expression()
                             values.append((fname, val_expr))
                         else:
@@ -2091,6 +2246,27 @@ class Parser:
             return SetWindowProperty(line, "__current__", prop, val)
         if self.peek().type == "IDENT":
             name = self.advance().value
+            if (self.peek().type == "STRING"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")
+                    and str(self.peek(1).value).lower() == "column"):
+                label = self.advance().value
+                self.consume_keyword("column", "width", "to")
+                val = self.parse_expression()
+                return ListSetColumnWidth(line, name, label, val)
+            if self.match_keyword("grid", "lines", "to"):
+                self.consume_keyword("grid", "lines", "to")
+                tok = self.peek()
+                if (tok.type not in ("IDENT", "KEYWORD")
+                        or str(tok.value).lower() not in ("on", "off",
+                                                          "true", "false")):
+                    raise SEPLParseError(
+                        "Expected on or off after 'grid lines to'", tok.line,
+                        correction='set priceList grid lines to on'
+                    )
+                self.advance()
+                on = str(tok.value).lower() in ("on", "true")
+                return SetControlProperty(line, name, "gridlines",
+                                          Literal(line, on))
             if self.match_keyword("text"):
                 self.consume_keyword("text")
                 self.consume_keyword("to")
@@ -2110,6 +2286,14 @@ class Parser:
                 self.consume_keyword("label", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "label", val)
+            if (self.match_keyword("image", "to")
+                    or self.match_keyword("picture", "to")):
+                if self.match_keyword("image", "to"):
+                    self.consume_keyword("image", "to")
+                else:
+                    self.consume_keyword("picture", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "image", val)
             if self.match_keyword("value", "to"):
                 self.consume_keyword("value", "to")
                 val = self.parse_expression()
@@ -2256,6 +2440,20 @@ class Parser:
         self.consume_keyword("find")
         if self.match_keyword("all"):
             self.consume_keyword("all")
+            # Structured form: find all records in <table> in <db> [where <cond>]
+            if (self.peek().type in ("IDENT", "KEYWORD")
+                    and str(self.peek().value).lower() == "records"
+                    and str(self.peek(1).value).lower() == "in"):
+                self.advance()
+                self.consume_keyword("in")
+                table = self.expect_name().value
+                self.consume_keyword("in")
+                db = self.expect_name().value
+                cond = None
+                if self.match_keyword("where"):
+                    self.consume_keyword("where")
+                    cond = self.parse_expression()
+                return FindRecords(line, table, db, cond)
             table = self.advance().value
             self.consume_keyword("in")
             db = self.expect("IDENT").value
@@ -2281,6 +2479,68 @@ class Parser:
         self.consume_keyword("to")
         val = self.parse_expression()
         return UpdateRow(line, table, "__current_db__", fld, val)
+
+    def parse_update(self) -> Node:
+        line = self.peek().line
+        self.advance()
+        all_records = False
+        if self.match_keyword("all"):
+            self.consume_keyword("all")
+            self.consume_keyword("records")
+            all_records = True
+        if self.match_keyword("in"):
+            self.consume_keyword("in")
+        table = self.expect_name().value
+        self.consume_keyword("in")
+        db = self.expect_name().value
+        self.expect("OP", ":")
+        sets = []
+        if self.peek().type == "INDENT":
+            self.advance()
+            while self.peek().type not in ("DEDENT", "EOF"):
+                self.consume_keyword("set")
+                fname = self.expect_name().value
+                self.expect("OP", "=")
+                val = self.parse_expression()
+                cond = None
+                if self.match_keyword("where"):
+                    self.consume_keyword("where")
+                    cond = self.parse_expression()
+                sets.append((fname, val, cond))
+            if self.peek().type == "DEDENT":
+                self.advance()
+        if not all_records and not any(c is not None for _, _, c in sets):
+            raise SEPLParseError(
+                "'update' without a where condition would change every record",
+                line, correction="Add a where condition, or say 'update all records'"
+            )
+        return UpdateRecords(line, table, db, sets, all_records)
+
+    def parse_delete_records(self) -> Node:
+        line = self.peek().line
+        self.advance()
+        all_records = False
+        if self.match_keyword("all"):
+            self.consume_keyword("all")
+            self.consume_keyword("records")
+            all_records = True
+        else:
+            self.consume_keyword("records")
+        self.consume_keyword("from")
+        table = self.expect_name().value
+        self.consume_keyword("in")
+        db = self.expect_name().value
+        cond = None
+        if self.match_keyword("where"):
+            self.consume_keyword("where")
+            cond = self.parse_expression()
+        if not all_records and cond is None:
+            raise SEPLParseError(
+                "'delete' without a where condition would remove every record",
+                line,
+                correction="Add a where condition, or say 'delete all records'"
+            )
+        return DeleteRecords(line, table, db, cond, all_records)
 
     def parse_give_property(self) -> Node:
         line = self.peek().line
@@ -2437,7 +2697,7 @@ class Parser:
         expr = self.parse_primary()
         while self.peek().type == "PUNCT" and self.peek().value == ".":
             self.advance()
-            attr = self.expect("IDENT").value
+            attr = self.expect_name().value
             if self.peek().type == "OP" and self.peek().value == "(":
                 args, kwargs = self._parse_call_arguments()
                 expr = MethodCall(expr.line, expr, attr, args, kwargs=kwargs)
@@ -2621,14 +2881,22 @@ class Parser:
             return Identifier(line, "item")
         if tok.type == "KEYWORD" and tok.value == "number":
             self.advance()
-            self.consume_keyword("of", "items", "in")
+            self.consume_keyword("of")
+            if (self.peek().type in ("IDENT", "KEYWORD")
+                    and str(self.peek().value).lower() in ("items", "records")):
+                self.advance()
+            self.consume_keyword("in")
             target = self.parse_primary()
             return ListCount(line, target)
         if tok.type == "KEYWORD" and tok.value == "open":
             self.advance()
             self.consume_keyword("the", "database")
             path = self.parse_expression()
-            return OpenDatabase(line, path, "")
+            var = ""
+            if self.match_keyword("as"):
+                self.consume_keyword("as")
+                var = self.expect_name().value
+            return OpenDatabase(line, path, var)
         if tok.type == "KEYWORD" and tok.value == "find":
             return self.parse_find()
         if tok.type == "KEYWORD" and tok.value == "keys":
@@ -2751,6 +3019,7 @@ class Interpreter:
         self.modules: Dict[str, 'SEPLModule'] = {}
         self.stdin_fn = input
         self.stdout_fn = print
+        self.debug = "--debug" in sys.argv
         self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
         self.widget_types: Dict[str, str] = {}
@@ -2983,18 +3252,25 @@ class Interpreter:
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
+            win.Close()
             try:
-                win.Destroy()
-            except AttributeError:
-                if hasattr(win, "destroy"):
-                    win.destroy()
-                else:
-                    win.Close()
-            del self.windows[node.name]
-            if self.current_window_name == node.name:
-                self.current_window_name = None
-            if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
+                being_deleted = bool(win.IsBeingDeleted())
+            except Exception:
+                being_deleted = True
+            if being_deleted:
+                del self.windows[node.name]
+                if self.current_window_name == node.name:
+                    self.current_window_name = None
+                if getattr(self, "_evloop_window", None) is win:
+                    state = _SEPL_EVLOOP_STATE
+                    if state["loops"] and state["loops"][-1] is win:
+                        outermost = (len(state["loops"]) == 1
+                                     and state["owner"] is self)
+                        self._destroy_other_windows(
+                            win, own_only=not outermost,
+                            keep=None if outermost else list(state["loops"]))
+                    elif not state["loops"]:
+                        self._destroy_other_windows(win)
         elif isinstance(node, ImportModule):
             try:
                 mod = importlib.import_module(node.name)
@@ -3041,26 +3317,7 @@ class Interpreter:
             except OSError as e:
                 raise SEPLRuntimeError(str(e), node.line)
         elif isinstance(node, Ask):
-            if node.typed:
-                raw = self.stdin_fn()
-                try:
-                    if node.typed == "number":
-                        val = float(raw) if "." in raw else int(raw)
-                    elif node.typed == "boolean":
-                        val = raw.lower() in ("true", "yes", "1")
-                    else:
-                        val = raw
-                except ValueError:
-                    raise SEPLRuntimeError(
-                        f"Cannot convert '{raw}' to {node.typed}", node.line,
-                        correction=f"Enter a valid {node.typed}"
-                    )
-                env[node.target_var] = val
-            else:
-                prompt = self._to_text(self.eval(node.prompt, env))
-                if prompt:
-                    self.stdout_fn(prompt)
-                env["answer"] = self.stdin_fn()
+            self._perform_ask(node, env)
         elif isinstance(node, If):
             for cond, body in node.branches:
                 if self._truthy(self.eval(cond, env)):
@@ -3219,6 +3476,7 @@ class Interpreter:
             self.current_window_name = node.name
 
             def _tab_navigate(event, frame=frame):
+                handled = False
                 try:
                     if (event.GetKeyCode() == wx.WXK_TAB
                             and not event.ControlDown()
@@ -3231,31 +3489,41 @@ class Interpreter:
                                 is_editor = isinstance(focus, _stc.StyledTextCtrl)
                             except Exception:
                                 is_editor = False
-                        if focus is not None and not is_editor:
-                            focus.Navigate(not event.ShiftDown())
-                            return
+                        if not is_editor:
+                            handled = self._tab_move(
+                                frame, focus, back=bool(event.ShiftDown()))
                 except Exception:
-                    pass
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
+                    handled = False
+                if not handled:
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
 
             frame.Bind(wx.EVT_CHAR_HOOK, _tab_navigate)
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
-            self.windows[node.name].Close()
+            if self._window_alive(win):
+                self.windows[node.name].Close()
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
             if getattr(self, "_evloop_window", None) is win:
-                self._destroy_other_windows(win)
+                state = _SEPL_EVLOOP_STATE
+                if state["loops"] and state["loops"][-1] is win:
+                    outermost = (len(state["loops"]) == 1
+                                 and state["owner"] is self)
+                    self._destroy_other_windows(
+                        win, own_only=not outermost,
+                        keep=None if outermost else list(state["loops"]))
+                elif not state["loops"]:
+                    self._destroy_other_windows(win)
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
-                win_name = self.current_window_name or "mainWindow"
+                win_name = (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             if node.prop == "title":
                 win.SetTitle(str(self.eval(node.value, env)))
@@ -3299,9 +3567,10 @@ class Interpreter:
                         if p is page:
                             self.widgets.pop(wname, None)
                             self.widget_types.pop(wname, None)
+                            self.editor_state.pop(wname, None)
                             break
                         p = p.GetParent()
-            self.layouts.pop(node.name, None)
+            self.layouts.pop(tab_name, None)
             self._suppress_tab_events = True
             try:
                 nb.DeletePage(idx)
@@ -3346,11 +3615,21 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 6)
             elif node.control_type == "textbox":
                 w = wx.TextCtrl(container, style=wx.TE_PROCESS_ENTER)
-                if sizer.GetOrientation() == wx.VERTICAL:
+                if not isinstance(sizer, wx.BoxSizer):
+                    sizer.Add(w, 0, expand, 4)
+                elif isinstance(sizer, wx.BoxSizer) and sizer.GetOrientation() == wx.VERTICAL:
                     sizer.Add(w, 0, expand, 4)
                 else:
-                    w.SetMinSize((240, -1))
-                    sizer.Add(w, 0, plain, 4)
+                    w.SetMinSize((120, -1))
+                    sizer.Add(w, 1, expand, 4)
+                    try:
+                        best_h = w.GetBestSize().GetHeight()
+                        text_h = w.GetTextExtent("Ag").GetHeight() + 10
+                        line_h = max(20, int(min(v for v in (best_h, text_h)
+                                                 if v and v > 0)))
+                        w.SetMaxSize((-1, line_h))
+                    except Exception:
+                        pass
                 self.widgets[new_name] = w
             elif node.control_type == "button":
                 w = wx.Button(container, label=new_name)
@@ -3360,6 +3639,15 @@ class Interpreter:
                 w = wx.StaticText(container, label="")
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
+            elif node.control_type == "image":
+                if node.text:
+                    bmp = self._load_image_bitmap(node.text, node.line)
+                else:
+                    bmp = wx.NullBitmap
+                w = wx.StaticBitmap(container, bitmap=bmp)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = "image"
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
                 sizer.Add(w, 1, expand, 4)
@@ -3370,7 +3658,10 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "dropdown":
                 w = wx.ComboBox(container, style=wx.CB_READONLY)
-                sizer.Add(w, 0, plain, 4)
+                if not isinstance(sizer, wx.BoxSizer):
+                    sizer.Add(w, 0, expand, 4)
+                else:
+                    sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "listbox":
                 w = wx.ListBox(container, size=(220, 110))
@@ -3560,14 +3851,7 @@ class Interpreter:
                 return
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
-                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
-                                size=(-1, 130))
-                w.AddRoot("root")
-                sizer.Add(w, 1, expand, 4)
-                self.widgets[new_name] = w
-
-                w = wx.TreeCtrl(container,
-                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS,
+                                style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS | wx.TR_LINES_AT_ROOT,
                                 size=(-1, 130))
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
@@ -3579,6 +3863,11 @@ class Interpreter:
                 if not isinstance(container, wx.Notebook):
                     raise SEPLRuntimeError(
                         f"'{target}' is not a tab layout", node.line
+                    )
+                if new_name in self.layouts:
+                    raise SEPLRuntimeError(
+                        f"A tab called '{new_name}' already exists "
+                        f"in '{target}'. Use a new name.", node.line
                     )
                 page = wx.Panel(container)
                 page.SetSizer(wx.BoxSizer(wx.VERTICAL))
@@ -3593,7 +3882,8 @@ class Interpreter:
             if node.align and sizer is not None and sizer.GetChildren():
                 sitem = sizer.GetItem(len(sizer.GetChildren()) - 1)
                 a = node.align
-                vertical = sizer.GetOrientation() == wx.VERTICAL
+                vertical = (isinstance(sizer, wx.BoxSizer)
+                            and sizer.GetOrientation() == wx.VERTICAL)
                 hflags = {"left": wx.ALIGN_LEFT,
                           "right": wx.ALIGN_RIGHT,
                           "center": wx.ALIGN_CENTER_HORIZONTAL}
@@ -3650,6 +3940,17 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set text on '{node.control}'", node.line
                     )
+            elif node.prop == "image":
+                if wtype != "image":
+                    raise SEPLRuntimeError(
+                        f"'{node.control}' is not an image control", node.line
+                    )
+                path = self._to_text(val)
+                bmp = self._load_image_bitmap(path, node.line)
+                widget.SetBitmap(bmp)
+                parent = widget.GetParent()
+                if parent is not None:
+                    parent.Layout()
             elif node.prop == "value":
                 if wtype == "checkbox":
                     widget.SetValue(bool(val))
@@ -3725,6 +4026,19 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set items on '{node.control}'", node.line
                     )
+            elif node.prop == "gridlines":
+                if wtype != "listview":
+                    raise SEPLRuntimeError(
+                        f"'{node.control}' is not a list view", node.line,
+                        correction="Grid lines can only be set on a list view"
+                    )
+                flags = wx.LC_HRULES | wx.LC_VRULES
+                style = widget.GetWindowStyleFlag()
+                if bool(val):
+                    widget.SetWindowStyleFlag(style | flags)
+                else:
+                    widget.SetWindowStyleFlag(style & ~flags)
+                widget.Refresh()
             elif node.prop == "width":
                 wid = int(val)
                 mn = widget.GetMinSize()
@@ -3818,7 +4132,7 @@ class Interpreter:
                 owner = parent_entry["container"]
                 base = parent_entry["sizer"]
             else:
-                owner = self._find_window(self.current_window_name or "mainWindow")
+                owner = self._find_window((self._current_window_name() or "mainWindow"))
                 base = owner.GetSizer()
                 if base is None:
                     base = wx.BoxSizer(wx.VERTICAL)
@@ -3841,13 +4155,24 @@ class Interpreter:
                 elif node.layout_type == "horizontal":
                     sizer = wx.BoxSizer(wx.HORIZONTAL)
                 else:
-                    sizer = wx.GridSizer(0, 2, 4, 4)
+                    sizer = wx.FlexGridSizer(0, 2, 4, 4)
+                    sizer.AddGrowableCol(1)
                 container.SetSizer(sizer)
                 self.layouts[node.name] = {"container": container, "sizer": sizer}
                 if node.layout_type == "tab" or not node.parent:
                     base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
                 else:
-                    base.Add(container, 0, wx.EXPAND | wx.ALL, 4)
+                    proportion = 1
+                    if node.layout_type == "horizontal":
+                        proportion = 0
+                    if node.parent in self.layouts:
+                        pcont = self.layouts[node.parent]["container"]
+                        if (isinstance(pcont, wx.Panel)
+                                and isinstance(pcont.GetParent(), wx.Notebook)):
+                            proportion = 1 if node.layout_type != "horizontal" else 0
+                    else:
+                        proportion = 1 if node.layout_type != "horizontal" else 0
+                    base.Add(container, proportion, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, AddToLayout):
@@ -3869,63 +4194,152 @@ class Interpreter:
                 win.GetSizer().Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, RunEventLoop):
             app = self._ensure_app(node.line)
-            win_name = node.name or self.current_window_name or "mainWindow"
+            win_name = node.name or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             win.Show(True)
-            self._evloop_window = win
+            state_owner = _SEPL_EVLOOP_STATE["owner"]
+            if state_owner is not None:
+                # An event loop is already running (this or another
+                # interpreter). This window is serviced by that loop; on
+                # close, clean up only this loop's own windows and never
+                # touch the windows of the outer program or other loops.
+                # Phoenix often fails to deliver EVT_WINDOW_DESTROY for a
+                # window bound on itself, so this path must not rely on the
+                # destroy event alone: a watchdog timer (timers always fire)
+                # checks liveness via GetHandle(), which raises once the
+                # underlying C++ window is gone.
+                keep = list(_SEPL_EVLOOP_STATE["loops"])
+                main_win_id = win.GetId()
+                wname = win.GetName() or win_name
 
-            def _on_evloop_destroy(event, main_win=win, interp=self):
-                if event.GetEventObject() is main_win:
+                def _on_child_destroy(event, main_win=win, interp=self,
+                                      keep=keep, main_win_id=main_win_id,
+                                      wname=wname):
                     try:
-                        wx.CallAfter(interp._destroy_other_windows, main_win)
+                        eobj = event.GetEventObject()
+                        mine = (eobj is main_win
+                                or (eobj is not None
+                                    and eobj.GetId() == main_win_id))
                     except Exception:
-                        interp._destroy_other_windows(main_win)
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
-
-            win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
-            watchdog = wx.Timer(app)
-
-            def _watchdog_tick(event, win_id=win.GetId(), app=app,
-                               timer=watchdog):
-                try:
-                    if wx.Window.FindWindowById(win_id) is None:
-                        for w in list(wx.GetTopLevelWindows()):
-                            try:
-                                w.Close()
-                            except Exception:
-                                pass
-                        for w in list(wx.GetTopLevelWindows()):
-                            try:
-                                w.Destroy()
-                            except Exception:
-                                pass
-                        timer.Stop()
-                        app.Exit()
-                except Exception:
-                    pass
-
-            app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
-            watchdog.Start(400, wx.TIMER_CONTINUOUS)
-            app.MainLoop()
-            try:
-                watchdog.Stop()
-            except Exception:
-                pass
-            try:
-                pending = [w for w in wx.GetTopLevelWindows() if w is not win]
-                for w in pending:
+                        mine = True
+                    if mine:
+                        self._dbg_teardown(f"sub window '{wname}' destroyed; cleaning up its own windows")
+                        try:
+                            wx.CallAfter(interp._destroy_other_windows,
+                                         main_win, own_only=True, keep=keep)
+                        except Exception:
+                            interp._destroy_other_windows(main_win,
+                                                          own_only=True,
+                                                          keep=keep)
                     try:
-                        w.Destroy()
+                        event.Skip()
                     except Exception:
                         pass
-            except Exception:
-                pass
+
+                child_watchdog = wx.Timer(app)
+
+                def _on_child_watchdog_tick(event, main_win=win, interp=self,
+                                            keep=keep, wname=wname,
+                                            timer=child_watchdog):
+                    try:
+                        if not interp._window_alive(main_win):
+                            try:
+                                timer.Stop()
+                            except Exception:
+                                pass
+                            interp._dbg_teardown(f"sub window '{wname}' gone (watchdog); cleaning up its own windows")
+                            try:
+                                wx.CallAfter(interp._destroy_other_windows,
+                                             main_win, own_only=True,
+                                             keep=keep)
+                            except Exception:
+                                interp._destroy_other_windows(main_win,
+                                                              own_only=True,
+                                                              keep=keep)
+                    except Exception:
+                        pass
+
+                win.Bind(wx.EVT_WINDOW_DESTROY, _on_child_destroy)
+                app.Bind(wx.EVT_TIMER, _on_child_watchdog_tick, child_watchdog)
+                child_watchdog.Start(400, wx.TIMER_CONTINUOUS)
+                self._dbg_teardown(f"nested event loop for '{win.GetName() or win_name}' shares the running loop (non-blocking)")
+                return
+            self._evloop_window = win
+            _SEPL_EVLOOP_STATE["owner"] = self
+            _SEPL_EVLOOP_STATE["loops"].append(win)
+            wname = win.GetName() or win_name
+            self._dbg_teardown(f"event loop for '{wname}' owns the loop (blocking)")
+            try:
+                main_win_id = win.GetId()
+
+                def _on_evloop_destroy(event, main_win=win, interp=self,
+                                       app=app, main_win_id=main_win_id):
+                    try:
+                        eobj = event.GetEventObject()
+                        mine = (eobj is main_win
+                                or (eobj is not None
+                                    and eobj.GetId() == main_win_id))
+                    except Exception:
+                        mine = True
+                    if mine:
+                        self._dbg_teardown("main window of the event loop destroyed; exiting loop")
+                        try:
+                            wx.CallAfter(interp._destroy_other_windows, main_win)
+                        except Exception:
+                            interp._destroy_other_windows(main_win)
+                        try:
+                            wx.CallAfter(app.ExitMainLoop)
+                        except Exception:
+                            app.ExitMainLoop()
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+
+                win.Bind(wx.EVT_WINDOW_DESTROY, _on_evloop_destroy)
+                watchdog = wx.Timer(app)
+
+                def _watchdog_tick(event, main_win=win, app=app,
+                                   timer=watchdog, interp=self):
+                    try:
+                        if not interp._window_alive(main_win):
+                            try:
+                                timer.Stop()
+                            except Exception:
+                                pass
+                            interp._dbg_teardown("main window of the event loop gone (watchdog); exiting loop")
+                            interp._destroy_other_windows(main_win)
+                            app.ExitMainLoop()
+                    except Exception:
+                        pass
+
+                app.Bind(wx.EVT_TIMER, _watchdog_tick, watchdog)
+                watchdog.Start(400, wx.TIMER_CONTINUOUS)
+                app.MainLoop()
+                try:
+                    watchdog.Stop()
+                except Exception:
+                    pass
+                try:
+                    loop_wins = set(_SEPL_EVLOOP_STATE["loops"])
+                    pending = [w for w in wx.GetTopLevelWindows()
+                               if w is not win and w not in loop_wins]
+                    for w in pending:
+                        try:
+                            w.Destroy()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            finally:
+                if win in _SEPL_EVLOOP_STATE["loops"]:
+                    _SEPL_EVLOOP_STATE["loops"].remove(win)
+                if (not _SEPL_EVLOOP_STATE["loops"]
+                        and _SEPL_EVLOOP_STATE["owner"] is self):
+                    _SEPL_EVLOOP_STATE["owner"] = None
         elif isinstance(node, CreateStatusbar):
             self._ensure_app(node.line)
-            win_name = node.window or self.current_window_name or "mainWindow"
+            win_name = node.window or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             fields = max(1, int(getattr(node, "fields", 1) or 1))
             statusbar = win.CreateStatusBar(fields)
@@ -3935,7 +4349,7 @@ class Interpreter:
             self.widget_types[node.name] = "statusbar"
         elif isinstance(node, CreateToolbar):
             self._ensure_app(node.line)
-            win_name = node.window or self.current_window_name or "mainWindow"
+            win_name = node.window or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT | wx.TB_TEXT)
             self.widgets[node.name] = toolbar
@@ -3965,7 +4379,32 @@ class Interpreter:
             widget = self.widgets.get(tname)
             if widget is None or self.widget_types.get(tname) != "listview":
                 raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
-            widget.InsertColumn(widget.GetColumnCount(), node.label, width=140)
+            width = 140
+            if node.width is not None:
+                width = int(self.eval(node.width, env))
+            widget.InsertColumn(widget.GetColumnCount(), node.label, width=width)
+        elif isinstance(node, ListSetColumnWidth):
+            tname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(tname)
+            if widget is None or self.widget_types.get(tname) != "listview":
+                raise SEPLRuntimeError(f"List view '{node.target}' not found", node.line)
+            want = str(node.label).lower()
+            idx = None
+            for i in range(widget.GetColumnCount()):
+                try:
+                    text = widget.GetColumn(i).GetText()
+                except Exception:
+                    text = ""
+                if str(text).lower() == want:
+                    idx = i
+                    break
+            if idx is None:
+                raise SEPLRuntimeError(
+                    f"No column called '{node.label}' in '{node.target}'",
+                    node.line,
+                    correction="Use the exact caption given when the column was added"
+                )
+            widget.SetColumnWidth(idx, int(self.eval(node.width, env)))
         elif isinstance(node, ListAddRow):
             tname = self._resolve_widget_name(node.target, env)
             widget = self.widgets.get(tname)
@@ -3996,7 +4435,8 @@ class Interpreter:
                 self._resolve_widget_name(node.target, env), node.line)
             item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
-                self.tree_items[node.name] = (tree, item)
+                self.tree_items[self._resolve_new_name(node.name, env)] = (
+                    tree, item)
         elif isinstance(node, TreeAddLeaf):
             tree, parent_item = self._tree_target(
                 self._resolve_widget_name(node.target, env), node.line)
@@ -4058,7 +4498,7 @@ class Interpreter:
                 widget.SetForegroundColour(colour)
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
-            win = self._find_window(self.current_window_name or "mainWindow")
+            win = self._find_window((self._current_window_name() or "mainWindow"))
             menubar = win.GetMenuBar()
             if menubar is None:
                 menubar = wx.MenuBar()
@@ -4127,11 +4567,78 @@ class Interpreter:
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.name, node.line)
             cols_sql = ", ".join(
-                f"{_safe_ident(cname, node.line)} {'INTEGER' if ctype == 'number' else 'TEXT'}"
+                f"{_safe_ident(cname, node.line)} {DB_COLUMN_TYPES.get(str(ctype).lower(), 'TEXT')}"
+                + (" PRIMARY KEY" if node.primary_key == cname else "")
                 for ctype, cname in node.columns
             )
             conn.execute(f"CREATE TABLE IF NOT EXISTS {tname} ({cols_sql})")
             conn.commit()
+        elif isinstance(node, AddColumn):
+            conn = self._get_db(node.database, env)
+            sql_type = DB_COLUMN_TYPES.get(str(node.coltype).lower(), "TEXT")
+            try:
+                conn.execute(
+                    f"ALTER TABLE {_safe_ident(node.table, node.line)} "
+                    f"ADD COLUMN {_safe_ident(node.name, node.line)} {sql_type}"
+                )
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+        elif isinstance(node, FindRecords):
+            env["queryResult"] = self._find_records(node, env)
+        elif isinstance(node, UpdateRecords):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            try:
+                for fname, vexpr, cond in node.sets:
+                    fsafe = _safe_ident(fname, node.line)
+                    if cond is None:
+                        val = self.eval(vexpr, env)
+                        conn.execute(f"UPDATE {tname} SET {fsafe} = ?", (val,))
+                    else:
+                        cur = conn.execute(f"SELECT rowid, * FROM {tname}")
+                        cols = [d[0] for d in cur.description][1:]
+                        for rowid, *vals in cur.fetchall():
+                            row = dict(zip(cols, vals))
+                            row_env = dict(env)
+                            row_env.update(row)
+                            if not self._truthy(self.eval(cond, row_env)):
+                                continue
+                            val = self.eval(vexpr, row_env)
+                            conn.execute(
+                                f"UPDATE {tname} SET {fsafe} = ? WHERE rowid = ?",
+                                (val, rowid)
+                            )
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+        elif isinstance(node, DeleteRecords):
+            conn = self._get_db(node.database, env)
+            tname = _safe_ident(node.table, node.line)
+            try:
+                if node.cond is None:
+                    conn.execute(f"DELETE FROM {tname}")
+                else:
+                    cur = conn.execute(f"SELECT rowid, * FROM {tname}")
+                    cols = [d[0] for d in cur.description][1:]
+                    for rowid, *vals in cur.fetchall():
+                        row = dict(zip(cols, vals))
+                        row_env = dict(env)
+                        row_env.update(row)
+                        if self._truthy(self.eval(node.cond, row_env)):
+                            conn.execute(f"DELETE FROM {tname} WHERE rowid = ?", (rowid,))
+                conn.commit()
+            except sqlite3.Error as e:
+                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+        elif isinstance(node, CloseDatabase):
+            conn = self._get_db(node.name, env)
+            conn.close()
+            for key in [k for k, v in self.databases.items() if v is conn]:
+                del self.databases[key]
+            if env.get(node.name) is conn:
+                del env[node.name]
+            if self.last_database not in self.databases:
+                self.last_database = next(iter(self.databases), None)
         elif isinstance(node, InsertRow):
             conn = self._get_db(node.database, env)
             tname = _safe_ident(node.table, node.line)
@@ -4243,13 +4750,32 @@ class Interpreter:
             return env[name]
         raise SEPLRuntimeError(f"Database '{name}' is not open")
 
+    def _find_records(self, node: FindRecords, env: Dict[str, Any]) -> List[Dict[str, Any]]:
+        conn = self._get_db(node.database, env)
+        cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        if node.cond is not None:
+            matched = []
+            for row in rows:
+                row_env = dict(env)
+                row_env.update(row)
+                if self._truthy(self.eval(node.cond, row_env)):
+                    matched.append(row)
+            rows = matched
+        return rows
+
     def _find_window(self, name: str):
+        if name in self.windows and self._window_alive(self.windows[name]):
+            return self.windows[name]
+        if ("mainWindow" in self.windows
+                and self._window_alive(self.windows["mainWindow"])):
+            return self.windows["mainWindow"]
+        for win in self.windows.values():
+            if self._window_alive(win):
+                return win
         if name in self.windows:
             return self.windows[name]
-        if "mainWindow" in self.windows:
-            return self.windows["mainWindow"]
-        if self.windows:
-            return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
 
     def _friendly_exception(self, exc: BaseException) -> str:
@@ -4323,23 +4849,153 @@ class Interpreter:
         if isinstance(exc, SEPLError):
             self._error_dialog(self.format_error(exc))
             return
+        try:
+            import traceback as _tb
+            print("".join(_tb.format_exception(exc)), file=sys.stderr)
+        except Exception:
+            pass
         self._error_dialog(self._friendly_exception(exc))
 
-    def _destroy_other_windows(self, main_win):
+    def _window_alive(self, win) -> bool:
         try:
-            tops = list(wx.GetTopLevelWindows())
+            return win.GetHandle() != 0
         except Exception:
-            tops = []
-        for w in tops:
-            if w is main_win:
-                continue
+            return False
+
+    def _tab_navigable(self, w) -> bool:
+        try:
+            for cls in (wx.StaticText, wx.StaticBitmap, wx.Gauge,
+                        wx.Panel, wx.Notebook, wx.ScrolledWindow,
+                        wx.MenuBar, wx.ToolBar, wx.StatusBar):
+                if isinstance(w, cls):
+                    return False
             try:
-                w.Close()
+                import wx.stc as _stc
+                if isinstance(w, _stc.StyledTextCtrl):
+                    return False
             except Exception:
                 pass
+            for cls in (wx.TextCtrl, wx.Button, wx.CheckBox,
+                        wx.ComboBox, wx.ListBox, wx.Slider,
+                        wx.SpinCtrl, wx.TreeCtrl, wx.ListCtrl,
+                        wx.Choice):
+                if isinstance(w, cls):
+                    return True
+            return False
+        except Exception:
+            return False
+
+    def _tab_chain(self, frame) -> list:
+        chain = []
+
+        def walk(w):
+            try:
+                children = list(w.GetChildren())
+            except Exception:
+                return
+            for c in children:
+                if self._tab_navigable(c):
+                    chain.append(c)
+                walk(c)
+
+        walk(frame)
+        return chain
+
+    def _tab_move(self, frame, focus, back: bool) -> bool:
+        try:
+            chain = self._tab_chain(frame)
+            if len(chain) < 1:
+                return False
+            idx = None
+            if focus is not None:
+                for i, w in enumerate(chain):
+                    if w is focus:
+                        idx = i
+                        break
+                if idx is None:
+                    p = focus.GetParent()
+                    while p is not None and idx is None:
+                        for i, w in enumerate(chain):
+                            if w is p:
+                                idx = i
+                                break
+                        p = p.GetParent()
+            if idx is None:
+                chain[0].SetFocus()
+                return True
+            step = -1 if back else 1
+            nxt = chain[(idx + step) % len(chain)]
+            if nxt is focus:
+                return False
+            nxt.SetFocus()
+            return True
+        except Exception:
+            return False
+
+    def _perform_ask(self, node, env) -> Any:
+        prompt = ""
+        if node.prompt is not None:
+            prompt = self._to_text(self.eval(node.prompt, env))
+
+        def store(val):
+            if node.target_var:
+                env[node.target_var] = val
+            else:
+                env["answer"] = val
+            return val
+
+        if prompt:
+            self.stdout_fn(prompt)
+        try:
+            raw = self.stdin_fn()
+        except (EOFError, OSError):
+            raw = ""
+        if node.typed == "number":
+            try:
+                val = float(raw) if "." in str(raw) else int(raw)
+            except (TypeError, ValueError):
+                raise SEPLRuntimeError(
+                    f"Cannot convert '{raw}' to number", node.line,
+                    correction="Enter a valid number"
+                )
+            return store(val)
+        if node.typed == "boolean":
+            return store(str(raw).lower() in ("true", "yes", "1"))
+        return store(raw)
+
+    def _dbg_teardown(self, message: str) -> None:
+        if self.debug:
+            try:
+                print(f"[SEPL-TEARDOWN] {message}", file=sys.stderr)
+            except Exception:
+                pass
+
+    def _destroy_other_windows(self, main_win, own_only: bool = False,
+                               keep=None):
+        keep = keep or []
+        active_loop_wins = set(_SEPL_EVLOOP_STATE["loops"])
+        if not own_only:
+            try:
+                tops = list(wx.GetTopLevelWindows())
+            except Exception:
+                tops = []
+            for w in tops:
+                if w is main_win or w in keep or w in active_loop_wins:
+                    continue
+                self._dbg_teardown("sweep closing a top-level window")
+                try:
+                    w.Close()
+                except Exception:
+                    pass
         for name, w in list(self.windows.items()):
             if w is main_win:
+                self._dbg_teardown(f"removing main window '{name}' from registry")
+                self.windows.pop(name, None)
                 continue
+            if w in keep or w in active_loop_wins:
+                self._dbg_teardown(f"keeping active loop window '{name}'")
+                continue
+            self._dbg_teardown(f"destroying window '{name}'")
             try:
                 w.Destroy()
             except Exception:
@@ -4348,9 +5004,23 @@ class Interpreter:
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
-            return self.windows[self.current_window_name]
-        if self.windows:
-            return next(iter(self.windows.values()))
+            win = self.windows[self.current_window_name]
+            if self._window_alive(win):
+                return win
+        for win in self.windows.values():
+            if self._window_alive(win):
+                return win
+        return None
+
+    def _current_window_name(self):
+        name = self.current_window_name
+        if (name and name in self.windows
+                and self._window_alive(self.windows[name])):
+            return name
+        for wname, win in self.windows.items():
+            if self._window_alive(win):
+                self.current_window_name = wname
+                return wname
         return None
 
     def _tree_target(self, name: str, line: int):
@@ -4369,8 +5039,23 @@ class Interpreter:
                             name: str):
         def handler(event, node=node, env=env):
             try:
+                if widget.IsBeingDeleted():
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+                    return
+            except RuntimeError:
+                return
+            except Exception:
+                pass
+            try:
                 for n in node.body:
                     self.execute(n, env)
+            except RuntimeError as exc:
+                if "wrapped C/C++ object" in str(exc):
+                    return
+                self._handle_event_exception(exc)
             except Exception as exc:
                 self._handle_event_exception(exc)
         if event_word == "clicked":
@@ -4515,7 +5200,19 @@ class Interpreter:
                 widget.Bind(wx.EVT_TIMER, edit_timer_run, edit_timer)
                 widget.Bind(stc.EVT_STC_MODIFIED, stc_text_handler)
             elif event_word in generic:
-                widget.Bind(generic[event_word], handler)
+                if event_word == "resized":
+                    # Without Skip, wx skips the default size handling that
+                    # re-runs the sizers, so the window content would never
+                    # reflow after a resize.
+                    def resize_handler(event, handler=handler):
+                        handler(event)
+                        try:
+                            event.Skip()
+                        except Exception:
+                            pass
+                    widget.Bind(generic[event_word], resize_handler)
+                else:
+                    widget.Bind(generic[event_word], handler)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown event '{event_word}'", line,
@@ -4524,6 +5221,27 @@ class Interpreter:
                                 "textchanged, caretmoved, hover, "
                                 "unhovered, resized or closed")
                 )
+
+    def _load_image_bitmap(self, path: str, line: int):
+        if not path:
+            return wx.NullBitmap
+        if not os.path.exists(path):
+            raise SEPLRuntimeError(
+                f"Image '{path}' not found", line,
+                correction="Use a valid image file path (png, jpg, gif, bmp)"
+            )
+        try:
+            img = wx.Image(path, wx.BITMAP_TYPE_ANY)
+        except Exception as e:
+            raise SEPLRuntimeError(
+                f"Cannot load image '{path}': {e}", line
+            )
+        if not img.IsOk():
+            raise SEPLRuntimeError(
+                f"Cannot load image '{path}'", line,
+                correction="Use a supported image file (png, jpg, gif, bmp)"
+            )
+        return wx.Bitmap(img)
 
     def _resolve_bitmap(self, icon: Optional[str], line: int):
         art_map = {
@@ -4574,7 +5292,7 @@ class Interpreter:
                 "wxPython is not available in this environment", line,
                 correction="Install wxPython to use the GUI (pip install wxPython)"
             )
-        if self.wx_app is None:
+        if _SEPL_WX_APP["app"] is None:
             if sys.platform == "win32":
                 try:
                     import ctypes
@@ -4585,12 +5303,13 @@ class Interpreter:
                 except Exception:
                     pass
             try:
-                self.wx_app = wx.App(False)
+                _SEPL_WX_APP["app"] = wx.App(False)
             except SystemExit as e:
                 raise SEPLRuntimeError(
                     f"Cannot start wxPython: {e}", line,
                     correction="A display server must be available for the GUI"
                 )
+        self.wx_app = _SEPL_WX_APP["app"]
         return self.wx_app
     def _markdown_to_html(self, md: str) -> str:
         import re as _re
@@ -4739,7 +5458,9 @@ class Interpreter:
         val = env.get(name)
         if val is None:
             val = self.globals.get(name)
-        if isinstance(val, str) and (val in self.widgets or val in self.windows):
+        if isinstance(val, str) and (val in self.widgets
+                                 or val in self.windows
+                                 or val in self.tree_items):
             return val
         return name
 
@@ -5121,6 +5842,15 @@ class Interpreter:
             obj = self.eval(node.obj, env)
             if isinstance(obj, PyModule):
                 return obj.get_attr(node.attr)
+            if isinstance(obj, (list, tuple)):
+                if node.attr == "count":
+                    return len(obj)
+                if node.attr == "first":
+                    return obj[0] if obj else None
+                if node.attr == "last":
+                    return obj[-1] if obj else None
+                if node.attr == "isEmpty":
+                    return len(obj) == 0
             if isinstance(obj, dict) and node.attr in obj:
                 return obj[node.attr]
             if isinstance(obj, SEPLObject):
@@ -5136,8 +5866,13 @@ class Interpreter:
             conn = sqlite3.connect(path)
             conn.execute("PRAGMA foreign_keys = ON")
             conn.commit()
-            self.databases["__anon__"] = conn
-            self.last_database = "__anon__"
+            if node.var_name:
+                self.databases[node.var_name] = conn
+                self.last_database = node.var_name
+                env[node.var_name] = conn
+            else:
+                self.databases["__anon__"] = conn
+                self.last_database = "__anon__"
             return conn
         if isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
@@ -5145,6 +5880,10 @@ class Interpreter:
             cols = [d[0] for d in cur.description]
             rows = cur.fetchall()
             return [dict(zip(cols, r)) for r in rows]
+        if isinstance(node, FindRecords):
+            return self._find_records(node, env)
+        if isinstance(node, Ask):
+            return self._perform_ask(node, env)
         raise SEPLRuntimeError(
             f"Cannot evaluate node {type(node).__name__}", node.line
         )
@@ -5496,7 +6235,10 @@ def _move_file(src: str, dst: str) -> None:
     shutil.move(src, dst)
 
 def _delete_file(path: str) -> None:
-    os.remove(path)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
 
 def _file_size(path: str) -> int:
     return os.path.getsize(path)
@@ -5946,20 +6688,25 @@ class JITCompiler:
             "# Generated by the SEPL JIT compiler from %r" % source_name,
             "# Compiled artifacts run via: python sepl.py --jit <source>",
             "import sys as _sys",
+            "_sys.dont_write_bytecode = True",
             "import os as _os",
             "_os.chdir(_os.path.dirname(_os.path.abspath(__file__)))",
             "_sys.path.insert(0, %r)" % sepl_dir,
-            "import sepl as _sepl",
+            "__main_mod = _sys.modules.get(\"__main__\")",
+            "if __main_mod is not None and hasattr(__main_mod, \"STDLIB\"):",
+            "    _sepl = __main_mod",
+            "else:",
+            "    import sepl as _sepl",
             "import pickle as _pickle",
             "import base64 as _base64",
-            "from sepl import STDLIB as _STDLIB",
+            "_STDLIB = _sepl.STDLIB",
             "__interp = _sepl.Interpreter()",
             "__interp.globals = globals()",
             "import io as _io",
             "class _jit_unpickler(_pickle.Unpickler):",
             "    def find_class(self, module, name):",
             '        if module == "__main__":',
-            '            module = "sepl"',
+            "            module = _sepl.__name__",
             "        return super().find_class(module, name)",
             "__NODES = _jit_unpickler(_io.BytesIO(_base64.b64decode(%r))).load()" % nodes_b64,
             "__N = __NODES",
@@ -6039,13 +6786,68 @@ def _log_error(text: str) -> None:
         pass
 
 
+def _shutdown_gui_and_exit(code: int):
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+    if wx is not None and _SEPL_WX_APP["app"] is not None:
+        try:
+            for w in list(wx.GetTopLevelWindows()):
+                try:
+                    w.Destroy()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            _SEPL_WX_APP["app"].ProcessPendingEvents()
+        except Exception:
+            pass
+        os._exit(code)
+    sys.exit(code)
+
+
 def main():
+    try:
+        _main()
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 0
+        _shutdown_gui_and_exit(code)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        _shutdown_gui_and_exit(1)
+
+
+SEPL_VERSION = "0.4.47"
+
+
+def _main():
     argv = sys.argv[1:]
+    if "--version" in argv or "-V" in argv:
+        print(f"SEPL {SEPL_VERSION}")
+        sys.exit(0)
+    if "--ide" in argv:
+        ide_args = [a for a in argv if a != "--ide"]
+        try:
+            import sepl_ide
+        except ImportError as exc:
+            print(f"Cannot start the visual IDE: {exc}", file=sys.stderr)
+            print("sepl_ide.py must sit next to sepl.py and wxPython "
+                  "must be installed.", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(sepl_ide.run(ide_args))
     use_jit = "--jit" in argv
     debug = "--debug" in argv
     args = [a for a in argv if a not in ("--jit", "--debug")]
     if len(args) < 1:
         print("Usage: python sepl.py [--jit] [--debug] <program.se>")
+        print("       python sepl.py --ide [file.se]")
         sys.exit(1)
     path = args[0]
     try:
@@ -6071,9 +6873,9 @@ def main():
     except Exception as e:
         if debug:
             raise
-        text = (f"Internal error: {type(e).__name__}: {e}\n"
-                "Run with --debug for the full traceback.")
-        print(text, file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        text = f"Internal error: {type(e).__name__}: {e}"
         _log_error(text)
         sys.exit(1)
 

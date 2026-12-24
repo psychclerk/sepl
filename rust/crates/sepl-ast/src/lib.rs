@@ -179,10 +179,6 @@ fn tok_op(t: &Token, o: &str) -> bool {
     matches!(&t.tok, Tok::Op(x) if x == o)
 }
 
-fn tok_kw(t: &Token, w: &str) -> bool {
-    t.tok.kw_is(w)
-}
-
 pub fn parse(source: &str) -> Result<Vec<Stmt>> {
     let toks = tokenize(source).map_err(|e| SeplError::Parse {
         message: e.message,
@@ -266,6 +262,7 @@ impl Parser {
                 Some("Expected an identifier"))),
         }
     }
+    #[allow(dead_code)]
     fn expect_string(&mut self) -> Result<Token> {
         match &self.peek().tok {
             Tok::Str(_) => Ok(self.advance()),
@@ -473,7 +470,6 @@ impl Parser {
                     Ok(Stmt::ClearS { name, line })
                 }
                 "set" => self.parse_set(),
-                "create" => unreachable!(),
                 "query" => {
                     self.advance();
                     let db = self.expect_name()?.tok.as_text();
@@ -610,14 +606,13 @@ impl Parser {
                         let message = self.parse_expression()?;
                         return Ok(Stmt::MsgBox { kind: kind.into(), message, line });
                     }
-                    let mut name = String::new();
-                    if self.eat_kw("the") {
+                    let name = if self.eat_kw("the") {
                         // show the window X
                         self.expect_kw("window")?;
-                        name = self.expect_name()?.tok.as_text();
+                        self.expect_name()?.tok.as_text()
                     } else {
-                        name = self.expect_name()?.tok.as_text();
-                    }
+                        self.expect_name()?.tok.as_text()
+                    };
                     Ok(Stmt::ShowWindow { name, line })
                 }
                 "close" => {
@@ -862,7 +857,7 @@ impl Parser {
                     self.advance();
                     while !matches!(self.peek().tok, Tok::Dedent | Tok::Eof) {
                         if self.kw("receive") {
-                            let rline = self.peek().line;
+                            let _rline = self.peek().line;
                             self.advance();
                             let pname = self.expect_name()?.tok.as_text();
                             let mut default = None;
@@ -1041,7 +1036,7 @@ impl Parser {
         // font: set x font to "Arial" size 14 bold italic
         if prop == "font" {
             // The value parsed above is the font name; optional size/bold/italic follow.
-            let mut font_name = value;
+            let font_name = value;
             let mut size = Expr::Num(12.0, line);
             let mut bold = false;
             let mut italic = false;
@@ -1362,7 +1357,7 @@ impl Parser {
             }
             return Ok(Stmt::InsertRow { table, db, fields, line });
         }
-        if !self.kw("a") {
+        if !(self.kw("a") || self.kw("an")) {
             // add <value> to <list>
             let value = self.parse_expression()?;
             self.expect_kw("to")?;
@@ -1532,11 +1527,14 @@ impl Parser {
         }
         // generic widget: add a <type> [called N] [saying T] to W [aligned A]
         self.advance(); // 'a'
-        let mut kind = String::new();
-        if self.ident() || self.peek().tok.is_keyword() {
-            kind = self.advance().tok.as_text();
-            // two-word kinds: text box, text area, progress bar, code editor, markdown viewer/view, web view
-            if kind == "text" && (self.kw("box") || self.kw("area")) {
+        let mut kind = if self.ident() || self.peek().tok.is_keyword() {
+            self.advance().tok.as_text()
+        } else {
+            return Err(perr(line, self.peek().col,
+                "Expected a widget kind after 'add a'", None));
+        };
+        // two-word kinds: text box, text area, progress bar, code editor, markdown viewer/view, web view
+        if kind == "text" && (self.kw("box") || self.kw("area")) {
                 kind = if self.kw("box") { "textbox".into() } else { "textarea".into() };
                 self.advance();
             } else if kind == "progress" && self.kw("bar") {
@@ -1554,12 +1552,8 @@ impl Parser {
             } else if kind == "list" && self.kw("view") {
                 kind = "listview".into();
                 self.advance();
-            } else if kind == "list" {
-                kind = "list".into();
-            }
-        } else {
-            return Err(perr(line, self.peek().col,
-                "Expected a widget kind after 'add a'", None));
+        } else if kind == "list" {
+            kind = "list".into();
         }
         let mut name = None;
         if self.eat_kw("called") {
@@ -1595,12 +1589,10 @@ impl Parser {
             self.advance();
             // dotted path: obj.attr
             let mut target = Expr::Ident(name.clone(), line);
-            let mut dotted = false;
             while self.punct(".") && tok_ident(self.peek2()) {
                 self.advance();
                 let attr = self.advance().tok.as_text();
                 target = Expr::Attr { obj: Box::new(target), attr, line };
-                dotted = true;
             }
             if self.op("=") && !self.op("==") {
                 self.advance();
@@ -1853,9 +1845,9 @@ impl Parser {
                 "nothing" => { self.advance(); Ok(Expr::Nothing(line)) }
                 "ask" => {
                     self.advance();
-                    let mut kind = String::new();
+                    let kind;
                     let mut choices: Option<Box<Expr>> = None;
-                    let mut prompt_expr: Option<Expr> = None;
+                    let prompt_expr;
                     let two = |p: &Self, a: &str, b: &str| p.kw(a) && p.peek2().tok.kw_is(b);
                     if two(self, "a", "question") {
                         self.advance(); self.advance();

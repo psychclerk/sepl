@@ -1,6 +1,8 @@
 //! Python scripting bridge: embeds CPython via PyO3 so SEPL programs can
 //! `import` real Python modules. Initialized lazily on the first import.
 
+#![allow(deprecated)]
+
 use std::rc::Rc;
 
 use pyo3::prelude::*;
@@ -18,10 +20,6 @@ pub fn try_init() -> Shared {
     Some(Rc::new(Bridge))
 }
 
-fn se(line: usize, message: String) -> SeplError {
-    SeplError::runtime(message, line).with_code("E2100", None)
-}
-
 fn import_err(e: PyErr, line: usize) -> SeplError {
     let mut err = SeplError::runtime(format!("Python error: {}", e), line);
     err.code = "E2001".into();
@@ -30,7 +28,8 @@ fn import_err(e: PyErr, line: usize) -> SeplError {
 }
 
 fn to_python<'py>(py: Python<'py>, v: &Value) -> PyResult<pyo3::Bound<'py, PyAny>> {
-    use pyo3::IntoPy;
+    #[allow(deprecated)]
+use pyo3::IntoPy;
     match v {
         Value::Nothing => Ok(py.None().into_bound(py)),
         Value::Bool(b) => Ok(b.into_py(py).into_bound(py)),

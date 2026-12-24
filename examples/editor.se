@@ -11,6 +11,8 @@
 tabFiles = [""]
 tabSaved = [""]
 tabEditors = ["edit1"]
+tabNames = ["tab1"]
+tabCounter = 1
 currentTab = 1
 currentEditor = "edit1"
 findPos = 0
@@ -89,17 +91,19 @@ define a task called refreshNav:
     set navList items to navItems
 
 define a task called addTab:
+    tabCounter = tabCounter + 1
     tabCount = count(tabFiles) + 1
-    tabName = "tab" + tabCount
-    edName = "edit" + tabCount
+    tabName = "tab" + convert tabCounter to text
+    edName = "edit" + convert tabCounter to text
     add a tab called tabName saying "untitled" to fileTabs
     add a code editor called edName to tabName
     set edName theme to "monokai"
     add "" to tabFiles
     add "" to tabSaved
     add edName to tabEditors
+    add tabName to tabNames
     set fileTabs value to tabCount
-    set fileTabs title to "untitled " + tabCount
+    set fileTabs title to "untitled " + convert tabCount to text
     currentTab = tabCount
     currentEditor = edName
     when edName is textchanged:
@@ -228,21 +232,24 @@ define a task called actionCloseTab:
             call doSave()
         if answer == "cancel":
             return
-    tabName = "tab" + currentTab
+    tabName = item currentTab in tabNames
     closingTab = currentTab
     newFiles = []
     newSaved = []
     newEds = []
+    newNames = []
     idx = 1
     for each f in tabFiles:
         if idx != closingTab:
             add f to newFiles
             add item idx in tabSaved to newSaved
             add item idx in tabEditors to newEds
+            add item idx in tabNames to newNames
         idx = idx + 1
     tabFiles = newFiles
     tabSaved = newSaved
     tabEditors = newEds
+    tabNames = newNames
     remove a tab called tabName from fileTabs
     if closingTab > count(tabFiles):
         currentTab = count(tabFiles)

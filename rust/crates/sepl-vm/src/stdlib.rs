@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::value::{num, Value};
 use crate::{PResult, Interpreter};
@@ -359,9 +360,12 @@ impl Interpreter {
             stdout_fn: Box::new(child_out(self)),
             stdin_fn: Box::new(child_in(self)),
             source_path: RefCell::new(Some(path.to_string())),
+            id: std::cell::Cell::new(0),
             #[cfg(feature = "bridge")]
             bridge: self.bridge.clone(),
         };
+        let child = Rc::new(child);
+        crate::keep_interpreter_alive(child.clone());
         child.run(&program)?;
         Ok(())
     }

@@ -36,6 +36,9 @@ pub struct Interpreter {
     pub stdout_fn: Box<dyn Fn(&str)>,
     pub stdin_fn: Box<dyn Fn() -> String>,
     pub source_path: RefCell<Option<String>>,
+    /// Stable identity for GUI backends to bind event handlers to the
+    /// interpreter that registered them.
+    pub id: std::cell::Cell<usize>,
     #[cfg(feature = "bridge")]
     pub bridge: Option<Rc<bridge::Bridge>>,
 }
@@ -96,21 +99,20 @@ impl Interpreter {
                 line.trim_end_matches(['\n', '\r']).to_string()
             }),
             source_path: RefCell::new(None),
+            id: std::cell::Cell::new(0),
             #[cfg(feature = "bridge")]
             bridge: bridge::try_init(),
         }
     }
 
     pub fn stdout_clone(&self) -> Rc<dyn Fn(&str)> {
-        let mut sink: Option<Rc<dyn Fn(&str)>> = None;
         // stdout_fn is a Box<dyn Fn>; wrap it through the globals trick:
         // simplest is to call through a raw pointer-free approach: rebuild
         // from the box each call via a static-free channel.
         let ptr = &self.stdout_fn as *const Box<dyn Fn(&str)>;
         // SAFETY: the interpreter outlives all child runs in-process.
         let shared: &'static Box<dyn Fn(&str)> = unsafe { &*ptr };
-        sink = Some(Rc::new(move |s: &str| (shared)(s)));
-        sink.unwrap()
+        Rc::new(move |s: &str| (shared)(s))
     }
 
     pub fn stdin_clone(&self) -> Rc<dyn Fn() -> String> {
@@ -1043,6 +1045,7 @@ impl Interpreter {
         })
     }
 
+    #[allow(dead_code)]
     fn find_all(&self, table: &str, db: &str, line: usize) -> PResult<Value> {
         let conn = self.db_conn(db, line)?;
         let rows = read_rows(&conn, &format!("SELECT * FROM {}", table), &[], line)?;
@@ -1052,7 +1055,7 @@ impl Interpreter {
     /// Evaluate a `where` condition against each record, with the record's
     /// fields bound as variables. Records that keep the condition are returned.
     fn filter_rows(&self, rows: Vec<Value>, cond: Option<&Expr>,
-                   env: &mut Vars, line: usize) -> PResult<Vec<Value>> {
+                   env: &mut Vars, _line: usize) -> PResult<Vec<Value>> {
         let cond = match cond {
             None => return Ok(rows),
             Some(c) => c,
@@ -1618,4 +1621,49 @@ pub fn ast_err(e: sepl_ast::SeplError) -> SeplError {
             se
         }
     }
+}
+
+thread_local! {
+    /// Interpreters of programs launched via runProgram/runBytecode whose GUI
+    /// windows may outlive the call; a GUI backend dispatches their event
+    /// handlers through this registry.
+    static ALIVE_INTERPRETERS: RefCell<Vec<Rc<Interpreter>>> = const { RefCell::new(Vec::new()) };
+    static ID_COUNTER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Keep a nested program's interpreter alive while its GUI windows exist.
+pub fn keep_interpreter_alive(interp: Rc<Interpreter>) {
+    ALIVE_INTERPRETERS.with(|a| a.borrow_mut().push(interp));
+}
+
+/// Drop every kept-alive interpreter except the given ids; a GUI backend calls
+/// this after a window tree closes.
+pub fn release_interpreters_except(keep: &[usize]) {
+    ALIVE_INTERPRETERS.with(|a| {
+        a.borrow_mut().retain(|i| {
+            let id = i.id.get();
+            id != 0 && keep.contains(&id)
+        })
+    });
+}
+
+/// Stable identity for an interpreter (assigned on first use).
+pub fn interpreter_id(interp: &Interpreter) -> usize {
+    let existing = interp.id.get();
+    if existing != 0 {
+        return existing;
+    }
+    let n = ID_COUNTER.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    interp.id.set(n);
+    n
+}
+
+/// Look up a kept-alive interpreter by id (GUI event dispatch).
+pub fn interpreter_by_id(id: usize) -> Option<Rc<Interpreter>> {
+    ALIVE_INTERPRETERS.with(|a| {
+        a.borrow().iter().find(|i| i.id.get() == id).cloned()
+    })
 }

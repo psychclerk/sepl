@@ -564,12 +564,17 @@ set downloadBar value to 40
 add a list called colorList to mainCol
 set colorList items to ["Red", "Green", "Blue"]
 add a list view called priceList to mainCol
-add a column saying "Item" to priceList
+add a column saying "Item" to priceList with width 170
 add a column saying "Price" to priceList
 add a row with ["Apples", "1.20"] to priceList
+set priceList "Price" column width to 100
+set priceList grid lines to on
 add a tree called categoryTree to mainCol
 add a branch called fruitsBranch saying "Fruits" to categoryTree
 add a leaf saying "Apple" to fruitsBranch
+add an image called logoPic to mainCol
+set logoPic image to "logo.png"
+add an image saying "banner.png" to mainCol
 add a separator to mainCol
 ```
 
@@ -586,6 +591,7 @@ set nameBox text to "type here"
 set okBtn caption to "Go"
 set downloadBar value to 80
 set colorList items to ["Cyan", "Magenta"]
+set logoPic image to "other.png"   # change the picture an image shows
 set greeting font to "Arial" size 14 bold italic
 set greeting background to "yellow"
 show greeting
@@ -779,6 +785,7 @@ Notes:
 | `examples/test.se` | The regression suite (114 checks); run it after any change |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
 | `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
+| `examples/editor1.se` | SEPL Editor Pro plus **GUI tree** and **Variables** toolbar tools that analyze the edited file |
 | `examples/bench.se` | A speed benchmark; prints the total time |
 
 Try the editor — it is a real application built with SEPL:
@@ -1097,3 +1104,44 @@ show an error saying "___"
 ```
 
 Happy coding!
+
+---
+
+## 20. The visual IDE (PWCT-style)
+
+SEPL ships with a visual, PWCT-like IDE where you build programs from
+steps instead of typing code:
+
+```
+python sepl.py --ide
+```
+
+(or `python sepl_ide.py [file.se]`).
+
+- The **Components Browser** on the left lists every statement as a
+  component, grouped by category (Program, Output, Input, Variables,
+  Logic, Tasks, Controls, Layouts, Events, Menus).
+- Double-click a component (or use **Insert before** / **Insert inside** /
+  **Insert after** on the toolbar) to add a step. The program appears
+  on the right as a **steps tree** — one row per statement, nested to
+  show the indentation of blocks (`if`, loops, `when` events, tasks).
+  Each block is a collapsible branch: open or close it with the
+  **+ / -** expander; branches start closed.
+- **Indent** moves the selected step under the block above it (making
+  it part of that block's body); **Outdent** moves it back out one
+  level. Blocks are left empty — nothing is added for you.
+- Double-click a step row to edit it; click to select (or move the
+  selection with the **arrow keys**: Up/Down walk the steps, Right
+  enters a block, Left goes to the enclosing block, Enter edits).
+- **Edit step** opens one dialog with an edit box for every argument
+  the statement takes. Boxes marked *(expression)* take full
+  expressions — a literal like `"Hello"`, a number, or another
+  widget's value like `text in edtName` or `value in agreeBox`.
+- **Program > Run** runs the generated program with the SEPL
+  interpreter; **Program > View generated SEPL** shows the SEPL code
+  the steps produce.
+- **File > Open** loads an existing `.se` file and shows it as steps.
+  Statements the IDE knows become editable components; anything else
+  is kept as a raw gray step and preserved verbatim.
+- **File > Save** writes the generated SEPL code back to a `.se` file
+  that runs with the normal interpreter (and the JIT).
