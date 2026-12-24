@@ -1136,11 +1136,6 @@ python sepl.py --ide
   the statement takes. Boxes marked *(expression)* take full
   expressions — a literal like `"Hello"`, a number, or another
   widget's value like `text in edtName` or `value in agreeBox`.
-- The **Time Grid** slider at the bottom records every change you make
-  (add, edit, move, delete, open) with the time it happened. Drag the
-  slider to scrub through how the program was built and restore any
-  earlier state; making an edit while viewing the past continues the
-  program from that point.
 - **Program > Run** runs the generated program with the SEPL
   interpreter; **Program > View generated SEPL** shows the SEPL code
   the steps produce.

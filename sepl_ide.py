@@ -10,12 +10,10 @@ Run it with:
     python sepl_ide.py [file.se]
 """
 
-import copy
 import os
 import subprocess
 import sys
 import tempfile
-import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -1012,14 +1010,10 @@ class IdeFrame(wx.Frame):
         self.selected_parent = None
         self.path = path
         self._parents = {}
-        self.history = []
-        self.history_index = -1
-        self._restoring = False
         self._flat = []
         self._syncing = False
         self._init_menu()
         self._init_ui()
-        self._record("start", "Program started")
         if path:
             self.open_path(path)
         if hasattr(wx, "EVT_DPI_CHANGED"):
@@ -1138,21 +1132,6 @@ class IdeFrame(wx.Frame):
         navcol.SetMinSize(self._dip((190, -1)))
         split.Add(navcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
-        timerow = wx.Panel(root)
-        timerow.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
-        tlbl = wx.StaticText(timerow, label="Time Grid:")
-        timerow.GetSizer().Add(tlbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
-                               self._dip(8))
-        self.timeslider = wx.Slider(timerow, value=0, minValue=0,
-                                    maxValue=1, size=(-1, -1))
-        timerow.GetSizer().Add(self.timeslider, 1, wx.ALIGN_CENTER_VERTICAL
-                               | wx.ALL, self._dip(4))
-        self.timelabel = wx.StaticText(timerow, label="")
-        timerow.GetSizer().Add(self.timelabel, 0, wx.ALIGN_CENTER_VERTICAL
-                               | wx.RIGHT, self._dip(8))
-        self.timeslider.Bind(wx.EVT_SLIDER, self.on_time_slider)
-        vs.Add(timerow, 0, wx.EXPAND)
-
         self.status = wx.StaticText(root, label="Ready")
         vs.Add(self.status, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
@@ -1173,56 +1152,6 @@ class IdeFrame(wx.Frame):
                                            comp["label"])
             self._comp_by_item = getattr(self, "_comp_by_item", {})
             self._comp_by_item[item] = cid
-
-    # ---- time grid (build history) ----
-
-    def _record(self, action, label=""):
-        if self._restoring:
-            return
-        entry = {"time": time.strftime("%H:%M:%S"), "action": action,
-                 "label": label, "steps": copy.deepcopy(self.steps)}
-        if self.history_index < len(self.history) - 1:
-            self.history = self.history[:self.history_index + 1]
-        self.history.append(entry)
-        self.history_index = len(self.history) - 1
-        self._update_slider()
-
-    def _update_slider(self):
-        try:
-            self.timeslider.SetRange(0, max(1, len(self.history) - 1))
-            self.timeslider.SetValue(self.history_index)
-            entry = self.history[self.history_index] if self.history else None
-            if entry is not None:
-                self.timelabel.SetLabel(
-                    f"step {self.history_index + 1} of {len(self.history)}"
-                    f" - {entry['time']} - {entry['action']}"
-                    + (f": {entry['label'][:40]}" if entry["label"] else ""))
-        except Exception:
-            pass
-
-    def _apply_history(self, index):
-        if not (0 <= index < len(self.history)):
-            return
-        self._restoring = True
-        try:
-            self.history_index = index
-            self.steps = copy.deepcopy(self.history[index]["steps"])
-            self.selected = None
-            self.rebuild()
-        finally:
-            self._restoring = False
-        self._update_slider()
-        self.status.SetLabel(
-            f"Time Grid: viewing step {index + 1} of {len(self.history)}"
-            " - edits now continue from here")
-
-    def on_time_slider(self, event):
-        try:
-            pos = event.GetInt()
-        except Exception:
-            pos = self.timeslider.GetValue()
-        if pos != self.history_index:
-            self._apply_history(pos)
 
     # ---- steps rendering ----
 
@@ -1524,7 +1453,6 @@ class IdeFrame(wx.Frame):
         target_list.insert(index, step)
         self.selected = step
         self.rebuild()
-        self._record("add", f"Added {_step_label(step)[:60]}")
 
     def _insert_point(self, mode="after"):
         sel = self.selected
@@ -1620,7 +1548,6 @@ class IdeFrame(wx.Frame):
             if new_text is not None:
                 step.text = new_text
                 self.rebuild()
-                self._record("edit", f"Edited raw line: {new_text[:50]}")
             return
         comp = COMPONENTS.get(step.comp)
         if comp is None:
@@ -1642,7 +1569,6 @@ class IdeFrame(wx.Frame):
                 values[f[0]] = value
         step.fields.update(values)
         self.rebuild()
-        self._record("edit", f"Edited {_step_label(step)[:55]}")
 
     _EDIT_CANCELLED = object()
 
@@ -1719,7 +1645,6 @@ class IdeFrame(wx.Frame):
         else:
             self.selected = None
         self.rebuild()
-        self._record("delete", f"Deleted {_step_label(step)[:55]}")
 
     def on_move(self, delta):
         step = self.selected
@@ -1731,9 +1656,6 @@ class IdeFrame(wx.Frame):
         if 0 <= j < len(siblings):
             siblings[i], siblings[j] = siblings[j], siblings[i]
             self.rebuild()
-            self._record("move",
-                         f"Moved {'up' if delta < 0 else 'down'}: "
-                         f"{_step_label(step)[:50]}")
 
     def on_indent(self):
         step = self.selected
@@ -1754,8 +1676,6 @@ class IdeFrame(wx.Frame):
         prev.children.append(step)
         self.selected = step
         self.rebuild()
-        self._record("indent",
-                     f"Indented under {_step_label(prev)[:45]}")
 
     def on_outdent(self):
         step = self.selected
@@ -1771,8 +1691,6 @@ class IdeFrame(wx.Frame):
         p_siblings.insert(p_siblings.index(parent) + 1, step)
         self.selected = step
         self.rebuild()
-        self._record("outdent",
-                     f"Outdented {_step_label(step)[:45]}")
 
     # ---- browser events ----
 
@@ -1791,7 +1709,6 @@ class IdeFrame(wx.Frame):
         self.selected = None
         self.path = None
         self.rebuild()
-        self._record("new", "New program")
 
     def on_open(self):
         dlg = wx.FileDialog(None, "Open SEPL program", style=wx.FD_OPEN)
@@ -1812,7 +1729,6 @@ class IdeFrame(wx.Frame):
             self.path = path
             self.selected = None
             self.rebuild()
-            self._record("open", os.path.basename(path))
             self.status.SetLabel(f"Opened {path} - {self._count(self.steps)} steps")
         except Exception as exc:
             self._error(f"Cannot open {path}:\n{exc}")
