@@ -117,12 +117,14 @@ cls                                # clear the console screen
 ```
 
 In a console program you can ask a question and read the answer. The
-answer lands in the variable `answer` — or assign it straight to your own
-variable:
+prompt is printed without a newline, so the user types on the same line.
+The answer lands in the variable `answer` — or assign it straight to your
+own variable:
 
 ```
-ask "What is your name?"
-say "Nice to meet you, " + answer
+ask "What is your name? "
+say "Nice to meet you, " + answer    # What is your name? Sam
+                                     # Nice to meet you, Sam
 
 name = ask "What is your name?"
 
