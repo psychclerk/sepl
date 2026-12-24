@@ -1207,6 +1207,10 @@ class IdeFrame(wx.Frame):
         self._syncing = True
         try:
             try:
+                tree.Freeze()
+            except Exception:
+                pass
+            try:
                 tree.DeleteAllItems()
             except Exception:
                 pass
@@ -1249,6 +1253,10 @@ class IdeFrame(wx.Frame):
                     tree.EnsureVisible(item)
                 except Exception:
                     pass
+            try:
+                tree.Thaw()
+            except Exception:
+                pass
         finally:
             self._syncing = False
 
@@ -1288,7 +1296,16 @@ class IdeFrame(wx.Frame):
 
     def select(self, step):
         self.selected = step
-        self.rebuild()
+        tree = getattr(self, "steps_tree", None)
+        if tree is not None:
+            item = getattr(self, "_tree_items", {}).get(id(step))
+            if item is not None:
+                try:
+                    tree.SelectItem(item)
+                    tree.EnsureVisible(item)
+                except Exception:
+                    pass
+        self._update_status()
 
     def _update_status(self):
         try:
@@ -1660,7 +1677,7 @@ class IdeFrame(wx.Frame):
             self._error(f"Cannot start the program:\n{exc}")
 
     def on_view_code(self):
-        code = steps_to_code(self.steps)
+        code = _strip_blank_lines(steps_to_code(self.steps))
         frame = wx.Frame(None, title="Generated SEPL", size=(640, 480))
         try:
             frame.SetSize(frame.FromDIP((640, 480)))
@@ -1705,6 +1722,11 @@ def _enable_windows_dpi_awareness():
             ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
         pass
+
+
+def _strip_blank_lines(code):
+    lines = [ln for ln in code.split("\n") if ln.strip()]
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def run(args=None):
