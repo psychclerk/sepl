@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.46 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.47 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -3505,7 +3505,8 @@ class Interpreter:
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
-            self.windows[node.name].Close()
+            if self._window_alive(win):
+                self.windows[node.name].Close()
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
@@ -3522,7 +3523,7 @@ class Interpreter:
         elif isinstance(node, SetWindowProperty):
             win_name = node.window
             if win_name == "__current__":
-                win_name = self.current_window_name or "mainWindow"
+                win_name = (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             if node.prop == "title":
                 win.SetTitle(str(self.eval(node.value, env)))
@@ -4131,7 +4132,7 @@ class Interpreter:
                 owner = parent_entry["container"]
                 base = parent_entry["sizer"]
             else:
-                owner = self._find_window(self.current_window_name or "mainWindow")
+                owner = self._find_window((self._current_window_name() or "mainWindow"))
                 base = owner.GetSizer()
                 if base is None:
                     base = wx.BoxSizer(wx.VERTICAL)
@@ -4193,7 +4194,7 @@ class Interpreter:
                 win.GetSizer().Add(container, 1, wx.EXPAND | wx.ALL, 4)
         elif isinstance(node, RunEventLoop):
             app = self._ensure_app(node.line)
-            win_name = node.name or self.current_window_name or "mainWindow"
+            win_name = node.name or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             win.Show(True)
             state_owner = _SEPL_EVLOOP_STATE["owner"]
@@ -4338,7 +4339,7 @@ class Interpreter:
                     _SEPL_EVLOOP_STATE["owner"] = None
         elif isinstance(node, CreateStatusbar):
             self._ensure_app(node.line)
-            win_name = node.window or self.current_window_name or "mainWindow"
+            win_name = node.window or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             fields = max(1, int(getattr(node, "fields", 1) or 1))
             statusbar = win.CreateStatusBar(fields)
@@ -4348,7 +4349,7 @@ class Interpreter:
             self.widget_types[node.name] = "statusbar"
         elif isinstance(node, CreateToolbar):
             self._ensure_app(node.line)
-            win_name = node.window or self.current_window_name or "mainWindow"
+            win_name = node.window or (self._current_window_name() or "mainWindow")
             win = self._find_window(win_name)
             toolbar = win.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT | wx.TB_TEXT)
             self.widgets[node.name] = toolbar
@@ -4497,7 +4498,7 @@ class Interpreter:
                 widget.SetForegroundColour(colour)
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
-            win = self._find_window(self.current_window_name or "mainWindow")
+            win = self._find_window((self._current_window_name() or "mainWindow"))
             menubar = win.GetMenuBar()
             if menubar is None:
                 menubar = wx.MenuBar()
@@ -4765,12 +4766,16 @@ class Interpreter:
         return rows
 
     def _find_window(self, name: str):
+        if name in self.windows and self._window_alive(self.windows[name]):
+            return self.windows[name]
+        if ("mainWindow" in self.windows
+                and self._window_alive(self.windows["mainWindow"])):
+            return self.windows["mainWindow"]
+        for win in self.windows.values():
+            if self._window_alive(win):
+                return win
         if name in self.windows:
             return self.windows[name]
-        if "mainWindow" in self.windows:
-            return self.windows["mainWindow"]
-        if self.windows:
-            return next(iter(self.windows.values()))
         raise SEPLRuntimeError(f"Window '{name}' not found")
 
     def _friendly_exception(self, exc: BaseException) -> str:
@@ -5005,6 +5010,17 @@ class Interpreter:
         for win in self.windows.values():
             if self._window_alive(win):
                 return win
+        return None
+
+    def _current_window_name(self):
+        name = self.current_window_name
+        if (name and name in self.windows
+                and self._window_alive(self.windows[name])):
+            return name
+        for wname, win in self.windows.items():
+            if self._window_alive(win):
+                self.current_window_name = wname
+                return wname
         return None
 
     def _tree_target(self, name: str, line: int):
@@ -6808,7 +6824,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.46"
+SEPL_VERSION = "0.4.47"
 
 
 def _main():
