@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.44 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.45 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -4434,7 +4434,8 @@ class Interpreter:
                 self._resolve_widget_name(node.target, env), node.line)
             item = tree.AppendItem(parent_item, self._to_text(self.eval(node.label, env)))
             if node.name:
-                self.tree_items[node.name] = (tree, item)
+                self.tree_items[self._resolve_new_name(node.name, env)] = (
+                    tree, item)
         elif isinstance(node, TreeAddLeaf):
             tree, parent_item = self._tree_target(
                 self._resolve_widget_name(node.target, env), node.line)
@@ -5438,7 +5439,9 @@ class Interpreter:
         val = env.get(name)
         if val is None:
             val = self.globals.get(name)
-        if isinstance(val, str) and (val in self.widgets or val in self.windows):
+        if isinstance(val, str) and (val in self.widgets
+                                 or val in self.windows
+                                 or val in self.tree_items):
             return val
         return name
 
@@ -6802,7 +6805,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.44"
+SEPL_VERSION = "0.4.45"
 
 
 def _main():
@@ -6851,9 +6854,9 @@ def _main():
     except Exception as e:
         if debug:
             raise
-        text = (f"Internal error: {type(e).__name__}: {e}\n"
-                "Run with --debug for the full traceback.")
-        print(text, file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        text = f"Internal error: {type(e).__name__}: {e}"
         _log_error(text)
         sys.exit(1)
 

@@ -386,6 +386,10 @@ define a task called showFindReplace:
 
 # ---- GUI tree and variables windows ----
 
+gtNames = []
+gtBranches = []
+gvNames = []
+
 define a task called gtAfter:
     receive s
     receive kw
@@ -470,6 +474,7 @@ define a task called showGuiTree:
                         lbl = gtSaying(t)
                         add a leaf saying lbl to tb
         skip this repetition
+    show gtWin
 
 define a task called showVariables:
     create a window called gvWin
@@ -483,12 +488,18 @@ define a task called showVariables:
             skip this repetition
         if startsWith(t, "constant "):
             nm = gtFirstToken(gtAfter(t, "constant "))
+            if indexOf(gvNames, nm) < 1:
+                add nm to gvNames
             skip this repetition
         if startsWith(t, "for each "):
             nm = gtFirstToken(gtAfter(t, "each "))
+            if indexOf(gvNames, nm) < 1:
+                add nm to gvNames
             skip this repetition
         if startsWith(t, "receive "):
             nm = gtFirstToken(gtAfter(t, "receive "))
+            if indexOf(gvNames, nm) < 1:
+                add nm to gvNames
             skip this repetition
         nm = ""
         eq = position(t, " = ", 1)
@@ -500,6 +511,7 @@ define a task called showVariables:
             if indexOf(gvNames, nm) < 1:
                 add nm to gvNames
     set gvList items to gvNames
+    show gvWin
 
 # ---- menus ----
 
