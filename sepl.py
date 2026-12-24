@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.54 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.55 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ class SEPLError(Exception):
         self.instruction = instruction
         self.correction = correction
         self.task_stack: Optional[List[Any]] = None
+        self.source_lines: Optional[List[str]] = None
         super().__init__(message)
 
     def _default_code(self) -> str:
@@ -3054,7 +3055,9 @@ class Interpreter:
         return self._source_cache[path]
 
     def format_error(self, err: SEPLError) -> str:
-        lines = self.source_lines
+        lines = getattr(err, "source_lines", None)
+        if lines is None:
+            lines = self.source_lines
         if lines is None:
             lines = self._source_lines_for(self.source_path)
         return err.format(lines)
@@ -4790,7 +4793,7 @@ class Interpreter:
 
     def _friendly_exception(self, exc: BaseException) -> str:
         if isinstance(exc, SEPLError):
-            return exc.format()
+            return exc.format(getattr(exc, "source_lines", None))
         s = str(exc)
         if "wrapped C/C++ object" in s:
             return _friendly_exception_static(exc)
@@ -6497,7 +6500,12 @@ def execute_file(path: str, interpreter: Optional[Interpreter] = None,
             interpreter = Interpreter()
         interpreter.source_path = abs_path
         interpreter.source_lines = source.splitlines()
-        return execute_source(source, interpreter)
+        try:
+            return execute_source(source, interpreter)
+        except SEPLError as exc:
+            if getattr(exc, "source_lines", None) is None:
+                exc.source_lines = source.splitlines()
+            raise
     finally:
         if restore_cwd:
             try:
@@ -6969,7 +6977,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.54"
+SEPL_VERSION = "0.4.55"
 
 
 def _main():
