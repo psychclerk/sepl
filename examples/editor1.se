@@ -388,6 +388,8 @@ define a task called showFindReplace:
 
 gtNames = []
 gtBranches = []
+gtTop = "gtTree"
+gtCur = "gtTree"
 gvNames = []
 
 define a task called gtAfter:
@@ -427,12 +429,16 @@ define a task called gtAttach:
     if bidx > 0:
         targetB = item bidx in gtBranches
     otherwise:
-        targetB = "gtTree"
+        if par == "@root":
+            targetB = "gtTree"
+        otherwise:
+            targetB = gtCur
     gtc = count(gtNames) + 1
     bname = "gtb" + convert gtc to text
     add nm to gtNames
     add bname to gtBranches
     add a branch called bname saying label to targetB
+    return bname
 
 define a task called showGuiTree:
     create a window called gtWin
@@ -441,13 +447,21 @@ define a task called showGuiTree:
     add a tree called gtTree to gtWin
     gtNames = []
     gtBranches = []
+    gtTop = "gtTree"
+    gtCur = "gtTree"
     for each ln in split(text in currentEditor, newline()):
+        gtIndent = length(ln) - length(trim(ln))
         t = trim(ln)
         if t == "" or startsWith(t, "#") or startsWith(t, "Note that"):
             skip this repetition
+        if gtIndent == 0:
+            gtCur = gtTop
         if startsWith(t, "create a window called "):
             wname = gtFirstToken(gtAfter(t, "called "))
-            call gtAttach(wname, "", wname)
+            gtw = gtAttach(wname, "@root", wname)
+            gtCur = gtw
+            if gtIndent == 0:
+                gtTop = gtw
             skip this repetition
         if startsWith(t, "create") and contains(t, " called "):
             nm = gtFirstToken(gtAfter(t, "called "))
@@ -474,7 +488,6 @@ define a task called showGuiTree:
                         lbl = gtSaying(t)
                         add a leaf saying lbl to tb
         skip this repetition
-    show gtWin
 
 define a task called showVariables:
     create a window called gvWin
