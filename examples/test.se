@@ -659,6 +659,9 @@ say "This line is brightwhite" in brightwhite
 say "Colored output uses ANSI escape codes"
 cls
 
+say "PASS: say end with empty text suppresses the newline ->" end with ""
+say " continued on the same line"
+
 import math
 check(math.sqrt(16) == 4, "python module qualified call")
 check(math.floor(3.7) == 3, "python module second call")
