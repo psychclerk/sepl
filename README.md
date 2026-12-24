@@ -1123,11 +1123,10 @@ python sepl.py --ide
 - Double-click a component (or use **Insert before** / **Insert inside** /
   **Insert after** on the toolbar) to add a step. The program appears
   on the right as a **steps tree** — one row per statement, nested to
-  show the indentation of blocks (`if`, loops, `when` events, tasks),
-  with each row colored by its category.
-- Click a step to select it (or move the selection with the **arrow
-  keys**: Up/Down walk the steps, Right enters a block, Left goes to
-  the enclosing block, Enter edits).
+  show the indentation of blocks (`if`, loops, `when` events, tasks).
+- Double-click a step row to edit it; click to select (or move the
+  selection with the **arrow keys**: Up/Down walk the steps, Right
+  enters a block, Left goes to the enclosing block, Enter edits).
 - **Edit step** opens one dialog with an edit box for every argument
   the statement takes. Boxes marked *(expression)* take full
   expressions — a literal like `"Hello"`, a number, or another

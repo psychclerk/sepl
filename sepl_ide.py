@@ -29,20 +29,6 @@ import sepl
 # Component palette
 # --------------------------------------------------------------------------
 
-CAT_COLORS = {
-    "Program":  ("#4472C4", "#FFFFFF"),
-    "Output":   ("#70AD47", "#FFFFFF"),
-    "Input":    ("#2EB8B8", "#FFFFFF"),
-    "Variables": ("#ED7D31", "#FFFFFF"),
-    "Logic":    ("#FFC000", "#000000"),
-    "Tasks":    ("#7030A0", "#FFFFFF"),
-    "Controls": ("#C55A11", "#FFFFFF"),
-    "Layouts":  ("#6F42C1", "#FFFFFF"),
-    "Events":   ("#E03E52", "#FFFFFF"),
-    "Menus":    ("#8B5E3C", "#FFFFFF"),
-    "Raw":      ("#9E9E9E", "#FFFFFF"),
-}
-
 def _c(cid, cat, label, fields, gen, block=False, end=""):
     return {"id": cid, "cat": cat, "label": label, "fields": fields,
             "gen": gen, "block": block, "end": end}
@@ -1006,6 +992,7 @@ class IdeFrame(wx.Frame):
         btnbar = wx.Panel(root)
         btnbar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
         for label, fn in (("Run", self.on_run),
+                          ("Code view", self.on_view_code),
                           ("Edit step", self.on_edit),
                           ("Insert before", lambda: self.on_add(mode="before")),
                           ("Insert inside", lambda: self.on_add(mode="inside")),
@@ -1042,6 +1029,8 @@ class IdeFrame(wx.Frame):
                                 self._dip(2))
         self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                              self.on_steps_tree_select)
+        self.steps_tree.Bind(wx.EVT_TREE_ITEM_ACTIVATED,
+                             self.on_steps_tree_activate)
         split.Add(rightcol, 1, wx.EXPAND | wx.ALL, self._dip(4))
 
         timerow = wx.Panel(root)
@@ -1162,13 +1151,6 @@ class IdeFrame(wx.Frame):
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
                     comp = COMPONENTS.get(st.comp, {})
-                    bg, fg = CAT_COLORS.get(comp.get("cat", "Raw"),
-                                            ("#9E9E9E", "#FFFFFF"))
-                    try:
-                        tree.SetItemBackgroundColour(item, bg)
-                        tree.SetItemTextColour(item, fg)
-                    except Exception:
-                        pass
                     if comp.get("block"):
                         add_all(st.children, item)
 
@@ -1185,6 +1167,16 @@ class IdeFrame(wx.Frame):
                     pass
         finally:
             self._syncing = False
+
+    def on_steps_tree_activate(self, event):
+        try:
+            item = event.GetItem()
+        except Exception:
+            item = None
+        step = getattr(self, "_tree_item_steps", {}).get(item)
+        if step is not None:
+            self.selected = step
+            self.on_edit()
 
     def on_steps_tree_select(self, event):
         if self._syncing:
