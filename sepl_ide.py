@@ -1257,6 +1257,15 @@ class IdeFrame(wx.Frame):
         finally:
             self._syncing = False
 
+    _GUI_CREATE = (
+        set(_ADD_PHRASES.values()) | {
+            "new_window", "vlayout", "hlayout", "gridlayout", "tablayout",
+            "add_tab", "add_heading", "add_separator", "statusbar",
+            "toolbar", "menu", "menu_item", "tool",
+            "tree_branch", "tree_leaf",
+        }
+    )
+
     _GUI_PARENTS = {
         "new_window": lambda f: None,
         "vlayout": lambda f: f.get("parent") or "",
@@ -1288,15 +1297,13 @@ class IdeFrame(wx.Frame):
 
             entries = []
             for st in self._flat:
-                comp = COMPONENTS.get(st.comp, {})
+                if st.comp not in self._GUI_CREATE:
+                    continue
                 if st.comp in self._GUI_PARENTS:
                     parent = self._GUI_PARENTS[st.comp](st.fields) or ""
                     name = st.fields.get("name", "") or st.comp
                     entries.append([name, parent, st, False])
-                elif comp.get("cat") == "Controls" \
-                        and st.comp not in ("lv_column", "lv_column_width",
-                                            "lv_row", "lv_colwidth",
-                                            "lv_gridlines"):
+                else:
                     name = st.fields.get("name", "") or st.comp
                     entries.append([name, st.fields.get("target", ""),
                                     st, False])
