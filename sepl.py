@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.52 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.53 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6306,6 +6306,14 @@ SEPL_KEYWORDS = ("if otherwise repeat times while until each in skip stop define
                  "receive return call say set add remove create true false nothing "
                  "and or not list dictionary show close when bind window")
 
+def _sepl_text(val):
+    if val is None:
+        return "nothing"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    return str(val)
+
+
 STDLIB = {
     # math
     "absolute": lambda x: abs(x),
@@ -6315,6 +6323,7 @@ STDLIB = {
     "squareRoot": lambda x: math.sqrt(x),
     "integer": lambda x: int(x),
     "float": lambda x: float(x),
+    "string": _sepl_text,
     "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
@@ -6866,7 +6875,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.52"
+SEPL_VERSION = "0.4.53"
 
 
 def _main():

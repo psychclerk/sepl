@@ -268,6 +268,7 @@ absolute(-5)        # 5
 round(3.7)          # 4
 integer(3.9)        # 3   (float to whole number, truncates toward zero)
 float(7)            # 7.0 (whole number to decimal)
+string(42)          # "42"  (any value to text; true/false/nothing included)
 minimum(3, 9)       # 3
 maximum(3, 9)       # 9
 squareRoot(144)     # 12.0
