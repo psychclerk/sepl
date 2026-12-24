@@ -1850,7 +1850,7 @@ class IdeFrame(wx.Frame):
             self._error(f"Cannot start the program:\n{exc}")
 
     def on_view_code(self):
-        code = _strip_blank_lines(steps_to_code(self.steps))
+        code = steps_to_code(self.steps)
         frame = wx.Frame(None, title="Generated SEPL", size=(640, 480))
         try:
             frame.SetSize(frame.FromDIP((640, 480)))
@@ -1895,11 +1895,6 @@ def _enable_windows_dpi_awareness():
             ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
         pass
-
-
-def _strip_blank_lines(code):
-    lines = [ln for ln in code.split("\n") if ln.strip()]
-    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def run(args=None):
