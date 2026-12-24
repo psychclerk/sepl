@@ -332,27 +332,17 @@ def gen_step(step, indent=0):
         if split is None:
             for child in step.children:
                 lines.extend(gen_step(child, indent + 1))
-            if not step.children:
-                lines.append(pad + '    say ""')
         else:
             for child in step.children[:split]:
                 lines.extend(gen_step(child, indent + 1))
-            if not any(gen_step(c, indent + 1)
-                       for c in step.children[:split]):
-                lines.append(pad + '    say ""')
             lines.append(pad + "otherwise:")
             for child in step.children[split + 1:]:
                 lines.extend(gen_step(child, indent + 1))
-            if not any(gen_step(c, indent + 1)
-                       for c in step.children[split + 1:]):
-                lines.append(pad + '    say ""')
         return lines
     lines = [pad + comp["gen"](step.fields)]
     if comp["block"]:
-        body = []
         for child in step.children:
-            body.extend(gen_step(child, indent + 1))
-        lines.extend(body if body else [pad + '    say ""'])
+            lines.extend(gen_step(child, indent + 1))
     return lines
 
 
@@ -999,6 +989,8 @@ class IdeFrame(wx.Frame):
                           ("Insert after", lambda: self.on_add(mode="after")),
                           ("Up", lambda: self.on_move(-1)),
                           ("Down", lambda: self.on_move(1)),
+                          ("Indent", self.on_indent),
+                          ("Outdent", self.on_outdent),
                           ("Delete", self.on_delete)):
             b = wx.Button(btnbar, label=label)
             b.Bind(wx.EVT_BUTTON, lambda e, f=fn: f())
@@ -1463,6 +1455,45 @@ class IdeFrame(wx.Frame):
             self._record("move",
                          f"Moved {'up' if delta < 0 else 'down'}: "
                          f"{_step_label(step)[:50]}")
+
+    def on_indent(self):
+        step = self.selected
+        if step is None:
+            return
+        _parent, siblings = self._parents.get(id(step), (None, self.steps))
+        i = siblings.index(step)
+        if i == 0:
+            self.status.SetLabel(
+                "Nothing above this step to indent it under")
+            return
+        prev = siblings[i - 1]
+        if not COMPONENTS.get(prev.comp, {}).get("block"):
+            self.status.SetLabel(
+                "The step above is not a block (if, loop, when, task...)")
+            return
+        siblings.remove(step)
+        prev.children.append(step)
+        self.selected = step
+        self.rebuild()
+        self._record("indent",
+                     f"Indented under {_step_label(prev)[:45]}")
+
+    def on_outdent(self):
+        step = self.selected
+        if step is None:
+            return
+        parent, siblings = self._parents.get(id(step), (None, self.steps))
+        if parent is None:
+            self.status.SetLabel("This step is already at top level")
+            return
+        siblings.remove(step)
+        p_parent, p_siblings = self._parents.get(id(parent),
+                                                 (None, self.steps))
+        p_siblings.insert(p_siblings.index(parent) + 1, step)
+        self.selected = step
+        self.rebuild()
+        self._record("outdent",
+                     f"Outdented {_step_label(step)[:45]}")
 
     # ---- browser events ----
 

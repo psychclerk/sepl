@@ -1126,6 +1126,9 @@ python sepl.py --ide
   show the indentation of blocks (`if`, loops, `when` events, tasks).
   Each block is a collapsible branch: open or close it with the
   **+ / -** expander; branches start closed.
+- **Indent** moves the selected step under the block above it (making
+  it part of that block's body); **Outdent** moves it back out one
+  level. Blocks are left empty — nothing is added for you.
 - Double-click a step row to edit it; click to select (or move the
   selection with the **arrow keys**: Up/Down walk the steps, Right
   enters a block, Left goes to the enclosing block, Enter edits).
