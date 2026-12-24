@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.49 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.50 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -3560,16 +3560,23 @@ class Interpreter:
                 raise SEPLRuntimeError(
                     f"No tab called '{tab_name}' in '{nb_name}'", node.line
                 )
+            self._purge_dead_widgets()
             for wname, w in list(self.widgets.items()):
                 if isinstance(w, wx.Window):
-                    p = getattr(w, "GetParent", lambda: None)()
+                    try:
+                        p = w.GetParent()
+                    except RuntimeError:
+                        continue
                     while p is not None:
                         if p is page:
                             self.widgets.pop(wname, None)
                             self.widget_types.pop(wname, None)
                             self.editor_state.pop(wname, None)
                             break
-                        p = p.GetParent()
+                        try:
+                            p = p.GetParent()
+                        except RuntimeError:
+                            break
             self.layouts.pop(tab_name, None)
             self._suppress_tab_events = True
             try:
@@ -5001,6 +5008,29 @@ class Interpreter:
             except Exception:
                 pass
             self.windows.pop(name, None)
+
+    def _purge_dead_widgets(self) -> None:
+        for wname in list(self.widgets.keys()):
+            w = self.widgets[wname]
+            if isinstance(w, wx.Window):
+                try:
+                    w.GetParent()
+                except RuntimeError:
+                    self.widgets.pop(wname, None)
+                    self.widget_types.pop(wname, None)
+                    self.editor_state.pop(wname, None)
+        for bname in list(self.tree_items.keys()):
+            try:
+                self.tree_items[bname][0].GetParent()
+            except RuntimeError:
+                self.tree_items.pop(bname, None)
+        for lname in list(self.layouts.keys()):
+            cont = self.layouts[lname].get("container")
+            if isinstance(cont, wx.Window):
+                try:
+                    cont.GetParent()
+                except RuntimeError:
+                    self.layouts.pop(lname, None)
 
     def _dialog_parent(self):
         if self.current_window_name and self.current_window_name in self.windows:
@@ -6824,7 +6854,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.49"
+SEPL_VERSION = "0.4.50"
 
 
 def _main():

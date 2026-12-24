@@ -156,6 +156,10 @@ define a task called openPath:
     receive p
     if p == "":
         return
+    if currentTab < 1 or currentTab > count(tabSaved):
+        currentTab = 1
+        currentEditor = item 1 in tabEditors
+        set fileTabs value to 1
     if text in currentEditor != item currentTab in tabSaved:
         answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
         if answer == "yes":
