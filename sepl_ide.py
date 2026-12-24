@@ -1123,13 +1123,15 @@ class IdeFrame(wx.Frame):
         navcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         navcol.GetSizer().Add(wx.StaticText(navcol, label="Functions:"),
                               0, wx.ALL, self._dip(2))
-        self.func_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1))
+        self.func_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1),
+                                     style=wx.TR_HIDE_ROOT)
         navcol.GetSizer().Add(self.func_tree, 1, wx.EXPAND)
         self.func_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                             self.on_func_tree_select)
         navcol.GetSizer().Add(wx.StaticText(navcol, label="GUI elements:"),
                               0, wx.ALL, self._dip(2))
-        self.gui_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1))
+        self.gui_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1),
+                                    style=wx.TR_HIDE_ROOT)
         navcol.GetSizer().Add(self.gui_tree, 2, wx.EXPAND)
         self.gui_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                            self.on_gui_tree_select)
@@ -1294,20 +1296,27 @@ class IdeFrame(wx.Frame):
                 pass
             self._gui_items = {}
             self._gui_item_steps = {}
-
             entries = []
-            for st in self._flat:
-                if st.comp not in self._GUI_CREATE:
-                    continue
-                if st.comp in self._GUI_PARENTS:
-                    parent = self._GUI_PARENTS[st.comp](st.fields) or ""
-                    name = st.fields.get("name", "") or st.comp
-                    entries.append([name, parent, st, False])
-                else:
-                    name = st.fields.get("name", "") or st.comp
-                    entries.append([name, st.fields.get("target", ""),
-                                    st, False])
 
+            def collect(stmts, cur):
+                for st in stmts:
+                    if st.comp == "new_window":
+                        name = st.fields.get("name", "")
+                        entries.append([name, "", st, False])
+                        cur = name
+                    elif st.comp in self._GUI_PARENTS:
+                        parent = self._GUI_PARENTS[st.comp](st.fields) or cur
+                        name = st.fields.get("name", "") or st.comp
+                        entries.append([name, parent, st, False])
+                    elif st.comp in self._GUI_CREATE:
+                        name = st.fields.get("name", "") or st.comp
+                        entries.append([name,
+                                        st.fields.get("target", "") or cur,
+                                        st, False])
+                    if st.children:
+                        collect(st.children, cur)
+
+            collect(self.steps, "")
             root = tree.AddRoot("GUI elements")
 
             def attach_all(parent_name, parent_item):
