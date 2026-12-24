@@ -772,6 +772,8 @@ You can also run other programs from your code:
 ```
 call runProgram("tools/helper.se")    # run another SEPL file
 call runJIT("examples/bench.se")      # run another file with the JIT
+call runProgramNewCli("tools/helper.se")   # run in a new terminal window (Windows)
+call runJITNewCli("examples/bench.se")     # JIT in a new terminal window (Windows)
 ```
 
 A program's working folder is the folder the program file lives in, so

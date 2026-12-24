@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.58 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.59 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import importlib
 import sqlite3
 import shutil
 import random
+import subprocess
 import tempfile
 import webbrowser
 from dataclasses import dataclass, field
@@ -6452,6 +6453,8 @@ STDLIB = {
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     "runProgram": lambda p: execute_file(p, restore_cwd=True),
     "runJIT": lambda p: jit_execute_file(p),
+    "runProgramNewCli": lambda p: _launch_new_cli(p),
+    "runJITNewCli": lambda p: _launch_new_cli(p, jit=True),
     "baseName": lambda p: os.path.basename(str(p)),
     # lists
     "first": lambda lst: lst[0],
@@ -6514,6 +6517,26 @@ STDLIB = {
 # ============================================================================
 # MODULE LOADER
 # ============================================================================
+
+def _launch_new_cli(path: str, jit: bool = False):
+    target = os.path.abspath(str(path))
+    if not os.path.exists(target):
+        raise SEPLRuntimeError(f"Cannot run '{path}': the file does not exist")
+    sepl_py = os.path.abspath(__file__)
+    cmd = [sys.executable, sepl_py]
+    if jit:
+        cmd.append("--jit")
+    cmd.append(target)
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        comspec = os.environ.get("COMSPEC", "cmd.exe")
+        subprocess.Popen([comspec, "/k"] + cmd,
+                         cwd=os.path.dirname(target) or None,
+                         creationflags=flags)
+        return ""
+    execute_file(target, restore_cwd=True)
+    return ""
+
 
 def execute_file(path: str, interpreter: Optional[Interpreter] = None,
                  restore_cwd: bool = False):
@@ -7010,7 +7033,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.58"
+SEPL_VERSION = "0.4.59"
 
 
 def _main():

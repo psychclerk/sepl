@@ -146,7 +146,7 @@ define a task called actionRunJIT:
     if text in currentEditor != item currentTab in tabSaved:
         call doSave()
     set statusBar text to "Running (JIT) " + currentFile + "..."
-    call runJIT(currentFile)
+    call runJITNewCli(currentFile)
 
 define a task called actionNew:
     call addTab()
@@ -224,7 +224,7 @@ define a task called actionRun:
     if text in currentEditor != item currentTab in tabSaved:
         call doSave()
     set statusBar text to "Running " + currentFile + "..."
-    call runProgram(currentFile)
+    call runProgramNewCli(currentFile)
 
 define a task called actionCloseTab:
     if count(tabFiles) == 1:
