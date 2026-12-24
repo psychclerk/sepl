@@ -75,8 +75,10 @@ _reg(_c("statusbar", "Program", "Add a statusbar",
                    + (f" with {f['fields']} fields" if f["fields"] else ""))))
 _reg(_c("statusbar_text", "Program", "Set statusbar text",
         [("name", "Statusbar", "statusBar"),
-         ("text", "Text expression", '"Ready"', "expr")],
-        lambda f: f"set {f['name']} text to {f['text']}"))
+         ("text", "Text expression", '"Ready"', "expr"),
+         ("field", "Field number (or blank)", "")],
+        lambda f: (f"set {f['name']} text to {f['text']}"
+                   + (f" in field {f['field']}" if f["field"] else ""))))
 
 _reg(_c("say", "Output", "Say (print) text",
         [("text", "Expression", '"Hello"', "expr")],
@@ -799,10 +801,10 @@ def _imp_set_status_field(node, lines):
     value = expr_text(node.value)
     if value is None:
         return None
-    if not node.field or node.field <= 1:
-        return Step("statusbar_text", {"name": node.control, "text": value})
-    text = f"set {node.control} text to {value} in field {node.field}"
-    return Step("raw", text=text)
+    field = str(node.field) if getattr(node, "field", 1) \
+        and node.field > 1 else ""
+    return Step("statusbar_text", {"name": node.control, "text": value,
+                                   "field": field})
 
 
 def _imp_menu_create(node, lines):
@@ -1490,10 +1492,6 @@ class IdeFrame(wx.Frame):
             ctrls[key] = tc
         outer.Add(grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP,
                   self._dip(12))
-        outer.Add(wx.StaticText(dlg, label=(
-            "Expression boxes accept literals like \"Hello\", numbers,"
-            " and widget values like text in edtName or"
-            " value in agreeBox.")), 0, wx.ALL, self._dip(12))
         btns = wx.BoxSizer(wx.HORIZONTAL)
         ok_btn = wx.Button(dlg, wx.ID_OK, label="OK")
         try:
@@ -1532,10 +1530,16 @@ class IdeFrame(wx.Frame):
         step = self.selected
         if step is None:
             return
-        _parent, siblings = self._parents.get(id(step), (None, self.steps))
+        parent, siblings = self._parents.get(id(step), (None, self.steps))
+        i = siblings.index(step) if step in siblings else 0
         if step in siblings:
             siblings.remove(step)
-        self.selected = None
+        if siblings:
+            self.selected = siblings[min(i, len(siblings) - 1)]
+        elif parent is not None:
+            self.selected = parent
+        else:
+            self.selected = None
         self.rebuild()
         self._record("delete", f"Deleted {_step_label(step)[:55]}")
 
