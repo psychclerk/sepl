@@ -419,6 +419,16 @@ def expr_text(node):
             return f"selection in {node.control}"
         if cls == "ReadCaret":
             return f"caret {node.part} in {node.control}"
+        if cls == "FileExists":
+            p = expr_text(node.path)
+            if p is None:
+                return None
+            return f"the file {p} exists"
+        if cls == "FileRead":
+            p = expr_text(node.path)
+            if p is None:
+                return None
+            return f"read the file {p}"
         if cls == "CallExpr":
             parts = [expr_text(a) for a in node.args]
             if any(p is None for p in parts):
@@ -547,12 +557,17 @@ def _imp_say(node, lines):
 
 
 def _imp_assign(node, lines):
-    if type(node.target).__name__ != "Identifier":
+    target = node.target
+    if isinstance(target, sepl.Identifier):
+        name = target.name
+    elif isinstance(target, str):
+        name = target
+    else:
         return None
     value = expr_text(node.value)
     if value is None:
         return None
-    return Step("assign", {"name": node.target.name, "value": value})
+    return Step("assign", {"name": name, "value": value})
 
 
 def _imp_ask(node, lines):
@@ -1231,8 +1246,7 @@ class IdeFrame(wx.Frame):
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
                     self._tree_item_parents[item] = parent_item
-                    comp = COMPONENTS.get(st.comp, {})
-                    if comp.get("block"):
+                    if st.children:
                         add_all(st.children, item)
 
             add_all(self.steps, root)
@@ -1292,9 +1306,10 @@ class IdeFrame(wx.Frame):
             self._parents[id(step)] = (parent, steps)
             self._flat.append(step)
             comp = COMPONENTS.get(step.comp, {})
-            if comp.get("block"):
+            if comp.get("block") or step.children:
                 self._walk_steps(step.children, depth + 1, step,
-                                 block_depth=depth)
+                                 block_depth=depth if comp.get("block")
+                                 else None)
 
     def select(self, step):
         self.selected = step
@@ -1324,9 +1339,7 @@ class IdeFrame(wx.Frame):
         n = 0
         for s in steps:
             n += 1
-            comp = COMPONENTS.get(s.comp, {})
-            if comp.get("block"):
-                n += self._count(s.children)
+            n += self._count(s.children)
         return n
 
     # ---- editing operations ----
