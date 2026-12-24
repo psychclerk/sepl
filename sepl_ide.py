@@ -649,6 +649,16 @@ def _imp_return(node, lines):
     return Step("return", {"value": value})
 
 
+def _imp_call_expr(node, lines):
+    if node.module is not None or node.kwargs:
+        return None
+    args = [expr_text(a) for a in node.args]
+    if any(a is None for a in args):
+        return None
+    return Step("call_task",
+                {"name": node.name, "args": ", ".join(args)})
+
+
 def _imp_call_statement(node, lines):
     call = node.call
     if type(call).__name__ != "CallExpr":
@@ -964,7 +974,7 @@ _IMPORTERS = {
     "If": _imp_if, "RepeatTimes": _imp_repeat_times,
     "RepeatWhile": _imp_repeat_while, "RepeatUntil": _imp_repeat_until,
     "ForEach": _imp_for_each, "TaskDef": _imp_task_def,
-    "Return": _imp_return, "CallStatement": _imp_call_statement,
+    "Return": _imp_return, "CallExpr": _imp_call_expr, "CallStatement": _imp_call_statement,
     "CreateWindow": _imp_create_window,
     "SetWindowProperty": _imp_set_window_property,
     "ShowWindow": _imp_show_window, "CloseWindow": _imp_close_window,

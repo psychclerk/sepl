@@ -785,6 +785,7 @@ Notes:
 | `examples/test.se` | The regression suite (114 checks); run it after any change |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
 | `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
+| `examples/editor1.se` | SEPL Editor Pro plus **GUI tree** and **Variables** toolbar tools that analyze the edited file |
 | `examples/bench.se` | A speed benchmark; prints the total time |
 
 Try the editor — it is a real application built with SEPL:

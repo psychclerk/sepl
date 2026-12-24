@@ -1,0 +1,616 @@
+# ============================================================
+# SEPL Editor Pro 1 - multi-tab editor with GUI tree and
+# variables tools (variant of editor.se)
+# Features: dynamic tabs (starts with one, grows as you open),
+# Scintilla editing with themes and syntax highlighting,
+# line-number gutter, code folding, find & replace window,
+# function navigator with filter, run button, save/save-as,
+# dirty-state guards per tab.
+# Run with: python3 sepl.py examples/editor1.se
+#
+# Adds two toolbar buttons over editor.se:
+#   GUI tree - shows every GUI element in the edited file as a tree
+#   Variables - lists every variable name in the edited file
+# ============================================================
+
+tabFiles = [""]
+tabSaved = [""]
+tabEditors = ["edit1"]
+tabNames = ["tab1"]
+tabCounter = 1
+currentTab = 1
+currentEditor = "edit1"
+findPos = 0
+navItems = []
+navLines = []
+lastNavText = ""
+
+recentsFile = "editor.recents"
+recents = []
+if the file recentsFile exists:
+    rawRecents = read the file recentsFile
+    for each r in split(rawRecents, newline()):
+        if r != "":
+            add r to recents
+
+create a window called editorWindow
+set its title to "SEPL Editor - untitled"
+set its size to 1000 by 700
+
+add a statusbar called statusBar on editorWindow with 2 fields
+set statusBar text to "Ready"
+
+create a horizontal layout called mainRow
+create a tab layout called fileTabs in mainRow
+add a tab called tab1 saying "untitled 1" to fileTabs
+add a code editor called edit1 to tab1
+set edit1 theme to "monokai"
+create a vertical layout called navCol in mainRow
+add a label called navLabel to navCol
+set navLabel caption to "Functions:"
+add a text box called searchFilter to navCol
+add a list called navList to navCol
+set navCol width to 280
+
+# ---- helpers ----
+
+define a task called updateCaret:
+    cl = caret line in currentEditor
+    cc = caret column in currentEditor
+    set statusBar text to "Ln " + cl + ", Col " + cc in field 2
+
+define a task called updateTitle:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        set its title to "SEPL Editor - untitled"
+    otherwise:
+        set its title to "SEPL Editor - " + currentFile
+
+define a task called markSaved:
+    set item currentTab in tabSaved to text in currentEditor
+    call updateTitle()
+
+define a task called refreshNav:
+    currentText = text in currentEditor
+    if currentText == lastNavText:
+        return
+    lastNavText = currentText
+    nl = newline()
+    navItems = []
+    navLines = []
+    lineNo = 1
+    for each ln in split(currentText, nl):
+        t = trim(ln)
+        if startsWith(t, "def ") or startsWith(t, "class "):
+            add t to navItems
+            add lineNo to navLines
+        otherwise:
+            if startsWith(t, "define a task called "):
+                fname = substring(t, 22, length(t))
+                if endsWith(fname, ":"):
+                    fname = substring(fname, 1, length(fname) - 1)
+                if fname != "":
+                    add fname to navItems
+                    add lineNo to navLines
+        lineNo = lineNo + 1
+    set navList items to navItems
+
+define a task called addTab:
+    tabCounter = tabCounter + 1
+    tabCount = count(tabFiles) + 1
+    tabName = "tab" + convert tabCounter to text
+    edName = "edit" + convert tabCounter to text
+    add a tab called tabName saying "untitled" to fileTabs
+    add a code editor called edName to tabName
+    set edName theme to "monokai"
+    add "" to tabFiles
+    add "" to tabSaved
+    add edName to tabEditors
+    add tabName to tabNames
+    set fileTabs value to tabCount
+    set fileTabs title to "untitled " + convert tabCount to text
+    currentTab = tabCount
+    currentEditor = edName
+    when edName is textchanged:
+        call refreshNav()
+        if text in currentEditor != item currentTab in tabSaved:
+            set statusBar text to "Modified"
+    when edName is caretmoved:
+        call updateCaret()
+    return tabCount
+
+define a task called doSave:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        call actionSaveAs()
+    otherwise:
+        write text in currentEditor to the file currentFile
+        call markSaved()
+        set statusBar text to "Saved " + currentFile
+
+define a task called actionSaveAs:
+    saveIt = the file to save
+    if saveIt != "":
+        write text in currentEditor to the file saveIt
+        set item currentTab in tabFiles to saveIt
+        set fileTabs title to baseName(saveIt)
+        call markSaved()
+        set statusBar text to "Saved " + saveIt
+        call rememberRecent(saveIt)
+
+define a task called actionRunJIT:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        show a warning saying "Save the file before running it"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        call doSave()
+    set statusBar text to "Running (JIT) " + currentFile + "..."
+    call runJIT(currentFile)
+
+define a task called actionNew:
+    call addTab()
+    set statusBar text to "New tab " + currentTab
+
+define a task called openPath:
+    receive p
+    if p == "":
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+        if answer == "yes":
+            call doSave()
+        if answer == "cancel":
+            return
+    alreadyOpen = indexOf(tabFiles, p)
+    if alreadyOpen > 0:
+        set fileTabs value to alreadyOpen
+        currentTab = alreadyOpen
+        currentEditor = item alreadyOpen in tabEditors
+    otherwise:
+        call addTab()
+    set currentEditor text to read the file p
+    set item currentTab in tabFiles to p
+    set fileTabs title to baseName(p)
+    call markSaved()
+    set statusBar text to "Opened " + p
+    call rememberRecent(p)
+
+define a task called actionOpen:
+    pickedFile = the file to open
+    call openPath(pickedFile)
+
+define a task called openRecentClicked:
+    p = the menu item text
+    call openPath(p)
+
+define a task called buildRecents:
+    clear the menu recentsMenu
+    for each r in recents:
+        if r != "":
+            add a menu item saying r to recentsMenu:
+                call openRecentClicked()
+
+define a task called rememberRecent:
+    receive f
+    if f == "":
+        return
+    updated = [f]
+    for each r in recents:
+        if r != f:
+            add r to updated
+    capped = []
+    j = 1
+    for each r in updated:
+        if j <= 9:
+            add r to capped
+        j = j + 1
+    recents = capped
+    allRecents = ""
+    for each r in recents:
+        allRecents = allRecents + r + newline()
+    write allRecents to the file recentsFile
+    call buildRecents()
+
+define a task called actionRun:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        show a warning saying "Save the file before running it"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        call doSave()
+    set statusBar text to "Running " + currentFile + "..."
+    call runProgram(currentFile)
+
+define a task called actionCloseTab:
+    if count(tabFiles) == 1:
+        set currentEditor text to ""
+        set item 1 in tabFiles to ""
+        set item 1 in tabSaved to ""
+        set fileTabs title to "untitled 1"
+        call markSaved()
+        set statusBar text to "New tab"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+        if answer == "yes":
+            call doSave()
+        if answer == "cancel":
+            return
+    tabName = item currentTab in tabNames
+    closingTab = currentTab
+    newFiles = []
+    newSaved = []
+    newEds = []
+    newNames = []
+    idx = 1
+    for each f in tabFiles:
+        if idx != closingTab:
+            add f to newFiles
+            add item idx in tabSaved to newSaved
+            add item idx in tabEditors to newEds
+            add item idx in tabNames to newNames
+        idx = idx + 1
+    tabFiles = newFiles
+    tabSaved = newSaved
+    tabEditors = newEds
+    tabNames = newNames
+    remove a tab called tabName from fileTabs
+    if closingTab > count(tabFiles):
+        currentTab = count(tabFiles)
+    otherwise:
+        currentTab = closingTab
+    set fileTabs value to currentTab
+    currentEditor = item currentTab in tabEditors
+    call updateTitle()
+    call refreshNav()
+    call updateCaret()
+    set statusBar text to "Closed tab " + tabName
+
+define a task called actionExit:
+    result = guardAllTabsSaved()
+    if result == "cancel":
+        return
+    close the window editorWindow
+
+define a task called guardAllTabsSaved:
+    tabNo = 1
+    for each openFile in tabFiles:
+        exitEditor = item tabNo in tabEditors
+        if openFile != "" and item tabNo in tabSaved != text in exitEditor:
+            answer = ask yes no cancel saying "Tab " + tabNo + " has unsaved changes. Save them?"
+            if answer == "yes":
+                currentTab = tabNo
+                currentEditor = item tabNo in tabEditors
+                set fileTabs value to tabNo
+                call doSave()
+            if answer == "cancel":
+                return "cancel"
+        tabNo = tabNo + 1
+    return "ok"
+
+when editorWindow is closed:
+    result = guardAllTabsSaved()
+    if result == "cancel":
+        cancel the close
+
+# ---- tab switching ----
+
+when fileTabs is changed:
+    if count(tabEditors) == 0:
+        return
+    currentTab = value in fileTabs
+    if currentTab < 1 or currentTab > count(tabEditors):
+        return
+    currentEditor = item currentTab in tabEditors
+    call updateTitle()
+    set statusBar text to "Tab " + currentTab
+    call refreshNav()
+    call updateCaret()
+
+# ---- function navigator ----
+
+when searchFilter is changed:
+    queryText = text in searchFilter
+    filtered = []
+    for each fname in navItems:
+        if queryText == "" or contains(fname, queryText):
+            add fname to filtered
+    set navList items to filtered
+
+when navList is changed:
+    picked = value in navList
+    if picked != "":
+        navIdx = indexOf(navItems, picked)
+        if navIdx > 0 and navIdx <= count(navLines):
+            go to line item navIdx in navLines in currentEditor
+            set statusBar text to "Jumped to " + picked
+
+# ---- find and replace ----
+
+define a task called showFindReplace:
+    create a window called findWindow
+    set its title to "Find and Replace"
+    create a horizontal layout called findRow in findWindow
+    add a label called findLabel to findRow
+    set findLabel caption to "Find what: "
+    add a text box called findBox to findRow
+    create a horizontal layout called replRow in findWindow
+    add a label called replLabel to replRow
+    set replLabel caption to "Replace with: "
+    add a text box called replBox to replRow
+    create a horizontal layout called frRow in findWindow
+    add a button called findNextBtn to frRow
+    set findNextBtn caption to "Find next"
+    add a button called replaceBtn to frRow
+    set replaceBtn caption to "Replace"
+    add a button called replaceAllBtn to frRow
+    set replaceAllBtn caption to "Replace all"
+    add a button called closeFindBtn to frRow
+    set closeFindBtn caption to "Done"
+    autofit the window findWindow
+    when findNextBtn is clicked:
+        needle = text in findBox
+        if needle == "":
+            show a warning saying "Type what to find first"
+        otherwise:
+            at = position(text in currentEditor, needle, findPos + 1)
+            if at > 0:
+                findPos = at
+                go to line lineAt(text in currentEditor, at) in currentEditor
+                set statusBar text to "Found at character " + at
+            otherwise:
+                show an info saying "No more matches"
+    when replaceBtn is clicked:
+        needle = text in findBox
+        if needle != "":
+            at = position(text in currentEditor, needle, findPos + 1)
+            if at > 0:
+                before = substring(text in currentEditor, 1, at - 1)
+                after = substring(text in currentEditor, at + length(needle), length(text in currentEditor))
+                set currentEditor text to before + text in replBox + after
+                set statusBar text to "Replaced"
+                call refreshNav()
+            otherwise:
+                show an info saying "No more matches"
+    when replaceAllBtn is clicked:
+        needle = text in findBox
+        if needle != "":
+            total = count(split(text in currentEditor, needle)) - 1
+            set currentEditor text to replace(text in currentEditor, needle, text in replBox)
+            set statusBar text to "Replaced " + total + " occurrence(s)"
+            call refreshNav()
+    when closeFindBtn is clicked:
+        close the window findWindow
+    show findWindow
+
+# ---- GUI tree and variables windows ----
+
+define a task called gtAfter:
+    receive s
+    receive kw
+    p = position(s, kw, 1)
+    if p == 0:
+        return ""
+    return substring(s, p + length(kw), length(s))
+
+define a task called gtFirstToken:
+    receive s
+    sp = position(s, " ", 1)
+    if sp == 0:
+        return s
+    return substring(s, 1, sp - 1)
+
+define a task called gtSaying:
+    receive t
+    rest = gtAfter(t, "saying ")
+    if rest == "":
+        return ""
+    q1 = position(rest, "\"", 1)
+    if q1 == 0:
+        return gtFirstToken(rest)
+    rest2 = substring(rest, q1 + 1, length(rest))
+    q2 = position(rest2, "\"", 1)
+    if q2 == 0:
+        return rest2
+    return substring(rest2, 1, q2 - 1)
+
+define a task called gtAttach:
+    receive nm
+    receive par
+    receive label
+    bidx = indexOf(gtNames, par)
+    if bidx > 0:
+        targetB = item bidx in gtBranches
+    otherwise:
+        targetB = "gtTree"
+    gtc = count(gtNames) + 1
+    bname = "gtb" + convert gtc to text
+    add nm to gtNames
+    add bname to gtBranches
+    add a branch called bname saying label to targetB
+
+define a task called showGuiTree:
+    create a window called gtWin
+    set its title to "GUI tree"
+    set its size to 460 by 540
+    add a tree called gtTree to gtWin
+    gtNames = []
+    gtBranches = []
+    for each ln in split(text in currentEditor, newline()):
+        t = trim(ln)
+        if t == "" or startsWith(t, "#") or startsWith(t, "Note that"):
+            skip this repetition
+        if startsWith(t, "create a window called "):
+            wname = gtFirstToken(gtAfter(t, "called "))
+            call gtAttach(wname, "", wname)
+            skip this repetition
+        if startsWith(t, "create") and contains(t, " called "):
+            nm = gtFirstToken(gtAfter(t, "called "))
+            par = gtFirstToken(gtAfter(t, " in "))
+            call gtAttach(nm, par, nm)
+            skip this repetition
+        if startsWith(t, "add a ") or startsWith(t, "add an "):
+            if contains(t, " called "):
+                nm = gtFirstToken(gtAfter(t, " called "))
+                par = gtFirstToken(gtAfter(t, " to "))
+                if par == "":
+                    par = gtFirstToken(gtAfter(t, " on "))
+                if endsWith(par, ":"):
+                    par = substring(par, 1, length(par) - 1)
+                call gtAttach(nm, par, nm)
+            otherwise:
+                if contains(t, " saying ") and contains(t, " to "):
+                    par = gtFirstToken(gtAfter(t, " to "))
+                    if endsWith(par, ":"):
+                        par = substring(par, 1, length(par) - 1)
+                    bidx = indexOf(gtNames, par)
+                    if bidx > 0:
+                        tb = item bidx in gtBranches
+                        lbl = gtSaying(t)
+                        add a leaf saying lbl to tb
+        skip this repetition
+
+define a task called showVariables:
+    create a window called gvWin
+    set its title to "Variables"
+    set its size to 380 by 540
+    add a list called gvList to gvWin
+    gvNames = []
+    for each ln in split(text in currentEditor, newline()):
+        t = trim(ln)
+        if t == "" or startsWith(t, "#") or startsWith(t, "Note that"):
+            skip this repetition
+        if startsWith(t, "constant "):
+            nm = gtFirstToken(gtAfter(t, "constant "))
+            skip this repetition
+        if startsWith(t, "for each "):
+            nm = gtFirstToken(gtAfter(t, "each "))
+            skip this repetition
+        if startsWith(t, "receive "):
+            nm = gtFirstToken(gtAfter(t, "receive "))
+            skip this repetition
+        nm = ""
+        eq = position(t, " = ", 1)
+        if eq > 0:
+            cand = trim(substring(t, 1, eq - 1))
+            if not contains(cand, "\"") and not contains(cand, "(") and not contains(cand, " "):
+                nm = cand
+        if nm != "":
+            if indexOf(gvNames, nm) < 1:
+                add nm to gvNames
+    set gvList items to gvNames
+
+# ---- menus ----
+
+add a menu called fileMenu saying "&File"
+add a menu item saying "&New tab" with shortcut "Ctrl+N" to fileMenu:
+    call actionNew()
+add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
+    call actionOpen()
+add a menu item saying "&Save" with shortcut "Ctrl+S" to fileMenu:
+    call doSave()
+add a menu item saying "Save &As..." with shortcut "Ctrl+Shift+S" to fileMenu:
+    call actionSaveAs()
+add a menu separator to fileMenu
+add a submenu called recentsMenu saying "&Recent files" to fileMenu
+call buildRecents()
+add a menu separator to fileMenu
+add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
+    call actionExit()
+
+add a menu called editMenu saying "&Edit"
+add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
+    undo in currentEditor
+add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
+    redo in currentEditor
+add a menu separator to editMenu
+add a menu item saying "Cu&t" with shortcut "Ctrl+X" to editMenu:
+    cut in currentEditor
+add a menu item saying "&Copy" with shortcut "Ctrl+C" to editMenu:
+    copy in currentEditor
+add a menu item saying "&Paste" with shortcut "Ctrl+V" to editMenu:
+    paste in currentEditor
+add a menu item saying "Select &All" with shortcut "Ctrl+A" to editMenu:
+    select all in currentEditor
+add a menu separator to editMenu
+add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
+    call showFindReplace()
+
+add a menu called runMenu saying "&Run"
+add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
+    call actionRun()
+add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
+    call actionRunJIT()
+
+add a menu called viewMenu saying "&View"
+add a menu item saying "&Light theme" to viewMenu:
+    set currentEditor theme to "light"
+add a menu item saying "&Dark theme" to viewMenu:
+    set currentEditor theme to "dark"
+add a menu item saying "&Monokai theme" to viewMenu:
+    set currentEditor theme to "monokai"
+add a menu item saying "&QBasic theme" to viewMenu:
+    set currentEditor theme to "qbasic"
+add a menu separator to viewMenu
+add a menu item saying "&Font: Courier New 12" to viewMenu:
+    set currentEditor font to "Courier New" size 12
+add a menu item saying "Font: C&onsolas 12" to viewMenu:
+    set currentEditor font to "Consolas" size 12
+add a menu item saying "Font: Courier New 1&4" to viewMenu:
+    set currentEditor font to "Courier New" size 14
+add a menu separator to viewMenu
+add a menu item saying "&Python highlighting" to viewMenu:
+    set currentEditor language to "python"
+add a menu item saying "&SEPL highlighting" to viewMenu:
+    set currentEditor language to "sepl"
+add a menu item saying "&Plain text" to viewMenu:
+    set currentEditor language to "plaintext"
+add a menu item saying "&Markdown highlighting" to viewMenu:
+    set currentEditor language to "markdown"
+
+add a menu called helpMenu saying "&Help"
+add a menu item saying "&About" to helpMenu:
+    show an info saying "SEPL Editor Pro\n\nA multi-tab code editor written in SEPL itself.\nPowered by the SEPL GUI API."
+
+# ---- toolbar ----
+
+add a toolbar called mainToolbar on editorWindow
+add a tool called toolNew saying "New" with icon "file" with shortcut "Ctrl+N" to mainToolbar:
+    call actionNew()
+add a tool called toolOpen saying "Open" with icon "open" with shortcut "Ctrl+O" to mainToolbar:
+    call actionOpen()
+add a tool called toolSave saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
+    call doSave()
+add a tool called toolSaveAs saying "Save As" with icon "save-as" to mainToolbar:
+    call actionSaveAs()
+add a tool called toolCloseTab saying "Close Tab" with icon "delete" to mainToolbar:
+    call actionCloseTab()
+add a separator to mainToolbar
+add a tool called toolRun saying "Run" with icon "run" with shortcut "Alt+R" to mainToolbar:
+    call actionRun()
+add a tool called toolRunJIT saying "Run JIT" with icon "run" to mainToolbar:
+    call actionRunJIT()
+add a separator to mainToolbar
+add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
+    call actionExit()
+add a separator to mainToolbar
+add a tool called toolGuiTree saying "GUI tree" with icon "find" to mainToolbar:
+    call showGuiTree()
+add a tool called toolVars saying "Variables" with icon "info" to mainToolbar:
+    call showVariables()
+
+# ---- live indicator and navigator ----
+
+when edit1 is textchanged:
+    call refreshNav()
+    if text in currentEditor != item currentTab in tabSaved:
+        set statusBar text to "Modified"
+
+when edit1 is caretmoved:
+    call updateCaret()
+
+call updateCaret()
+call refreshNav()
+show editorWindow
+run the event loop
