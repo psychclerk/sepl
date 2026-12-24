@@ -911,6 +911,10 @@ class IdeFrame(wx.Frame):
     def __init__(self, path=None):
         super().__init__(None, title="SEPL Visual IDE", size=(1000, 640),
                          style=wx.DEFAULT_FRAME_STYLE | wx.TAB_TRAVERSAL)
+        try:
+            self.SetSize(self.FromDIP((1000, 640)))
+        except Exception:
+            pass
         self.steps = []
         self.selected = None
         self.selected_parent = None
@@ -926,8 +930,26 @@ class IdeFrame(wx.Frame):
         self._record("start", "Program started")
         if path:
             self.open_path(path)
+        if hasattr(wx, "EVT_DPI_CHANGED"):
+            self.Bind(wx.EVT_DPI_CHANGED, self._on_dpi_changed)
         self.Centre()
         self.Show(True)
+
+    def _dip(self, n):
+        try:
+            return self.FromDIP(n)
+        except Exception:
+            return n
+
+    def _on_dpi_changed(self, event):
+        try:
+            self.rebuild()
+        except Exception:
+            pass
+        try:
+            event.Skip()
+        except Exception:
+            pass
 
     # ---- UI construction ----
 
@@ -969,39 +991,41 @@ class IdeFrame(wx.Frame):
                           ("Delete", self.on_delete)):
             b = wx.Button(btnbar, label=label)
             b.Bind(wx.EVT_BUTTON, lambda e, f=fn: f())
-            btnbar.GetSizer().Add(b, 0, wx.ALL, 4)
+            btnbar.GetSizer().Add(b, 0, wx.ALL, self._dip(4))
         vs.Add(btnbar, 0, wx.EXPAND)
 
         split = wx.BoxSizer(wx.HORIZONTAL)
         vs.Add(split, 1, wx.EXPAND)
 
-        self.browser = wx.TreeCtrl(root, size=(260, -1))
-        split.Add(self.browser, 0, wx.EXPAND | wx.ALL, 4)
+        self.browser = wx.TreeCtrl(root, size=(self._dip(260), -1))
+        split.Add(self.browser, 0, wx.EXPAND | wx.ALL, self._dip(4))
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
 
         self.canvas = wx.ScrolledWindow(root)
-        self.canvas.SetScrollRate(10, 10)
+        rate = self._dip(10)
+        self.canvas.SetScrollRate(rate, rate)
         self.canvas.SetBackgroundColour(wx.Colour(250, 250, 250))
         self.canvas.SetSizer(wx.BoxSizer(wx.VERTICAL))
-        split.Add(self.canvas, 1, wx.EXPAND | wx.ALL, 4)
+        split.Add(self.canvas, 1, wx.EXPAND | wx.ALL, self._dip(4))
 
         timerow = wx.Panel(root)
         timerow.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
         tlbl = wx.StaticText(timerow, label="Time Grid:")
-        timerow.GetSizer().Add(tlbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
+        timerow.GetSizer().Add(tlbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
+                               self._dip(8))
         self.timeslider = wx.Slider(timerow, value=0, minValue=0,
                                     maxValue=1, size=(-1, -1))
         timerow.GetSizer().Add(self.timeslider, 1, wx.ALIGN_CENTER_VERTICAL
-                               | wx.ALL, 4)
+                               | wx.ALL, self._dip(4))
         self.timelabel = wx.StaticText(timerow, label="")
         timerow.GetSizer().Add(self.timelabel, 0, wx.ALIGN_CENTER_VERTICAL
-                               | wx.RIGHT, 8)
+                               | wx.RIGHT, self._dip(8))
         self.timeslider.Bind(wx.EVT_SLIDER, self.on_time_slider)
         vs.Add(timerow, 0, wx.EXPAND)
 
         self.status = wx.StaticText(root, label="Ready")
-        vs.Add(self.status, 0, wx.EXPAND | wx.ALL, 4)
+        vs.Add(self.status, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
     def _fill_browser(self):
         self.browser.AddRoot("Components")
@@ -1109,10 +1133,10 @@ class IdeFrame(wx.Frame):
         bg, fg = END_COLOR
         bar = self._make_bar(label if label else "end", bg, fg, depth,
                              selectable=False)
-        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, 2)
+        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
 
     def _make_bar(self, text, bg, fg, depth, selectable=True, step=None):
-        bar = wx.Panel(self.canvas, size=(-1, 28))
+        bar = wx.Panel(self.canvas, size=(-1, self._dip(28)))
         bar.SetBackgroundColour(wx.Colour(bg))
         bar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
         lbl = wx.StaticText(bar, label=("    " * depth) + "  " + text)
@@ -1126,7 +1150,8 @@ class IdeFrame(wx.Frame):
             lbl.SetForegroundColour(wx.Colour(fg))
         except Exception:
             pass
-        bar.GetSizer().Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
+        bar.GetSizer().Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
+                           self._dip(8))
         if selectable and step is not None:
             def on_click(event, s=step):
                 self.select(s)
@@ -1143,7 +1168,7 @@ class IdeFrame(wx.Frame):
             bg = self._shift(bg, 30)
         sizer = self.canvas.GetSizer()
         bar = self._make_bar(_step_label(step), bg, fg, depth, True, step)
-        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, 2)
+        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
 
     def _shift(self, hexcolor, amount):
         try:
@@ -1352,6 +1377,10 @@ class IdeFrame(wx.Frame):
     def on_view_code(self):
         code = steps_to_code(self.steps)
         frame = wx.Frame(None, title="Generated SEPL", size=(640, 480))
+        try:
+            frame.SetSize(frame.FromDIP((640, 480)))
+        except Exception:
+            pass
         frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
         txt = wx.TextCtrl(frame, value=code,
                           style=wx.TE_MULTILINE | wx.TE_READONLY)
@@ -1380,8 +1409,22 @@ class IdeFrame(wx.Frame):
         wx.MessageBox(text, "SEPL Visual IDE", wx.OK | wx.ICON_ERROR)
 
 
+def _enable_windows_dpi_awareness():
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
 def run(args=None):
     args = list(args or [])
+    _enable_windows_dpi_awareness()
     app = wx.App(False)
     frame = IdeFrame(args[0] if args else None)
     app.MainLoop()
