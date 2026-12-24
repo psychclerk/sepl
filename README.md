@@ -1124,6 +1124,8 @@ python sepl.py --ide
   **Insert after** on the toolbar) to add a step. The program appears
   on the right as a **steps tree** — one row per statement, nested to
   show the indentation of blocks (`if`, loops, `when` events, tasks).
+  Each block is a collapsible branch: open or close it with the
+  **+ / -** expander; branches start closed.
 - Double-click a step row to edit it; click to select (or move the
   selection with the **arrow keys**: Up/Down walk the steps, Right
   enters a block, Left goes to the enclosing block, Enter edits).

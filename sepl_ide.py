@@ -1140,7 +1140,9 @@ class IdeFrame(wx.Frame):
                 pass
             self._tree_items = {}
             self._tree_item_steps = {}
+            self._tree_item_parents = {}
             root = tree.AddRoot("Program")
+            self._tree_root = root
 
             def add_all(steps, parent_item):
                 for st in steps:
@@ -1150,19 +1152,29 @@ class IdeFrame(wx.Frame):
                     item = tree.AppendItem(parent_item, label)
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
+                    self._tree_item_parents[item] = parent_item
                     comp = COMPONENTS.get(st.comp, {})
                     if comp.get("block"):
                         add_all(st.children, item)
 
             add_all(self.steps, root)
             try:
-                tree.ExpandAll()
+                tree.Expand(root)
             except Exception:
                 pass
             if self.selected is not None \
                     and id(self.selected) in self._tree_items:
+                item = self._tree_items[id(self.selected)]
+                p = self._tree_item_parents.get(item)
+                while p is not None:
+                    try:
+                        tree.Expand(p)
+                    except Exception:
+                        break
+                    p = self._tree_item_parents.get(p)
                 try:
-                    tree.SelectItem(self._tree_items[id(self.selected)])
+                    tree.SelectItem(item)
+                    tree.EnsureVisible(item)
                 except Exception:
                     pass
         finally:
