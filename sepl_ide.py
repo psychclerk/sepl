@@ -75,10 +75,8 @@ _reg(_c("statusbar", "Program", "Add a statusbar",
                    + (f" with {f['fields']} fields" if f["fields"] else ""))))
 _reg(_c("statusbar_text", "Program", "Set statusbar text",
         [("name", "Statusbar", "statusBar"),
-         ("text", "Text expression", '"Ready"', "expr"),
-         ("field", "Field number (or blank)", "")],
-        lambda f: (f"set {f['name']} text to {f['text']}"
-                   + (f" in field {f['field']}" if f["field"] else ""))))
+         ("text", "Text expression", '"Ready"', "expr")],
+        lambda f: f"set {f['name']} text to {f['text']}"))
 
 _reg(_c("say", "Output", "Say (print) text",
         [("text", "Expression", '"Hello"', "expr")],
@@ -816,10 +814,9 @@ def _imp_set_status_field(node, lines):
     value = expr_text(node.value)
     if value is None:
         return None
-    field = str(node.field) if getattr(node, "field", 1) \
-        and node.field > 1 else ""
-    return Step("statusbar_text", {"name": node.control, "text": value,
-                                   "field": field})
+    if getattr(node, "field", 1) and node.field > 1:
+        value += f" in field {node.field}"
+    return Step("statusbar_text", {"name": node.control, "text": value})
 
 
 def _imp_menu_create(node, lines):
