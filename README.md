@@ -109,6 +109,10 @@ say "Hello"                        # print a line
 say "Important!" in red            # print in color (also: green, blue, yellow,
                                    # cyan, magenta, white, black, gray, and
                                    # bright... versions of each)
+say "Loading..." end with ""       # no newline: next say continues the line
+say " done"                        # prints: Loading... done
+say "3" end with " seconds"        # custom line ending instead of a newline
+say item 1 in fruitList in red end with ""    # options combine
 cls                                # clear the console screen
 ```
 

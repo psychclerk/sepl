@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.55 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.56 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -349,6 +349,7 @@ class ConstantDef(Node):
 class Say(Node):
     value: Node
     color: Optional[str] = None
+    ending: Optional[Node] = None
 
 
 @dataclass
@@ -1232,7 +1233,14 @@ class Parser:
                         and str(self.peek(1).value).lower() in ANSI_COLORS):
                     self.advance()
                     color = self.advance().value
-                return Say(line, expr, color)
+                ending = None
+                if (self.match_keyword("end")
+                        and self.peek(1).type == "KEYWORD"
+                        and str(self.peek(1).value).lower() == "with"):
+                    self.advance()
+                    self.advance()
+                    ending = self.parse_expression()
+                return Say(line, expr, color, ending)
             if kw == "import":
                 return self.parse_import()
             if kw == "from":
@@ -3096,7 +3104,11 @@ class Interpreter:
                 code = ANSI_COLORS.get(node.color)
                 if code is not None:
                     text = f"\033[{code}m{text}\033[0m"
-            self.stdout_fn(text)
+            if node.ending is not None:
+                self.stdout_fn(text, end=self._to_text(self.eval(node.ending, env)),
+                               flush=True)
+            else:
+                self.stdout_fn(text)
             return
         if t is Return:
             val = self.eval(node.value, env) if node.value else None
@@ -3251,7 +3263,11 @@ class Interpreter:
                 code = ANSI_COLORS.get(node.color)
                 if code is not None:
                     text = f"\033[{code}m{text}\033[0m"
-            self.stdout_fn(text)
+            if node.ending is not None:
+                self.stdout_fn(text, end=self._to_text(self.eval(node.ending, env)),
+                               flush=True)
+            else:
+                self.stdout_fn(text)
         elif isinstance(node, Cls):
             self.stdout_fn("\033[2J\033[H", end="", flush=True)
         elif isinstance(node, CloseWindow):
@@ -6648,6 +6664,9 @@ class JITCompiler:
         elif isinstance(node, Say):
             if node.color:
                 self.fallback_x(node)
+            elif node.ending is not None:
+                self.line("print(_jit_to_text(%s), end=_jit_to_text(%s), flush=True)"
+                          % (self.expr(node.value), self.expr(node.ending)))
             else:
                 self.line("print(_jit_to_text(%s))" % self.expr(node.value))
         elif isinstance(node, Cls):
@@ -6977,7 +6996,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.55"
+SEPL_VERSION = "0.4.56"
 
 
 def _main():

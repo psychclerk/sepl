@@ -77,11 +77,15 @@ _reg(_c("statusbar_text", "Program", "Set statusbar text",
         lambda f: f"set {f['name']} text to {f['text']}"))
 
 _reg(_c("say", "Output", "Say (print) text",
-        [("text", "Expression", '"Hello"', "expr")],
-        lambda f: f"say {f['text']}"))
+        [("text", "Expression", '"Hello"', "expr"),
+         ("end", "End with (blank = newline)", "")],
+        lambda f: (f"say {f['text']}"
+                   + (f" end with {f['end']}" if f.get("end") else ""))))
 _reg(_c("say_color", "Output", "Say text in a color",
-        [("text", "Expression", '"Important!"', "expr"), ("color", "Color", "red")],
-        lambda f: f"say {f['text']} in {f['color']}"))
+        [("text", "Expression", '"Important!"', "expr"), ("color", "Color", "red"),
+         ("end", "End with (blank = newline)", "")],
+        lambda f: (f"say {f['text']} in {f['color']}"
+                   + (f" end with {f['end']}" if f.get("end") else ""))))
 _reg(_c("note", "Output", "Note (comment)",
         [("text", "Note text", "explain the program here")],
         lambda f: f"Note that {f['text']}"))
@@ -553,9 +557,16 @@ def _imp_say(node, lines):
     text = expr_text(node.value)
     if text is None:
         return None
+    ending = expr_text(node.ending) if node.ending is not None else None
     if node.color:
-        return Step("say_color", {"text": text, "color": node.color})
-    return Step("say", {"text": text})
+        fields = {"text": text, "color": node.color}
+        if ending is not None:
+            fields["end"] = ending
+        return Step("say_color", fields)
+    fields = {"text": text}
+    if ending is not None:
+        fields["end"] = ending
+    return Step("say", fields)
 
 
 def _imp_assign(node, lines):
