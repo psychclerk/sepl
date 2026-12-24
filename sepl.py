@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.50 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.51 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6313,6 +6313,8 @@ STDLIB = {
     "minimum": lambda a, b: min(a, b),
     "maximum": lambda a, b: max(a, b),
     "squareRoot": lambda x: math.sqrt(x),
+    "integer": lambda x: int(x),
+    "float": lambda x: float(x),
     "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
@@ -6854,7 +6856,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.50"
+SEPL_VERSION = "0.4.51"
 
 
 def _main():
