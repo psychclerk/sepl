@@ -1120,12 +1120,18 @@ python sepl.py --ide
 - The **Components Browser** on the left lists every statement as a
   component, grouped by category (Program, Output, Input, Variables,
   Logic, Tasks, Controls, Layouts, Events, Menus).
-- Double-click a component (or use **Insert after** / **Insert inside**
-  on the toolbar) to add a step. Block components like `if`, loops,
-  `when` events and tasks show their contents as indented colored bars
-  with an **End** marker, like PWCT's time grid.
-- Click a step to select it, then **Edit step** fills its fields
-  through small prompts, or **Up**/**Down**/**Delete** to rearrange.
+- Double-click a component (or use **Insert before** / **Insert inside** /
+  **Insert after** on the toolbar) to add a step. Block components like
+  `if`, loops, `when` events and tasks show their contents as indented
+  colored bars with an **End** marker, like PWCT's time grid.
+- Click a step to select it (or move the selection with the **arrow
+  keys**: Up/Down walk the steps, Right enters a block, Left goes to
+  the enclosing block, Enter edits). The **Steps tree** on the left
+  shows the same program with its indentation levels.
+- **Edit step** opens one dialog with an edit box for every argument
+  the statement takes. Boxes marked *(expression)* take full
+  expressions — a literal like `"Hello"`, a number, or another
+  widget's value like `text in edtName` or `value in agreeBox`.
 - The **Time Grid** slider at the bottom records every change you make
   (add, edit, move, delete, open) with the time it happened. Drag the
   slider to scrub through how the program was built and restore any

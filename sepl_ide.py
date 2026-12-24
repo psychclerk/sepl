@@ -64,8 +64,8 @@ _reg(_c("new_window", "Program", "Create a window",
         [("name", "Window name", "mainWindow")],
         lambda f: f"create a window called {f['name']}"))
 _reg(_c("window_title", "Program", "Set window title (its)",
-        [("text", "Title", "My App")],
-        lambda f: f'set its title to "{f["text"]}"'))
+        [("text", "Title expression", '"My App"', "expr")],
+        lambda f: f"set its title to {f['text']}"))
 _reg(_c("window_size", "Program", "Set window size (its)",
         [("w", "Width", "400"), ("h", "Height", "300")],
         lambda f: f'set its size to {f["w"]} by {f["h"]}'))
@@ -89,58 +89,59 @@ _reg(_c("statusbar", "Program", "Add a statusbar",
          ("win", "Window", "mainWindow")],
         lambda f: f"add a statusbar called {f['name']} on {f['win']}"))
 _reg(_c("statusbar_text", "Program", "Set statusbar text",
-        [("name", "Statusbar", "statusBar"), ("text", "Text", "Ready")],
-        lambda f: f'set {f["name"]} text to "{f["text"]}"'))
+        [("name", "Statusbar", "statusBar"),
+         ("text", "Text expression", '"Ready"', "expr")],
+        lambda f: f"set {f['name']} text to {f['text']}"))
 
 _reg(_c("say", "Output", "Say (print) text",
-        [("text", "Expression", '"Hello"')],
+        [("text", "Expression", '"Hello"', "expr")],
         lambda f: f"say {f['text']}"))
 _reg(_c("say_color", "Output", "Say text in a color",
-        [("text", "Expression", '"Important!"'), ("color", "Color", "red")],
+        [("text", "Expression", '"Important!"', "expr"), ("color", "Color", "red")],
         lambda f: f"say {f['text']} in {f['color']}"))
 _reg(_c("note", "Output", "Note (comment)",
         [("text", "Note text", "explain the program here")],
         lambda f: f"Note that {f['text']}"))
 _reg(_c("show_info", "Output", "Show an info box",
-        [("text", "Message", '"Done"')],
+        [("text", "Message", '"Done"', "expr")],
         lambda f: f'show an info saying {f["text"]}'))
 _reg(_c("show_warning", "Output", "Show a warning box",
-        [("text", "Message", '"Careful"')],
+        [("text", "Message", '"Careful"', "expr")],
         lambda f: f'show a warning saying {f["text"]}'))
 _reg(_c("show_error", "Output", "Show an error box",
-        [("text", "Message", '"Something went wrong"')],
+        [("text", "Message", '"Something went wrong"', "expr")],
         lambda f: f'show an error saying {f["text"]}'))
 
 _reg(_c("ask_text", "Input", "Ask for text",
-        [("var", "Variable", "name"), ("prompt", "Prompt", '"What is your name?"')],
+        [("var", "Variable", "name"), ("prompt", "Prompt expression", '"What is your name?"', "expr")],
         lambda f: f'{f["var"]} = ask {f["prompt"]}'))
 _reg(_c("ask_number", "Input", "Ask for a number",
-        [("var", "Variable", "age"), ("prompt", "Prompt", '"How old are you?"')],
+        [("var", "Variable", "age"), ("prompt", "Prompt expression", '"How old are you?"', "expr")],
         lambda f: f'{f["var"]} = ask for a number saying {f["prompt"]}'))
 
 _reg(_c("assign", "Variables", "Set a variable",
-        [("name", "Variable", "total"), ("value", "Expression", "0")],
+        [("name", "Variable", "total"), ("value", "Expression", "0", "expr")],
         lambda f: f'{f["name"]} = {f["value"]}'))
 _reg(_c("constant", "Variables", "Define a constant",
-        [("value", "Value", "3.14159"), ("name", "Name", "piValue")],
+        [("value", "Value expression", "3.14159", "expr"), ("name", "Name", "piValue")],
         lambda f: f"define {f['value']} as {f['name']}"))
 
-_reg(_c("if", "Logic", "If", [("cond", "Condition", 'name == "Bob"')],
+_reg(_c("if", "Logic", "If", [("cond", "Condition expression", 'name == "Bob"', "expr")],
         lambda f: f"if {f['cond']}:", block=True, end="end if"))
 _reg(_c("otherwise", "Logic", "Otherwise",
         [], lambda f: "otherwise:"))
 _reg(_c("repeat_times", "Logic", "Repeat n times",
-        [("count", "Count", "5")],
+        [("count", "Count expression", "5", "expr")],
         lambda f: f"repeat {f['count']} times:", block=True, end="end repeat"))
 _reg(_c("repeat_while", "Logic", "Repeat while",
-        [("cond", "Condition", "count <= 3")],
+        [("cond", "Condition expression", "count <= 3", "expr")],
         lambda f: f"repeat while {f['cond']}:", block=True, end="end repeat"))
 _reg(_c("repeat_until", "Logic", "Repeat until",
-        [("cond", "Condition", "count == 10")],
+        [("cond", "Condition expression", "count == 10", "expr")],
         lambda f: f"repeat until {f['cond']}:", block=True, end="end repeat"))
 _reg(_c("for_each", "Logic", "For each item",
         [("var", "Item variable", "fruit"),
-         ("collection", "List or dictionary", "fruitList")],
+         ("collection", "List or dictionary expression", "fruitList", "expr")],
         lambda f: f"for each {f['var']} in {f['collection']}:",
         block=True, end="end repeat"))
 _reg(_c("skip", "Logic", "Skip this repetition", [],
@@ -159,10 +160,10 @@ _reg(_c("receive_default", "Tasks", "Receive a parameter with default",
         [("name", "Parameter", "secondNumber"), ("value", "Default", "0")],
         lambda f: f"receive {f['name']} with default value {f['value']}"))
 _reg(_c("return", "Tasks", "Return a value",
-        [("value", "Expression", "total")],
+        [("value", "Expression", "total", "expr")],
         lambda f: f"return {f['value']}"))
 _reg(_c("call_task", "Tasks", "Call a task",
-        [("name", "Task", "doWork"), ("args", "Arguments", "")],
+        [("name", "Task", "doWork"), ("args", "Arguments expression", "", "expr")],
         lambda f: f"call {f['name']}({f['args']})"))
 
 _CTRL_COMPS = [
@@ -202,17 +203,18 @@ _reg(_c("set_font", "Controls", "Set font",
                    + (f" size {f['size']}" if f["size"] else "")
                    + (f" {f['style']}" if f["style"] else ""))))
 _reg(_c("set_caption", "Controls", "Set caption",
-        [("name", "Widget", "lblName"), ("text", "Caption", "Name :")],
-        lambda f: f'set {f["name"]} caption to "{f["text"]}"'))
+        [("name", "Widget", "lblName"),
+         ("text", "Caption expression", '"Name :"', "expr")],
+        lambda f: f"set {f['name']} caption to {f['text']}"))
 _reg(_c("set_text", "Controls", "Set text",
-        [("name", "Widget", "edtName"), ("text", "Expression", '""')],
+        [("name", "Widget", "edtName"), ("text", "Expression", '""', "expr")],
         lambda f: f"set {f['name']} text to {f['text']}"))
 _reg(_c("set_value", "Controls", "Set value",
-        [("name", "Widget", "demoBar"), ("value", "Expression", "50")],
+        [("name", "Widget", "demoBar"), ("value", "Expression", "50", "expr")],
         lambda f: f"set {f['name']} value to {f['value']}"))
 _reg(_c("set_items", "Controls", "Set items",
         [("name", "Widget", "fruitChoice"),
-         ("items", "List", '["Apple", "Banana", "Cherry"]')],
+         ("items", "List expression", '["Apple", "Banana", "Cherry"]', "expr")],
         lambda f: f"set {f['name']} items to {f['items']}"))
 _reg(_c("lv_column", "Controls", "List view: add a column",
         [("label", "Caption", "Item"), ("lv", "List view", "priceList")],
@@ -222,7 +224,7 @@ _reg(_c("lv_column_width", "Controls", "List view: add a column with width",
          ("w", "Width (pixels)", "170")],
         lambda f: f'add a column saying "{f["label"]}" to {f["lv"]} with width {f["w"]}'))
 _reg(_c("lv_row", "Controls", "List view: add a row",
-        [("values", "Values list", '["Apples", "1.20"]'),
+        [("values", "Values list expression", '["Apples", "1.20"]', "expr"),
          ("lv", "List view", "priceList")],
         lambda f: f"add a row with {f['values']} to {f['lv']}"))
 _reg(_c("lv_colwidth", "Controls", "List view: set a column width",
@@ -233,12 +235,14 @@ _reg(_c("lv_gridlines", "Controls", "List view: grid lines on/off",
         [("lv", "List view", "priceList"), ("state", "on or off", "on")],
         lambda f: f"set {f['lv']} grid lines to {f['state']}"))
 _reg(_c("tree_branch", "Controls", "Tree: add a branch",
-        [("name", "Branch name", "fruitsBranch"), ("text", "Caption", "Fruits"),
+        [("name", "Branch name", "fruitsBranch"),
+         ("text", "Caption expression", '"Fruits"', "expr"),
          ("tree", "Tree or branch", "categoryTree")],
-        lambda f: f'add a branch called {f["name"]} saying "{f["text"]}" to {f["tree"]}'))
+        lambda f: f"add a branch called {f['name']} saying {f['text']} to {f['tree']}"))
 _reg(_c("tree_leaf", "Controls", "Tree: add a leaf",
-        [("text", "Caption", "Apple"), ("branch", "Tree or branch", "fruitsBranch")],
-        lambda f: f'add a leaf saying "{f["text"]}" to {f["branch"]}'))
+        [("text", "Caption expression", '"Apple"', "expr"),
+         ("branch", "Tree or branch", "fruitsBranch")],
+        lambda f: f"add a leaf saying {f['text']} to {f['branch']}"))
 
 _reg(_c("vlayout", "Layouts", "Create a vertical layout",
         [("name", "Layout name", "mainCol"), ("parent", "Window or layout", "mainWindow")],
@@ -278,12 +282,14 @@ _reg(_c("when_event", "Events", "When a custom event fires",
         end="end when"))
 
 _reg(_c("menu", "Menus", "Add a menu",
-        [("name", "Menu name", "fileMenu"), ("text", "Menu title", "&File")],
-        lambda f: f'add a menu called {f["name"]} saying "{f["text"]}"'))
+        [("name", "Menu name", "fileMenu"),
+         ("text", "Menu title expression", '"&File"', "expr")],
+        lambda f: f"add a menu called {f['name']} saying {f['text']}"))
 _reg(_c("menu_item", "Menus", "Add a menu item",
-        [("text", "Item title", "&Quit"), ("menu", "Menu", "fileMenu"),
+        [("text", "Item title expression", '"&Quit"', "expr"),
+         ("menu", "Menu", "fileMenu"),
          ("shortcut", "Shortcut (or blank)", "Ctrl+Q")],
-        lambda f: (f'add a menu item saying "{f["text"]}"'
+        lambda f: (f"add a menu item saying {f['text']}"
                    + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
                    + f" to {f['menu']}:"), block=True, end="end menu item"))
 _reg(_c("menu_sep", "Menus", "Add a menu separator",
@@ -605,8 +611,14 @@ def _imp_set_window_property(node, lines):
     if node.prop == "title":
         v = node.value
         if type(v).__name__ == "Literal" and isinstance(v.value, str):
-            return Step("window_title", {"text": v.value})
-        return None
+            return Step("window_title",
+                        {"text": '"' + v.value.replace('\\', '\\\\')
+                         .replace('"', '\\"') + '"'})
+        text = expr_text(v)
+        if text is None:
+            return None
+        return Step("window_title", {"text": text})
+    return None
     if node.prop == "size":
         w, h = node.value
         wv = expr_text(w) if isinstance(w, sepl.Node) else str(w)
@@ -646,7 +658,9 @@ def _imp_add_control(node, lines):
                         "target": node.window_or_layout})]
     if node.control_type == "checkbox" and node.text:
         steps.append(Step("set_caption", {"name": node.name,
-                                          "text": node.text}))
+                                          "text": '"' + node.text
+                                          .replace('\\', '\\\\')
+                                          .replace('"', '\\"') + '"'}))
     return steps
 
 
@@ -682,7 +696,7 @@ def _imp_set_control_property(node, lines):
                 text = items
             return Step(cid, {"name": node.control, "items": text})
         if isinstance(val, str):
-            if cid in ("set_text", "set_value"):
+            if cid in ("set_caption", "set_text", "set_value"):
                 return Step(cid, {"name": node.control,
                                   field: '"' + val.replace('\\', '\\\\')
                                   .replace('"', '\\"') + '"'})
@@ -740,14 +754,23 @@ def _imp_set_status_field(node, lines):
     value = expr_text(node.value)
     if value is None:
         return None
-    text = f"set {node.control} text to {value}"
-    if node.field and node.field > 1:
-        text += f" in field {node.field}"
+    if not node.field or node.field <= 1:
+        return Step("statusbar_text", {"name": node.control, "text": value})
+    text = f"set {node.control} text to {value} in field {node.field}"
     return Step("raw", text=text)
 
 
 def _imp_menu_create(node, lines):
-    label = node.label or node.name
+    label = node.label
+    if label is None:
+        label = node.name
+    if isinstance(label, str):
+        label = '"' + label.replace('\\', '\\\\') \
+            .replace('"', '\\"') + '"'
+    else:
+        label = expr_text(label)
+        if label is None:
+            return None
     return Step("menu", {"name": node.name, "text": label})
 
 
@@ -772,7 +795,9 @@ def _imp_menu_item(node, lines):
         label = expr_text(label)
         if label is None:
             return None
-        label = label.strip('"')
+    else:
+        label = '"' + label.replace('\\', '\\\\') \
+            .replace('"', '\\"') + '"'
     return Step("menu_item", {"text": label, "menu": node.menu,
                               "shortcut": node.shortcut or ""},
                 children=_stmts_to_steps(node.body, lines))
@@ -803,7 +828,7 @@ def _imp_tree_add_branch(node, lines):
     if not name:
         return Step("raw",
                     text=f'add a branch saying {label} to {node.target}')
-    return Step("tree_branch", {"name": name, "text": label.strip('"'),
+    return Step("tree_branch", {"name": name, "text": label,
                                 "tree": node.target})
 
 
@@ -811,7 +836,7 @@ def _imp_tree_add_leaf(node, lines):
     label = expr_text(node.label)
     if label is None:
         return None
-    return Step("tree_leaf", {"text": label.strip('"'), "branch": node.target})
+    return Step("tree_leaf", {"text": label, "branch": node.target})
 
 
 def _imp_bind_event(node, lines):
@@ -925,6 +950,8 @@ class IdeFrame(wx.Frame):
         self.history = []
         self.history_index = -1
         self._restoring = False
+        self._flat = []
+        self._syncing = False
         self._init_menu()
         self._init_ui()
         self._record("start", "Program started")
@@ -932,6 +959,7 @@ class IdeFrame(wx.Frame):
             self.open_path(path)
         if hasattr(wx, "EVT_DPI_CHANGED"):
             self.Bind(wx.EVT_DPI_CHANGED, self._on_dpi_changed)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Centre()
         self.Show(True)
 
@@ -984,8 +1012,9 @@ class IdeFrame(wx.Frame):
         btnbar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
         for label, fn in (("Run", self.on_run),
                           ("Edit step", self.on_edit),
-                          ("Insert inside", lambda: self.on_add(inside=True)),
-                          ("Insert after", lambda: self.on_add(inside=False)),
+                          ("Insert before", lambda: self.on_add(mode="before")),
+                          ("Insert inside", lambda: self.on_add(mode="inside")),
+                          ("Insert after", lambda: self.on_add(mode="after")),
                           ("Up", lambda: self.on_move(-1)),
                           ("Down", lambda: self.on_move(1)),
                           ("Delete", self.on_delete)):
@@ -997,10 +1026,23 @@ class IdeFrame(wx.Frame):
         split = wx.BoxSizer(wx.HORIZONTAL)
         vs.Add(split, 1, wx.EXPAND)
 
-        self.browser = wx.TreeCtrl(root, size=(self._dip(260), -1))
-        split.Add(self.browser, 0, wx.EXPAND | wx.ALL, self._dip(4))
+        leftcol = wx.Panel(root)
+        leftcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        leftcol.GetSizer().Add(wx.StaticText(leftcol, label="Components:"),
+                               0, wx.ALL, self._dip(2))
+        self.browser = wx.TreeCtrl(leftcol, size=(self._dip(260), -1))
+        leftcol.GetSizer().Add(self.browser, 2, wx.EXPAND)
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
+        leftcol.GetSizer().Add(wx.StaticText(leftcol,
+                                             label="Steps (indentation):"),
+                               0, wx.ALL, self._dip(2))
+        self.steps_tree = wx.TreeCtrl(leftcol, size=(self._dip(260), -1))
+        leftcol.GetSizer().Add(self.steps_tree, 3, wx.EXPAND)
+        self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
+                             self.on_steps_tree_select)
+        leftcol.SetMinSize(self._dip((260, -1)))
+        split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
         self.canvas = wx.ScrolledWindow(root)
         rate = self._dip(10)
@@ -1107,17 +1149,75 @@ class IdeFrame(wx.Frame):
         self._all_bars = []
         self._bars = {}
         self._parents = {}
+        self._flat = []
         try:
             sizer.Clear(True)
         except Exception:
             pass
         self._render_steps(self.steps, 0, None)
         self.canvas.Layout()
+        self._rebuild_steps_tree()
         self._update_status()
+
+    def _rebuild_steps_tree(self):
+        tree = getattr(self, "steps_tree", None)
+        if tree is None:
+            return
+        self._syncing = True
+        try:
+            try:
+                tree.DeleteAllItems()
+            except Exception:
+                pass
+            self._tree_items = {}
+            self._tree_item_steps = {}
+            root = tree.AddRoot("Program")
+
+            def add_all(steps, parent_item):
+                for st in steps:
+                    label = _step_label(st)
+                    if len(label) > 60:
+                        label = label[:60] + "..."
+                    item = tree.AppendItem(parent_item, label)
+                    self._tree_items[id(st)] = item
+                    self._tree_item_steps[item] = st
+                    comp = COMPONENTS.get(st.comp, {})
+                    if comp.get("block"):
+                        add_all(st.children, item)
+
+            add_all(self.steps, root)
+            try:
+                tree.ExpandAll()
+            except Exception:
+                pass
+            if self.selected is not None \
+                    and id(self.selected) in self._tree_items:
+                try:
+                    tree.SelectItem(self._tree_items[id(self.selected)])
+                except Exception:
+                    pass
+        finally:
+            self._syncing = False
+
+    def on_steps_tree_select(self, event):
+        if self._syncing:
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        try:
+            item = event.GetItem()
+        except Exception:
+            return
+        step = getattr(self, "_tree_item_steps", {}).get(item)
+        if step is not None and step is not self.selected:
+            self.select(step)
 
     def _render_steps(self, steps, depth, parent, block_depth=None):
         for step in steps:
             self._parents[id(step)] = (parent, steps)
+            self._flat.append(step)
             eff = depth
             if step.comp == "otherwise" and block_depth is not None:
                 eff = block_depth
@@ -1135,14 +1235,17 @@ class IdeFrame(wx.Frame):
                              selectable=False)
         sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
 
-    def _make_bar(self, text, bg, fg, depth, selectable=True, step=None):
+    def _make_bar(self, text, bg, fg, depth, selectable=True, step=None,
+                  bold=False):
         bar = wx.Panel(self.canvas, size=(-1, self._dip(28)))
         bar.SetBackgroundColour(wx.Colour(bg))
         bar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
-        lbl = wx.StaticText(bar, label=("    " * depth) + "  " + text)
+        lbl = wx.StaticText(bar, label=(("    " * depth) + "  ") + text)
         try:
             f = lbl.GetFont()
             f.SetPointSize(10)
+            if bold:
+                f.SetWeight(wx.BOLD)
             lbl.SetFont(f)
         except Exception:
             pass
@@ -1164,10 +1267,12 @@ class IdeFrame(wx.Frame):
     def _render_bar(self, step, depth):
         comp = COMPONENTS.get(step.comp, {})
         bg, fg = CAT_COLORS.get(comp.get("cat", "Raw"), ("#9E9E9E", "#FFFFFF"))
-        if step is self.selected:
-            bg = self._shift(bg, 30)
+        selected = step is self.selected
+        if selected:
+            bg = self._shift(bg, 70)
         sizer = self.canvas.GetSizer()
-        bar = self._make_bar(_step_label(step), bg, fg, depth, True, step)
+        label = (" > " if selected else "") + _step_label(step)
+        bar = self._make_bar(label, bg, fg, depth, True, step, bold=selected)
         sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
 
     def _shift(self, hexcolor, amount):
@@ -1205,31 +1310,107 @@ class IdeFrame(wx.Frame):
 
     # ---- editing operations ----
 
-    def on_add(self, comp_id=None, inside=False):
+    def on_add(self, comp_id=None, inside=False, mode=""):
         if comp_id is None:
             comp_id = getattr(self, "_pending_comp", None)
         if comp_id is None:
             return
-        step = Step(comp_id, {k: d for k, _p, d in
+        if inside and not mode:
+            mode = "inside"
+        if not mode:
+            mode = "after"
+        step = Step(comp_id, {f[0]: f[2] for f in
                               COMPONENTS[comp_id]["fields"]})
-        target_list, index = self._insert_point(inside)
+        target_list, index = self._insert_point(mode)
         target_list.insert(index, step)
         self.selected = step
         self.rebuild()
         self._record("add", f"Added {_step_label(step)[:60]}")
 
-    def _insert_point(self, inside):
+    def _insert_point(self, mode="after"):
         sel = self.selected
         if sel is None:
             return self.steps, len(self.steps)
         _parent, siblings = self._parents.get(id(sel), (None, self.steps))
         comp = COMPONENTS.get(sel.comp, {})
-        if inside and comp.get("block"):
+        if mode == "inside" and comp.get("block"):
             return sel.children, 0
         if sel.comp == "otherwise":
-            _p2, sibs2 = self._parents.get(id(sel), (None, []))
-            return sibs2, sibs2.index(sel) + 1
+            return siblings, siblings.index(sel) + 1
+        if mode == "before":
+            return siblings, siblings.index(sel)
         return siblings, siblings.index(sel) + 1
+
+    # ---- keyboard navigation ----
+
+    def _nav(self, delta):
+        flat = self._flat
+        if not flat:
+            return
+        idx = None
+        for i, s in enumerate(flat):
+            if s is self.selected:
+                idx = i
+                break
+        if idx is None:
+            self.select(flat[0])
+            return
+        self.select(flat[(idx + delta) % len(flat)])
+
+    def _nav_out(self):
+        if self.selected is None:
+            return
+        parent = self._parents.get(id(self.selected), (None, None))[0]
+        if parent is not None:
+            self.select(parent)
+
+    def _nav_in(self):
+        sel = self.selected
+        if sel is None:
+            return
+        comp = COMPONENTS.get(sel.comp, {})
+        if comp.get("block") and sel.children:
+            self.select(sel.children[0])
+
+    def _on_key(self, event):
+        try:
+            key = event.GetKeyCode()
+        except Exception:
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        if key not in (wx.WXK_UP, wx.WXK_DOWN, wx.WXK_LEFT, wx.WXK_RIGHT,
+                       wx.WXK_RETURN):
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        focus = None
+        try:
+            focus = wx.Window.FindFocus()
+        except Exception:
+            pass
+        if focus is not None and type(focus).__name__ in (
+                "TextCtrl", "TreeCtrl", "ComboBox", "Slider", "SpinCtrl",
+                "StyledTextCtrl", "Button", "CheckBox", "Choice"):
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        if key == wx.WXK_UP:
+            self._nav(-1)
+        elif key == wx.WXK_DOWN:
+            self._nav(1)
+        elif key == wx.WXK_LEFT:
+            self._nav_out()
+        elif key == wx.WXK_RIGHT:
+            self._nav_in()
+        elif key == wx.WXK_RETURN:
+            self.on_edit()
 
     def on_edit(self):
         step = self.selected
@@ -1245,13 +1426,76 @@ class IdeFrame(wx.Frame):
         comp = COMPONENTS.get(step.comp)
         if comp is None:
             return
-        for key, prompt, _default in comp["fields"]:
-            value = self._prompt_line(prompt, step.fields.get(key, ""))
-            if value is None:
-                return
-            step.fields[key] = value
+        values = None
+        if hasattr(wx, "Dialog"):
+            try:
+                values = self._edit_form(comp, step)
+            except Exception:
+                values = None
+        if values is self._EDIT_CANCELLED:
+            return
+        if values is None:
+            values = {}
+            for f in comp["fields"]:
+                value = self._prompt_line(f[1], step.fields.get(f[0], f[2]))
+                if value is None:
+                    return
+                values[f[0]] = value
+        step.fields.update(values)
         self.rebuild()
         self._record("edit", f"Edited {_step_label(step)[:55]}")
+
+    _EDIT_CANCELLED = object()
+
+    def _edit_form(self, comp, step):
+        dlg = wx.Dialog(None, title=comp["label"], size=(560, -1))
+        try:
+            dlg.SetSize(dlg.FromDIP((560, -1)))
+        except Exception:
+            pass
+        outer = wx.BoxSizer(wx.VERTICAL)
+        grid = wx.FlexGridSizer(0, 2, 6, 8)
+        try:
+            grid.AddGrowableCol(1)
+        except Exception:
+            pass
+        ctrls = {}
+        for f in comp["fields"]:
+            key, prompt, default = f[0], f[1], f[2]
+            kind = f[3] if len(f) > 3 else "str"
+            label = prompt + ("  (expression)" if kind == "expr" else "")
+            grid.Add(wx.StaticText(dlg, label=label), 0,
+                     wx.ALIGN_CENTER_VERTICAL)
+            tc = wx.TextCtrl(dlg, value=str(step.fields.get(key, default)))
+            grid.Add(tc, 1, wx.EXPAND)
+            ctrls[key] = tc
+        outer.Add(grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP,
+                  self._dip(12))
+        outer.Add(wx.StaticText(dlg, label=(
+            "Expression boxes accept literals like \"Hello\", numbers,"
+            " and widget values like text in edtName or"
+            " value in agreeBox.")), 0, wx.ALL, self._dip(12))
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        ok_btn = wx.Button(dlg, wx.ID_OK, label="OK")
+        try:
+            ok_btn.SetDefault()
+        except Exception:
+            pass
+        cancel_btn = wx.Button(dlg, wx.ID_CANCEL, label="Cancel")
+        btns.Add(ok_btn, 0, wx.RIGHT, self._dip(6))
+        btns.Add(cancel_btn, 0)
+        outer.Add(btns, 0, wx.ALIGN_RIGHT | wx.ALL, self._dip(10))
+        dlg.SetSizer(outer)
+        dlg.CentreOnScreen()
+        result = dlg.ShowModal()
+        values = {k: tc.GetValue() for k, tc in ctrls.items()}
+        try:
+            dlg.Destroy()
+        except Exception:
+            pass
+        if result != wx.ID_OK:
+            return self._EDIT_CANCELLED
+        return values
 
     def _prompt_line(self, prompt, value):
         dlg = wx.TextEntryDialog(None, prompt, "SEPL Visual IDE", str(value))
@@ -1298,7 +1542,7 @@ class IdeFrame(wx.Frame):
         except Exception:
             comp_id = None
         if comp_id:
-            self.on_add(comp_id=comp_id, inside=False)
+            self.on_add(comp_id=comp_id, mode="after")
 
     # ---- file operations ----
 
