@@ -65,6 +65,19 @@ _reg(_c("run_loop", "Program", "Run the event loop",
 _reg(_c("close_window", "Program", "Close a window",
         [("win", "Window", "mainWindow")],
         lambda f: f"close the window {f['win']}"))
+_reg(_c("autofit", "Program", "Autofit a window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"autofit the window {f['win']}"))
+_reg(_c("cancel_close", "Events", "Cancel the window close",
+        [], lambda f: "cancel the close"))
+_reg(_c("write_file", "Files", "Write to a file",
+        [("value", "Content expression", '"hello"', "expr"),
+         ("path", "File path expression", '"note.txt"', "expr")],
+        lambda f: f"write {f['value']} to the file {f['path']}"))
+_reg(_c("append_file", "Files", "Append to a file",
+        [("value", "Content expression", '"more"', "expr"),
+         ("path", "File path expression", '"note.txt"', "expr")],
+        lambda f: f"append {f['value']} to the file {f['path']}"))
 _reg(_c("statusbar", "Program", "Add a statusbar",
         [("name", "Statusbar name", "statusBar"),
          ("win", "Window", "mainWindow"),
@@ -105,10 +118,28 @@ _reg(_c("ask_text", "Input", "Ask for text",
 _reg(_c("ask_number", "Input", "Ask for a number",
         [("var", "Variable", "age"), ("prompt", "Prompt expression", '"How old are you?"', "expr")],
         lambda f: f'{f["var"]} = ask for a number saying {f["prompt"]}'))
+_ASK_DLG = {"yesnocancel": "ask yes no cancel saying",
+            "okcancel": "ask ok cancel saying",
+            "retrycancel": "ask retry cancel saying"}
+_reg(_c("ask_dialog", "Input", "Ask with a dialog (yes/no/cancel...)",
+        [("var", "Variable", "answer"), ("kind", "yesnocancel, okcancel or retrycancel", "yesnocancel"),
+         ("prompt", "Prompt expression", '"Save the changes?"', "expr")],
+        lambda f: f'{f["var"]} = {_ASK_DLG.get(f["kind"], _ASK_DLG["yesnocancel"])} {f["prompt"]}'))
+_reg(_c("file_dialog", "Input", "Pick a file with a dialog",
+        [("var", "Variable", "pickedFile"), ("kind", "open or save", "open")],
+        lambda f: f'{f["var"]} = the file to {f["kind"]}'))
 
 _reg(_c("assign", "Variables", "Set a variable",
         [("name", "Variable", "total"), ("value", "Expression", "0", "expr")],
         lambda f: f'{f["name"]} = {f["value"]}'))
+_reg(_c("list_add", "Variables", "Add to a list",
+        [("value", "Value expression", '"new item"', "expr"),
+         ("name", "List", "fruitList")],
+        lambda f: f"add {f['value']} to {f['name']}"))
+_reg(_c("list_set_item", "Variables", "Set a list item",
+        [("name", "List", "fruitList"), ("index", "Index expression", "1", "expr"),
+         ("value", "Value expression", '"apple"', "expr")],
+        lambda f: f"set item {f['index']} in {f['name']} to {f['value']}"))
 _reg(_c("constant", "Variables", "Define a constant",
         [("value", "Value expression", "3.14159", "expr"), ("name", "Name", "piValue")],
         lambda f: f"define {f['value']} as {f['name']}"))
@@ -210,6 +241,19 @@ _reg(_c("set_items", "Controls", "Set items",
         [("name", "Widget", "fruitChoice"),
          ("items", "List expression", '["Apple", "Banana", "Cherry"]', "expr")],
         lambda f: f"set {f['name']} items to {f['items']}"))
+_reg(_c("set_prop", "Controls", "Set a property",
+        [("name", "Widget", "currentEditor"), ("prop", "Property", "theme"),
+         ("value", "Value expression", '"dark"', "expr")],
+        lambda f: f"set {f['name']} {f['prop']} to {f['value']}"))
+_reg(_c("edit_op", "Controls", "Editor edit operation",
+        [("op", "undo, redo, cut, copy, paste or select all", "undo"),
+         ("widget", "Editor", "currentEditor")],
+        lambda f: (f"select all in {f['widget']}" if f["op"] == "selectall"
+                   else f"{f['op']} in {f['widget']}")))
+_reg(_c("goto_line", "Controls", "Go to a line in an editor",
+        [("line", "Line expression", "5", "expr"),
+         ("control", "Editor", "currentEditor")],
+        lambda f: f"go to line {f['line']} in {f['control']}"))
 _reg(_c("lv_column", "Controls", "List view: add a column",
         [("label", "Caption", "Item"), ("lv", "List view", "priceList")],
         lambda f: f'add a column saying "{f["label"]}" to {f["lv"]}'))
@@ -299,6 +343,12 @@ _reg(_c("menu_sub", "Menus", "Add a submenu",
 _reg(_c("menu_sep", "Menus", "Add a menu separator",
         [("menu", "Menu", "fileMenu")],
         lambda f: f"add a menu separator to {f['menu']}"))
+_reg(_c("clear_menu", "Menus", "Clear a menu",
+        [("name", "Menu", "recentsMenu")],
+        lambda f: f"clear the menu {f['name']}"))
+_reg(_c("menu_item_text", "Menus", "The clicked menu item's text",
+        [("var", "Variable", "picked")],
+        lambda f: f'{f["var"]} = the menu item text'))
 _reg(_c("toolbar", "Menus", "Add a toolbar",
         [("name", "Toolbar name", "mainToolbar"), ("win", "Window", "mainWindow")],
         lambda f: f"add a toolbar called {f['name']} on {f['win']}"))
@@ -436,11 +486,18 @@ def expr_text(node):
                 return None
             return f"read the file {p}"
         if cls == "CallExpr":
+            if getattr(node, "kwargs", None):
+                return None
             parts = [expr_text(a) for a in node.args]
             if any(p is None for p in parts):
                 return None
             prefix = f"{node.module}." if getattr(node, "module", None) else ""
             return f"{prefix}{node.name}({', '.join(parts)})"
+        if cls == "Convert":
+            v = expr_text(node.value)
+            if v is None:
+                return None
+            return f"convert {v} to {node.target_type}"
     except Exception:
         return None
     return None
@@ -577,6 +634,19 @@ def _imp_assign(node, lines):
         name = target
     else:
         return None
+    vkind = type(node.value).__name__
+    if vkind in ("YesNoCancelDialog", "OkCancelDialog", "RetryCancelDialog"):
+        kind = {"YesNoCancelDialog": "yesnocancel", "OkCancelDialog": "okcancel",
+                "RetryCancelDialog": "retrycancel"}[vkind]
+        prompt = expr_text(node.value.prompt)
+        if prompt is None:
+            return None
+        return Step("ask_dialog", {"var": name, "kind": kind, "prompt": prompt})
+    if vkind in ("FileOpenDialog", "FileSaveDialog"):
+        kind = "open" if vkind == "FileOpenDialog" else "save"
+        return Step("file_dialog", {"var": name, "kind": kind})
+    if vkind == "MenuLabelText":
+        return Step("menu_item_text", {"var": name})
     value = expr_text(node.value)
     if value is None:
         return None
@@ -591,6 +661,59 @@ def _imp_ask(node, lines):
     if node.typed == "number":
         return Step("ask_number", {"var": var, "prompt": prompt})
     return Step("ask_text", {"var": var, "prompt": prompt})
+
+
+def _imp_list_add(node, lines):
+    value = expr_text(node.value)
+    if value is None:
+        return None
+    return Step("list_add", {"value": value, "name": node.list_var})
+
+
+def _imp_list_set_item(node, lines):
+    index = expr_text(node.index)
+    value = expr_text(node.value)
+    if index is None or value is None:
+        return None
+    return Step("list_set_item", {"name": node.list_var, "index": index,
+                                  "value": value})
+
+
+def _imp_file_write(node, lines):
+    value = expr_text(node.value)
+    path = expr_text(node.path)
+    if value is None or path is None:
+        return None
+    return Step("write_file", {"value": value, "path": path})
+
+
+def _imp_file_append(node, lines):
+    value = expr_text(node.value)
+    path = expr_text(node.path)
+    if value is None or path is None:
+        return None
+    return Step("append_file", {"value": value, "path": path})
+
+
+def _imp_goto_line(node, lines):
+    line = expr_text(node.line_node)
+    if line is None:
+        return None
+    return Step("goto_line", {"line": line, "control": node.control})
+
+
+def _imp_menu_clear(node, lines):
+    return Step("clear_menu", {"name": node.menu})
+
+
+def _imp_autofit(node, lines):
+    if not node.window:
+        return None
+    return Step("autofit", {"win": node.window})
+
+
+def _imp_edit_op(node, lines):
+    return Step("edit_op", {"op": node.op, "widget": node.widget})
 
 
 def _imp_if(node, lines):
@@ -776,7 +899,11 @@ def _imp_set_control_property(node, lines):
         return Step("lv_gridlines", {"lv": node.control, "state": state})
     entry = _PROP_COMPS.get(node.prop)
     if entry is None:
-        return None
+        value = expr_text(node.value)
+        if value is None:
+            return None
+        return Step("set_prop", {"name": node.control, "prop": node.prop,
+                                 "value": value})
     cid, field = entry
     v = node.value
     if type(v).__name__ == "Literal":
@@ -1019,6 +1146,13 @@ _IMPORTERS = {
     "BindEvent": _imp_bind_event, "WhenClicked": _imp_when_clicked,
     "WhenChanged": _imp_when_changed, "WhenEntered": _imp_when_entered,
     "RunEventLoop": _imp_run_event_loop,
+    "ListAdd": _imp_list_add, "ListSetItem": _imp_list_set_item,
+    "FileWrite": _imp_file_write, "FileAppend": _imp_file_append,
+    "GotoLine": _imp_goto_line, "MenuClear": _imp_menu_clear,
+    "AutofitWindow": _imp_autofit, "EditorEditOp": _imp_edit_op,
+    "Skip": lambda node, lines: Step("skip"),
+    "StopLoop": lambda node, lines: Step("stop"),
+    "CancelClose": lambda node, lines: Step("cancel_close"),
 }
 
 

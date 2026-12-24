@@ -829,7 +829,7 @@ Notes:
 | File | What it is |
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
-| `examples/test.se` | The regression suite (114 checks); run it after any change |
+| `examples/test.se` | The regression suite (180+ checks); run it after any change |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
 | `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
 | `examples/editor1.se` | SEPL Editor Pro plus **GUI tree** and **Variables** toolbar tools that analyze the edited file |
@@ -845,7 +845,8 @@ python sepl.py examples/editor.se
 
 It has multiple tabs, themes, syntax highlighting, a function navigator,
 find & replace, recents, and can run your programs (with or without the
-JIT) from its toolbar.
+JIT) from its toolbar — each run opens its own new CLI window so the
+editor's terminal stays clean (Windows).
 
 ---
 
@@ -853,6 +854,11 @@ JIT) from its toolbar.
 
 - Reserved words that cannot be variable names include `items`, `text`
   and `query`.
+- Some keywords do double duty and stay usable as variable names:
+  `number`, `text`, `first`, `last`, `keys` and `values` mean their
+  special form only when the signature words follow (`number of items
+  in listX`, `first item in listX`, `text in aWidget`) — otherwise
+  they are read as ordinary variables.
 - List and dictionary counting starts at **1**, and `indexOf` gives `0`
   when something is not found.
 - Strings do not process `\n` — use `newline()`.
@@ -1166,11 +1172,12 @@ python sepl.py --ide
 (or `python sepl_ide.py [file.se]`).
 
 - The **Components Browser** on the left lists every statement as a
-  component, grouped by category (Program, Output, Input, Variables,
-  Logic, Tasks, Controls, Layouts, Events, Menus).
-- Double-click a component (or use **Insert before** / **Insert inside** /
-  **Insert after** on the toolbar) to add a step. The program appears
-  on the right as a **steps tree** — one row per statement, nested to
+  component, grouped by category (Program, Output, Input, Files,
+  Variables, Logic, Tasks, Controls, Layouts, Events, Menus). The
+  panes are separated by draggable splitter sashes.
+- Double-click a component (or use **Insert before** / **Insert after**
+  on the toolbar) to add a step. The program appears in the middle as
+  a **steps tree** — one row per statement, nested to
   show the indentation of blocks (`if`, loops, `when` events, tasks).
   Each block is a collapsible branch: open or close it with the
   **+ / -** expander; branches start closed.
@@ -1184,9 +1191,16 @@ python sepl.py --ide
   the statement takes. Boxes marked *(expression)* take full
   expressions — a literal like `"Hello"`, a number, or another
   widget's value like `text in edtName` or `value in agreeBox`.
+- The right column has two navigators. **Functions:** lists every task
+  in the program — click one to jump to it. **GUI elements:** shows
+  the program's windows as top-level items with their sub-elements as
+  children.
+- **Code view** (toolbar button, or **Program > View generated SEPL**)
+  shows the SEPL code the steps produce; the status bar shows the file
+  name, step count, current selection, and its line number in the
+  generated code.
 - **Program > Run** runs the generated program with the SEPL
-  interpreter; **Program > View generated SEPL** shows the SEPL code
-  the steps produce.
+  interpreter.
 - **File > Open** loads an existing `.se` file and shows it as steps.
   Statements the IDE knows become editable components; anything else
   is kept as a raw gray step and preserved verbatim.
