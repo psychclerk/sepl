@@ -286,6 +286,12 @@ _reg(_c("menu_item", "Menus", "Add a menu item",
         lambda f: (f"add a menu item saying {f['text']}"
                    + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
                    + f" to {f['menu']}:"), block=True, end="end menu item"))
+_reg(_c("menu_sub", "Menus", "Add a submenu",
+        [("name", "Submenu name", "recentsMenu"),
+         ("text", "Submenu title expression", '"&Recent files"', "expr"),
+         ("menu", "Parent menu", "fileMenu")],
+        lambda f: (f"add a submenu called {f['name']} saying {f['text']}"
+                   f" to {f['menu']}")))
 _reg(_c("menu_sep", "Menus", "Add a menu separator",
         [("menu", "Menu", "fileMenu")],
         lambda f: f"add a menu separator to {f['menu']}"))
@@ -831,6 +837,19 @@ def _imp_menu_create(node, lines):
     return Step("menu", {"name": node.name, "text": label})
 
 
+def _imp_add_submenu(node, lines):
+    label = node.label
+    if isinstance(label, str):
+        label = '"' + label.replace('\\', '\\\\') \
+            .replace('"', '\\"') + '"'
+    else:
+        label = expr_text(label)
+        if label is None:
+            return None
+    return Step("menu_sub", {"name": node.name, "text": label,
+                             "menu": node.menu})
+
+
 def _imp_menu_separator(node, lines):
     return Step("menu_sep", {"menu": node.menu})
 
@@ -955,7 +974,7 @@ _IMPORTERS = {
     "CreateStatusbar": _imp_create_statusbar,
     "SetStatusField": _imp_set_status_field,
     "MenuCreate": _imp_menu_create, "MenuItemDef": _imp_menu_item,
-    "MenuSeparator": _imp_menu_separator,
+    "MenuSeparator": _imp_menu_separator, "AddSubmenu": _imp_add_submenu,
     "CreateToolbar": _imp_create_toolbar, "AddTool": _imp_add_tool,
     "ListAddColumn": _imp_list_add_column, "ListAddRow": _imp_list_add_row,
     "ListSetColumnWidth": _imp_list_set_col_width,
@@ -1076,6 +1095,7 @@ class IdeFrame(wx.Frame):
                           ("Insert after", lambda: self.on_add(mode="after")),
                           ("Add blank line",
                            lambda: self.on_add(comp_id="raw", mode="after")),
+                          ("Toggle tree", self.on_toggle_tree),
                           ("Up", lambda: self.on_move(-1)),
                           ("Down", lambda: self.on_move(1)),
                           ("Indent", self.on_indent),
@@ -1105,7 +1125,8 @@ class IdeFrame(wx.Frame):
         rightcol.GetSizer().Add(wx.StaticText(rightcol,
                                               label="Steps (indentation):"),
                                 0, wx.ALL, self._dip(2))
-        self.steps_tree = wx.TreeCtrl(rightcol)
+        self.steps_tree = wx.TreeCtrl(rightcol,
+                                      style=wx.TR_HAS_BUTTONS)
         rightcol.GetSizer().Add(self.steps_tree, 1, wx.EXPAND | wx.ALL,
                                 self._dip(2))
         self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
@@ -1119,14 +1140,15 @@ class IdeFrame(wx.Frame):
         navcol.GetSizer().Add(wx.StaticText(navcol, label="Functions:"),
                               0, wx.ALL, self._dip(2))
         self.func_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1),
-                                     style=wx.TR_HIDE_ROOT)
+                                     style=wx.TR_HIDE_ROOT
+                                     | wx.TR_HAS_BUTTONS)
         navcol.GetSizer().Add(self.func_tree, 1, wx.EXPAND)
         self.func_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                             self.on_func_tree_select)
         navcol.GetSizer().Add(wx.StaticText(navcol, label="GUI elements:"),
                               0, wx.ALL, self._dip(2))
         self.gui_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1),
-                                    style=wx.TR_HIDE_ROOT)
+                                    style=wx.TR_HIDE_ROOT | wx.TR_HAS_BUTTONS)
         navcol.GetSizer().Add(self.gui_tree, 2, wx.EXPAND)
         self.gui_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                            self.on_gui_tree_select)
@@ -1193,7 +1215,7 @@ class IdeFrame(wx.Frame):
         set(_ADD_PHRASES.values()) | {
             "new_window", "vlayout", "hlayout", "gridlayout", "tablayout",
             "add_tab", "add_heading", "add_separator", "statusbar",
-            "toolbar", "menu", "menu_item", "tool",
+            "toolbar", "menu", "menu_sub", "menu_item", "tool",
             "tree_branch", "tree_leaf",
         }
     )
@@ -1208,11 +1230,20 @@ class IdeFrame(wx.Frame):
         "statusbar": lambda f: f.get("win") or "",
         "toolbar": lambda f: f.get("win") or "",
         "menu": lambda f: f.get("win") or "",
+        "menu_sub": lambda f: f.get("menu") or "",
         "menu_item": lambda f: f.get("menu") or "",
         "tool": lambda f: f.get("toolbar") or "",
         "tree_branch": lambda f: f.get("tree") or "",
         "tree_leaf": lambda f: f.get("branch") or "",
     }
+
+    @staticmethod
+    def _gui_display_name(st):
+        name = st.fields.get("name", "")
+        if not name and st.comp == "menu_item":
+            text = st.fields.get("text", "")
+            name = text.strip('"') or "menu_item"
+        return name or st.comp
 
     def _rebuild_gui_tree(self):
         tree = getattr(self, "gui_tree", None)
@@ -1254,21 +1285,21 @@ class IdeFrame(wx.Frame):
                     if entry[3] or entry[1] != parent_name:
                         continue
                     entry[3] = True
-                    name, _p, st = entry[0], entry[1], entry[2]
-                    label = f"{name} ({st.comp})" if name \
-                        else f"({st.comp})"
+                    st = entry[2]
+                    name = self._gui_display_name(st)
+                    label = f"{name} ({st.comp})"
                     item = tree.AppendItem(parent_item, label)
                     self._gui_items[id(st)] = item
                     self._gui_item_steps[item] = st
-                    attach_all(name, item)
+                    attach_all(entry[0], item)
 
             attach_all("", root)
             for entry in entries:
                 if not entry[3]:
                     entry[3] = True
-                    name, _p, st = entry[0], entry[1], entry[2]
-                    label = f"{name} ({st.comp})" if name \
-                        else f"({st.comp})"
+                    st = entry[2]
+                    name = self._gui_display_name(st)
+                    label = f"{name} ({st.comp})"
                     item = tree.AppendItem(root, label)
                     self._gui_items[id(st)] = item
                     self._gui_item_steps[item] = st
@@ -1630,6 +1661,23 @@ class IdeFrame(wx.Frame):
             except Exception:
                 pass
         return None
+
+    def on_toggle_tree(self):
+        self._trees_expanded = not getattr(self, "_trees_expanded", False)
+        for tree in (self.steps_tree, self.gui_tree):
+            try:
+                if self._trees_expanded:
+                    tree.ExpandAll()
+                else:
+                    tree.CollapseAll()
+            except Exception:
+                pass
+        try:
+            self.steps_tree.Expand(self._tree_root)
+        except Exception:
+            pass
+        self.status.SetLabel("Tree expanded" if self._trees_expanded
+                             else "Tree collapsed")
 
     def on_delete(self):
         step = self.selected
