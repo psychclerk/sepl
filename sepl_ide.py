@@ -1003,44 +1003,6 @@ def import_source(source):
 # --------------------------------------------------------------------------
 # The IDE window
 # --------------------------------------------------------------------------
-def _assign_step_lines(steps, counter, indent=0):
-    mapping = {}
-    for step in steps:
-        comp = COMPONENTS.get(step.comp)
-        mapping[id(step)] = counter[0]
-        if step.comp == "raw":
-            counter[0] += 1
-            if step.children:
-                mapping.update(_assign_step_lines(step.children, counter,
-                                                  indent + 1))
-        elif comp is None:
-            if step.text.strip():
-                counter[0] += 1
-        elif step.comp == "if":
-            counter[0] += 1
-            split = None
-            for i, child in enumerate(step.children):
-                if child.comp == "otherwise":
-                    split = i
-                    break
-            if split is None:
-                mapping.update(_assign_step_lines(step.children, counter,
-                                                  indent + 1))
-            else:
-                mapping.update(_assign_step_lines(step.children[:split],
-                                                  counter, indent + 1))
-                mapping[id(step.children[split])] = counter[0]
-                counter[0] += 1
-                mapping.update(_assign_step_lines(step.children[split + 1:],
-                                                  counter, indent + 1))
-        else:
-            counter[0] += 1
-            if comp.get("block"):
-                mapping.update(_assign_step_lines(step.children, counter,
-                                                  indent + 1))
-    return mapping
-
-
 def _step_label(step):
     if step.comp == "raw":
         return step.text
@@ -1175,12 +1137,6 @@ class IdeFrame(wx.Frame):
                                 0, wx.ALL, self._dip(2))
         self.steps_tree = wx.TreeCtrl(rightcol,
                                       style=wx.TR_HAS_BUTTONS)
-        try:
-            f = wx.Font(self._dip(9), wx.FONTFAMILY_TELETYPE,
-                        wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-            self.steps_tree.SetFont(f)
-        except Exception:
-            pass
         rightcol.GetSizer().Add(self.steps_tree, 1, wx.EXPAND | wx.ALL,
                                 self._dip(2))
         self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
@@ -1414,17 +1370,11 @@ class IdeFrame(wx.Frame):
             root = tree.AddRoot("Program")
             self._tree_root = root
 
-            counter = [1]
-            line_map = _assign_step_lines(self.steps, counter)
-            num_w = max(3, len(str(counter[0] - 1)))
-
             def add_all(steps, parent_item):
                 for st in steps:
                     label = _step_label(st)
                     if len(label) > 60:
                         label = label[:60] + "..."
-                    label = (str(line_map.get(id(st), "")).rjust(num_w)
-                             + "  " + label)
                     item = tree.AppendItem(parent_item, label)
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
