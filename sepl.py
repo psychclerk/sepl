@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.51 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.52 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6330,6 +6330,13 @@ STDLIB = {
     "position": lambda s, sub, start=0: str(s).find(sub, max(0, int(start) - 1)) + 1,
     "substring": lambda s, start, count: str(s)[max(0, int(start) - 1):max(0, int(start) - 1) + int(count)],
     "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
+    "join": lambda lst, sep: str(sep).join(str(x) for x in lst),
+    "reverseText": lambda s: str(s)[::-1],
+    "repeated": lambda s, n: str(s) * max(0, int(n)),
+    "leftOf": lambda s, sub: (str(s).split(str(sub))[0]
+                              if str(sub) in str(s) else ""),
+    "rightOf": lambda s, sub: (str(s).split(str(sub), 1)[1]
+                               if str(sub) in str(s) else ""),
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     "runProgram": lambda p: execute_file(p, restore_cwd=True),
     "runJIT": lambda p: jit_execute_file(p),
@@ -6342,6 +6349,9 @@ STDLIB = {
     "today": lambda: datetime.date.today().isoformat(),
     "currentTime": lambda: datetime.datetime.now().isoformat(),
     "addDays": lambda d, n: (datetime.date.fromisoformat(d) + datetime.timedelta(days=n)).isoformat(),
+    "weekday": lambda d: datetime.date.fromisoformat(str(d)).strftime("%A"),
+    "daysBetween": lambda d1, d2: (datetime.date.fromisoformat(str(d2))
+                                   - datetime.date.fromisoformat(str(d1))).days,
     # files
     "readFile": lambda p: open(p, "r", encoding="utf-8").read(),
     "writeFile": lambda p, c: (open(p, "w", encoding="utf-8").write(c), None)[1],
@@ -6856,7 +6866,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.51"
+SEPL_VERSION = "0.4.52"
 
 
 def _main():
