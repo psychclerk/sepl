@@ -257,6 +257,12 @@ reverseText("hello")      # "olleh"
 repeated("ab", 3)         # "ababab"
 leftOf("2026-12-22", "-")   # "2026" (before first match, "" if absent)
 rightOf("2026-12-22", "-")  # "12-22" (after first match, "" if absent)
+padLeft("7", 3, "0")        # "007"   padRight("7", 3)  # "7  "
+countOf("hello", "l")       # 2       occurrences of a substring
+chars("abc")                # ["a", "b", "c"]
+charCode("A")               # 65      character(65)     # "A"
+titleCase("hi there")       # "Hi There"
+lines("a" + newline() + "b")    # ["a", "b"]
 ```
 
 ---
@@ -269,13 +275,28 @@ round(3.7)          # 4
 integer(3.9)        # 3   (float to whole number, truncates toward zero)
 float(7)            # 7.0 (whole number to decimal)
 string(42)          # "42"  (any value to text; true/false/nothing included)
+typeOf(x)           # "number", "text", "boolean", "list", "dictionary", "nothing"
+isNumber(x)         # true/false     isText(x)    isDictionary(x)    isNothing(x)
 minimum(3, 9)       # 3
 maximum(3, 9)       # 9
 squareRoot(144)     # 12.0
+floor(3.7)          # 3    (round down)     ceiling(3.2)   # 4  (round up)
+truncate(-3.7)      # -3   (toward zero)    clamp(15, 10, 20)  # 15 (limit to range)
+sum([1, 2, 3])      # 6
+average([1, 2, 3])  # 2.0
+minimumOf([5, 2, 9])    # 2
+maximumOf([5, 2, 9])    # 9
+randomInteger(1, 6)     # a whole number from 1 to 6
+randomDecimal(0, 1)     # a decimal between 0 and 1
+randomFrom(["a", "b"])  # a random item from a list
 
 today()             # "2026-12-22"
 currentTime()       # "2026-12-22T16:20:33.123456"
 addDays(today(), 7) # one week later
+addMonths("2026-01-31", 1)  # "2026-02-28" (clamped to month length)
+addYears("2024-02-29", 1)   # "2025-02-28"
+startOfMonth("2026-12-22")  # "2026-12-01"
+daysInMonth("2026-02")      # 28   (accepts "2026-02-15" too)
 weekday(today())    # "Monday" ... "Sunday"
 daysBetween("2026-12-01", "2026-12-22")  # 21
 
@@ -317,6 +338,14 @@ removeDirectory("docs")
 currentDirectory()
 changeDirectory("docs")
 baseName("/home/me/note.txt")   # "note.txt"
+
+osName()                      # "windows" | "linux" | "mac"
+homeDir()                     # "C:\Users\me"
+tempDir()                     # system temp folder
+pathJoin(homeDir(), "note.txt")   # os-specific path separator
+commandArgs()                 # list of arguments after the program file
+openInBrowser("https://example.com")
+
 ```
 
 ---

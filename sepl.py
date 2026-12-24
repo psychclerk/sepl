@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.53 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.54 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -14,6 +14,9 @@ import datetime
 import importlib
 import sqlite3
 import shutil
+import random
+import tempfile
+import webbrowser
 from dataclasses import dataclass, field
 from typing import Any, Optional, List, Dict, Tuple
 try:
@@ -5846,6 +5849,11 @@ class Interpreter:
                     return val
                 elif node.target_type == "text":
                     return self._to_text(val)
+                elif node.target_type == "decimal":
+                    return float(val)
+                elif node.target_type == "whole":
+                    return int(float(val)) if isinstance(val, str) \
+                        else int(val)
                 elif node.target_type == "boolean":
                     if isinstance(val, str):
                         if val.lower() in ("true", "yes", "1"):
@@ -6306,6 +6314,52 @@ SEPL_KEYWORDS = ("if otherwise repeat times while until each in skip stop define
                  "receive return call say set add remove create true false nothing "
                  "and or not list dictionary show close when bind window")
 
+def _sepl_type(val):
+    if val is None:
+        return "nothing"
+    if isinstance(val, bool):
+        return "boolean"
+    if isinstance(val, (int, float)):
+        return "number"
+    if isinstance(val, str):
+        return "text"
+    if isinstance(val, list):
+        return "list"
+    if isinstance(val, dict):
+        return "dictionary"
+    return "object"
+
+
+def _add_months(d, n):
+    d = datetime.date.fromisoformat(str(d))
+    n = int(n)
+    total = d.year * 12 + (d.month - 1) + n
+    y, m0 = divmod(total, 12)
+    m = m0 + 1
+    leap = (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0))
+    mdays = [31, 29 if leap else 28, 31, 30, 31, 30,
+             31, 31, 30, 31, 30, 31][m - 1]
+    return datetime.date(y, m, min(d.day, mdays)).isoformat()
+
+
+def _days_in_month(d):
+    s = str(d)[:7]
+    y, m = int(s[:4]), int(s[5:7])
+    if m == 12:
+        nxt = datetime.date(y + 1, 1, 1)
+    else:
+        nxt = datetime.date(y, m + 1, 1)
+    return (nxt - datetime.date(y, m, 1)).days
+
+
+def _command_args():
+    argv = sys.argv[1:]
+    for i, a in enumerate(argv):
+        if a.endswith(".se") or a.endswith(".sepl"):
+            return argv[i + 1:]
+    return []
+
+
 def _sepl_text(val):
     if val is None:
         return "nothing"
@@ -6323,6 +6377,13 @@ STDLIB = {
     "squareRoot": lambda x: math.sqrt(x),
     "integer": lambda x: int(x),
     "float": lambda x: float(x),
+    "floor": lambda x: math.floor(x),
+    "ceiling": lambda x: math.ceil(x),
+    "truncate": lambda x: int(x),
+    "clamp": lambda x, lo, hi: max(min(x, hi), lo),
+    "randomInteger": lambda lo, hi: random.randint(int(lo), int(hi)),
+    "randomDecimal": lambda: random.random(),
+    "randomFrom": lambda lst: random.choice(lst),
     "string": _sepl_text,
     "clock": lambda: time.time(),
     # text
@@ -6346,6 +6407,15 @@ STDLIB = {
                               if str(sub) in str(s) else ""),
     "rightOf": lambda s, sub: (str(s).split(str(sub), 1)[1]
                                if str(sub) in str(s) else ""),
+    "padLeft": lambda s, n, ch=" ": str(s).rjust(int(n), (ch or " ")[0]),
+    "padRight": lambda s, n, ch=" ": str(s).ljust(int(n), (ch or " ")[0]),
+    "countOf": lambda s, sub: str(s).count(str(sub)),
+    "chars": lambda s: list(str(s)),
+    "charCode": lambda s: ord(str(s)[0]),
+    "character": lambda n: chr(int(n)),
+    "titleCase": lambda s: " ".join(w[:1].upper() + w[1:].lower()
+                                    for w in str(s).split()),
+    "lines": lambda s: str(s).split("\n"),
     "indexOf": lambda lst, v: (lst.index(v) + 1) if v in lst else 0,
     "runProgram": lambda p: execute_file(p, restore_cwd=True),
     "runJIT": lambda p: jit_execute_file(p),
@@ -6354,6 +6424,17 @@ STDLIB = {
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],
     "count": lambda lst: len(lst),
+    "sum": lambda lst: sum(lst),
+    "average": lambda lst: sum(lst) / len(lst),
+    "minimumOf": lambda lst: min(lst),
+    "maximumOf": lambda lst: max(lst),
+    "typeOf": _sepl_type,
+    "isNumber": lambda x: isinstance(x, (int, float))
+               and not isinstance(x, bool),
+    "isText": lambda x: isinstance(x, str),
+    "isList": lambda x: isinstance(x, list),
+    "isDictionary": lambda x: isinstance(x, dict),
+    "isNothing": lambda x: x is None,
     # dates
     "today": lambda: datetime.date.today().isoformat(),
     "currentTime": lambda: datetime.datetime.now().isoformat(),
@@ -6361,6 +6442,11 @@ STDLIB = {
     "weekday": lambda d: datetime.date.fromisoformat(str(d)).strftime("%A"),
     "daysBetween": lambda d1, d2: (datetime.date.fromisoformat(str(d2))
                                    - datetime.date.fromisoformat(str(d1))).days,
+    "addMonths": _add_months,
+    "addYears": lambda d, n: _add_months(d, int(n) * 12),
+    "startOfMonth": lambda d: datetime.date.fromisoformat(str(d))
+                    .replace(day=1).isoformat(),
+    "daysInMonth": _days_in_month,
     # files
     "readFile": lambda p: open(p, "r", encoding="utf-8").read(),
     "writeFile": lambda p, c: (open(p, "w", encoding="utf-8").write(c), None)[1],
@@ -6369,6 +6455,14 @@ STDLIB = {
     "wait": lambda s: time.sleep(s),
     "exit": lambda code=0: sys.exit(code),
     "getEnvironment": lambda name: os.environ.get(name, ""),
+    "osName": lambda: ("windows" if sys.platform.startswith("win")
+                       else "mac" if sys.platform == "darwin"
+                       else "linux"),
+    "homeDir": lambda: os.path.expanduser("~"),
+    "tempDir": lambda: tempfile.gettempdir(),
+    "pathJoin": lambda *parts: os.path.join(*[str(p) for p in parts]),
+    "commandArgs": _command_args,
+    "openInBrowser": lambda url: webbrowser.open(str(url)),
     # directory
     "listDirectory": _list_directory,
     "makeDirectory": _make_directory,
@@ -6875,7 +6969,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.53"
+SEPL_VERSION = "0.4.54"
 
 
 def _main():
