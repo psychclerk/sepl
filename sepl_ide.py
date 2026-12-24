@@ -1105,18 +1105,10 @@ class IdeFrame(wx.Frame):
             btnbar.GetSizer().Add(b, 0, wx.ALL, self._dip(4))
         vs.Add(btnbar, 0, wx.EXPAND)
 
-        self.splitter1 = wx.SplitterWindow(root)
-        self.splitter2 = wx.SplitterWindow(self.splitter1)
-        splitter1 = self.splitter1
-        splitter2 = self.splitter2
-        try:
-            splitter1.SetMinimumPaneSize(self._dip(60))
-            splitter2.SetMinimumPaneSize(self._dip(60))
-        except Exception:
-            pass
-        vs.Add(splitter1, 1, wx.EXPAND)
+        split = wx.BoxSizer(wx.HORIZONTAL)
+        vs.Add(split, 1, wx.EXPAND)
 
-        leftcol = wx.Panel(splitter1)
+        leftcol = wx.Panel(root)
         leftcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         leftcol.GetSizer().Add(wx.StaticText(leftcol, label="Components:"),
                                0, wx.ALL, self._dip(2))
@@ -1124,13 +1116,10 @@ class IdeFrame(wx.Frame):
         leftcol.GetSizer().Add(self.browser, 1, wx.EXPAND)
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
-        splitter1.SplitVertically(leftcol, splitter2)
-        try:
-            splitter1.SetSashPosition(self._dip(180))
-        except Exception:
-            pass
+        leftcol.SetMinSize(self._dip((180, -1)))
+        split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
-        rightcol = wx.Panel(splitter2)
+        rightcol = wx.Panel(root)
         rightcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         rightcol.GetSizer().Add(wx.StaticText(rightcol,
                                               label="Steps (indentation):"),
@@ -1143,8 +1132,9 @@ class IdeFrame(wx.Frame):
                              self.on_steps_tree_select)
         self.steps_tree.Bind(wx.EVT_TREE_ITEM_ACTIVATED,
                              self.on_steps_tree_activate)
+        split.Add(rightcol, 1, wx.EXPAND | wx.ALL, self._dip(4))
 
-        navcol = wx.Panel(splitter2)
+        navcol = wx.Panel(root)
         navcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         navcol.GetSizer().Add(wx.StaticText(navcol, label="Functions:"),
                               0, wx.ALL, self._dip(2))
@@ -1162,12 +1152,8 @@ class IdeFrame(wx.Frame):
         navcol.GetSizer().Add(self.gui_tree, 2, wx.EXPAND)
         self.gui_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
                            self.on_gui_tree_select)
-
-        splitter2.SplitVertically(rightcol, navcol)
-        try:
-            splitter2.SetSashPosition(self._dip(380))
-        except Exception:
-            pass
+        navcol.SetMinSize(self._dip((190, -1)))
+        split.Add(navcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
         self.status = wx.StaticText(root, label="Ready")
         vs.Add(self.status, 0, wx.EXPAND | wx.ALL, self._dip(4))
