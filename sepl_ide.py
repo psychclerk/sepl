@@ -43,9 +43,6 @@ CAT_COLORS = {
     "Raw":      ("#9E9E9E", "#FFFFFF"),
 }
 
-END_COLOR = ("#5A5A5A", "#FFFFFF")
-
-
 def _c(cid, cat, label, fields, gen, block=False, end=""):
     return {"id": cid, "cat": cat, "label": label, "fields": fields,
             "gen": gen, "block": block, "end": end}
@@ -944,8 +941,6 @@ class IdeFrame(wx.Frame):
         self.selected = None
         self.selected_parent = None
         self.path = path
-        self._bars = {}
-        self._all_bars = []
         self._parents = {}
         self.history = []
         self.history_index = -1
@@ -1031,25 +1026,23 @@ class IdeFrame(wx.Frame):
         leftcol.GetSizer().Add(wx.StaticText(leftcol, label="Components:"),
                                0, wx.ALL, self._dip(2))
         self.browser = wx.TreeCtrl(leftcol, size=(self._dip(260), -1))
-        leftcol.GetSizer().Add(self.browser, 2, wx.EXPAND)
+        leftcol.GetSizer().Add(self.browser, 1, wx.EXPAND)
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
-        leftcol.GetSizer().Add(wx.StaticText(leftcol,
-                                             label="Steps (indentation):"),
-                               0, wx.ALL, self._dip(2))
-        self.steps_tree = wx.TreeCtrl(leftcol, size=(self._dip(260), -1))
-        leftcol.GetSizer().Add(self.steps_tree, 3, wx.EXPAND)
-        self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
-                             self.on_steps_tree_select)
         leftcol.SetMinSize(self._dip((260, -1)))
         split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
-        self.canvas = wx.ScrolledWindow(root)
-        rate = self._dip(10)
-        self.canvas.SetScrollRate(rate, rate)
-        self.canvas.SetBackgroundColour(wx.Colour(250, 250, 250))
-        self.canvas.SetSizer(wx.BoxSizer(wx.VERTICAL))
-        split.Add(self.canvas, 1, wx.EXPAND | wx.ALL, self._dip(4))
+        rightcol = wx.Panel(root)
+        rightcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        rightcol.GetSizer().Add(wx.StaticText(rightcol,
+                                              label="Steps (indentation):"),
+                                0, wx.ALL, self._dip(2))
+        self.steps_tree = wx.TreeCtrl(rightcol)
+        rightcol.GetSizer().Add(self.steps_tree, 1, wx.EXPAND | wx.ALL,
+                                self._dip(2))
+        self.steps_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
+                             self.on_steps_tree_select)
+        split.Add(rightcol, 1, wx.EXPAND | wx.ALL, self._dip(4))
 
         timerow = wx.Panel(root)
         timerow.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
@@ -1140,22 +1133,9 @@ class IdeFrame(wx.Frame):
     # ---- steps rendering ----
 
     def rebuild(self):
-        sizer = self.canvas.GetSizer()
-        for child in self._all_bars:
-            try:
-                child.Destroy()
-            except Exception:
-                pass
-        self._all_bars = []
-        self._bars = {}
         self._parents = {}
         self._flat = []
-        try:
-            sizer.Clear(True)
-        except Exception:
-            pass
-        self._render_steps(self.steps, 0, None)
-        self.canvas.Layout()
+        self._walk_steps(self.steps, 0, None)
         self._rebuild_steps_tree()
         self._update_status()
 
@@ -1182,6 +1162,13 @@ class IdeFrame(wx.Frame):
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
                     comp = COMPONENTS.get(st.comp, {})
+                    bg, fg = CAT_COLORS.get(comp.get("cat", "Raw"),
+                                            ("#9E9E9E", "#FFFFFF"))
+                    try:
+                        tree.SetItemBackgroundColour(item, bg)
+                        tree.SetItemTextColour(item, fg)
+                    except Exception:
+                        pass
                     if comp.get("block"):
                         add_all(st.children, item)
 
@@ -1214,75 +1201,14 @@ class IdeFrame(wx.Frame):
         if step is not None and step is not self.selected:
             self.select(step)
 
-    def _render_steps(self, steps, depth, parent, block_depth=None):
+    def _walk_steps(self, steps, depth, parent, block_depth=None):
         for step in steps:
             self._parents[id(step)] = (parent, steps)
             self._flat.append(step)
-            eff = depth
-            if step.comp == "otherwise" and block_depth is not None:
-                eff = block_depth
-            self._render_bar(step, eff)
             comp = COMPONENTS.get(step.comp, {})
             if comp.get("block"):
-                self._render_steps(step.children, depth + 1, step,
-                                   block_depth=depth)
-                self._render_end(comp.get("end", "end"), depth)
-
-    def _render_end(self, label, depth):
-        sizer = self.canvas.GetSizer()
-        bg, fg = END_COLOR
-        bar = self._make_bar(label if label else "end", bg, fg, depth,
-                             selectable=False)
-        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
-
-    def _make_bar(self, text, bg, fg, depth, selectable=True, step=None,
-                  bold=False):
-        bar = wx.Panel(self.canvas, size=(-1, self._dip(28)))
-        bar.SetBackgroundColour(wx.Colour(bg))
-        bar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
-        lbl = wx.StaticText(bar, label=(("    " * depth) + "  ") + text)
-        try:
-            f = lbl.GetFont()
-            f.SetPointSize(10)
-            if bold:
-                f.SetWeight(wx.BOLD)
-            lbl.SetFont(f)
-        except Exception:
-            pass
-        try:
-            lbl.SetForegroundColour(wx.Colour(fg))
-        except Exception:
-            pass
-        bar.GetSizer().Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
-                           self._dip(8))
-        if selectable and step is not None:
-            def on_click(event, s=step):
-                self.select(s)
-            bar.Bind(wx.EVT_LEFT_DOWN, on_click)
-            lbl.Bind(wx.EVT_LEFT_DOWN, on_click)
-            self._bars[id(step)] = bar
-        self._all_bars.append(bar)
-        return bar
-
-    def _render_bar(self, step, depth):
-        comp = COMPONENTS.get(step.comp, {})
-        bg, fg = CAT_COLORS.get(comp.get("cat", "Raw"), ("#9E9E9E", "#FFFFFF"))
-        selected = step is self.selected
-        if selected:
-            bg = self._shift(bg, 70)
-        sizer = self.canvas.GetSizer()
-        label = (" > " if selected else "") + _step_label(step)
-        bar = self._make_bar(label, bg, fg, depth, True, step, bold=selected)
-        sizer.Add(bar, 0, wx.ALIGN_LEFT | wx.TOP, self._dip(2))
-
-    def _shift(self, hexcolor, amount):
-        try:
-            r = int(hexcolor[1:3], 16) + amount
-            g = int(hexcolor[3:5], 16) + amount
-            b = int(hexcolor[5:7], 16) + amount
-            return "#%02X%02X%02X" % (min(r, 255), min(g, 255), min(b, 255))
-        except Exception:
-            return hexcolor
+                self._walk_steps(step.children, depth + 1, step,
+                                 block_depth=depth)
 
     def select(self, step):
         self.selected = step
