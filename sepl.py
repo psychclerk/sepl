@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.57 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.58 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -2848,7 +2848,10 @@ class Parser:
             self.consume_keyword("in")
             cname = self.expect_name().value
             return ReadCaret(line, cname, part)
-        if tok.type == "KEYWORD" and tok.value == "text":
+        if (tok.type == "KEYWORD" and tok.value == "text"
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in"
+                and not (self.peek(2).type == "IDENT"
+                         and str(self.peek(2).value).lower() in ANSI_COLORS)):
             self.advance()
             self.consume_keyword("in")
             cname = self.expect("IDENT").value
@@ -2865,12 +2868,20 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadSelection(line, cname)
-        if tok.type == "KEYWORD" and tok.value == "first":
+        if (tok.type == "KEYWORD" and tok.value == "first"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "item"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "in"):
             self.advance()
             self.consume_keyword("item", "in")
             target = self.parse_primary()
             return ListFirst(line, target)
-        if tok.type == "KEYWORD" and tok.value == "last":
+        if (tok.type == "KEYWORD" and tok.value == "last"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "item"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "in"):
             self.advance()
             self.consume_keyword("item", "in")
             target = self.parse_primary()
@@ -2891,7 +2902,8 @@ class Parser:
             self.pos = save
             self.advance()  # consume `item`
             return Identifier(line, "item")
-        if tok.type == "KEYWORD" and tok.value == "number":
+        if (tok.type == "KEYWORD" and tok.value == "number"
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "of"):
             self.advance()
             self.consume_keyword("of")
             if (self.peek().type in ("IDENT", "KEYWORD")
@@ -2911,12 +2923,14 @@ class Parser:
             return OpenDatabase(line, path, var)
         if tok.type == "KEYWORD" and tok.value == "find":
             return self.parse_find()
-        if tok.type == "KEYWORD" and tok.value == "keys":
+        if (tok.type == "KEYWORD" and tok.value == "keys"
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "of"):
             self.advance()
             self.consume_keyword("of")
             var = self.expect("IDENT").value
             return DictKeys(line, var)
-        if tok.type == "KEYWORD" and tok.value == "values":
+        if (tok.type == "KEYWORD" and tok.value == "values"
+                and self.peek(1).type == "KEYWORD" and self.peek(1).value == "of"):
             self.advance()
             self.consume_keyword("of")
             var = self.expect("IDENT").value
@@ -6996,7 +7010,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.57"
+SEPL_VERSION = "0.4.58"
 
 
 def _main():
