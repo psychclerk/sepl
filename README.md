@@ -252,6 +252,11 @@ startsWith("hello", "he") # true
 endsWith("hello", "lo")   # true
 position("hello", "l")    # 3 (first match, 0 if absent)
 substring("hello", 2, 3)  # "ell" (start, how many)
+join(["a", "b", "c"], "-")          # "a-b-c" (inverse of split)
+reverseText("hello")      # "olleh"
+repeated("ab", 3)         # "ababab"
+leftOf("2026-12-22", "-")   # "2026" (before first match, "" if absent)
+rightOf("2026-12-22", "-")  # "12-22" (after first match, "" if absent)
 ```
 
 ---
@@ -270,6 +275,8 @@ squareRoot(144)     # 12.0
 today()             # "2026-12-22"
 currentTime()       # "2026-12-22T16:20:33.123456"
 addDays(today(), 7) # one week later
+weekday(today())    # "Monday" ... "Sunday"
+daysBetween("2026-12-01", "2026-12-22")  # 21
 
 startTime = clock()
 ... do work ...
