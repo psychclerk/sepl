@@ -1101,11 +1101,11 @@ class IdeFrame(wx.Frame):
         leftcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
         leftcol.GetSizer().Add(wx.StaticText(leftcol, label="Components:"),
                                0, wx.ALL, self._dip(2))
-        self.browser = wx.TreeCtrl(leftcol, size=(self._dip(260), -1))
+        self.browser = wx.TreeCtrl(leftcol, size=(self._dip(180), -1))
         leftcol.GetSizer().Add(self.browser, 1, wx.EXPAND)
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
-        leftcol.SetMinSize(self._dip((260, -1)))
+        leftcol.SetMinSize(self._dip((180, -1)))
         split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
         rightcol = wx.Panel(root)
@@ -1121,6 +1121,23 @@ class IdeFrame(wx.Frame):
         self.steps_tree.Bind(wx.EVT_TREE_ITEM_ACTIVATED,
                              self.on_steps_tree_activate)
         split.Add(rightcol, 1, wx.EXPAND | wx.ALL, self._dip(4))
+
+        navcol = wx.Panel(root)
+        navcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        navcol.GetSizer().Add(wx.StaticText(navcol, label="Functions:"),
+                              0, wx.ALL, self._dip(2))
+        self.func_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1))
+        navcol.GetSizer().Add(self.func_tree, 1, wx.EXPAND)
+        self.func_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
+                            self.on_func_tree_select)
+        navcol.GetSizer().Add(wx.StaticText(navcol, label="GUI elements:"),
+                              0, wx.ALL, self._dip(2))
+        self.gui_tree = wx.TreeCtrl(navcol, size=(self._dip(200), -1))
+        navcol.GetSizer().Add(self.gui_tree, 2, wx.EXPAND)
+        self.gui_tree.Bind(wx.EVT_TREE_SEL_CHANGED,
+                           self.on_gui_tree_select)
+        navcol.SetMinSize(self._dip((190, -1)))
+        split.Add(navcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
         timerow = wx.Panel(root)
         timerow.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
@@ -1215,7 +1232,135 @@ class IdeFrame(wx.Frame):
         self._flat = []
         self._walk_steps(self.steps, 0, None)
         self._rebuild_steps_tree()
+        self._rebuild_func_tree()
+        self._rebuild_gui_tree()
         self._update_status()
+
+    # ---- function and GUI-element navigation ----
+
+    def _rebuild_func_tree(self):
+        tree = getattr(self, "func_tree", None)
+        if tree is None:
+            return
+        self._syncing = True
+        try:
+            try:
+                tree.DeleteAllItems()
+            except Exception:
+                pass
+            self._func_items = {}
+            self._func_item_steps = {}
+            root = tree.AddRoot("Functions")
+            for st in self._flat:
+                if st.comp == "task_def":
+                    label = st.fields.get("name", "?")
+                    item = tree.AppendItem(root, label)
+                    self._func_items[id(st)] = item
+                    self._func_item_steps[item] = st
+        finally:
+            self._syncing = False
+
+    _GUI_PARENTS = {
+        "new_window": lambda f: None,
+        "vlayout": lambda f: f.get("parent") or "",
+        "hlayout": lambda f: f.get("parent") or "",
+        "gridlayout": lambda f: f.get("parent") or "",
+        "tablayout": lambda f: f.get("parent") or "",
+        "add_tab": lambda f: f.get("tabs") or "",
+        "statusbar": lambda f: f.get("win") or "",
+        "toolbar": lambda f: f.get("win") or "",
+        "menu": lambda f: f.get("win") or "",
+        "menu_item": lambda f: f.get("menu") or "",
+        "tool": lambda f: f.get("toolbar") or "",
+        "tree_branch": lambda f: f.get("tree") or "",
+        "tree_leaf": lambda f: f.get("branch") or "",
+    }
+
+    def _rebuild_gui_tree(self):
+        tree = getattr(self, "gui_tree", None)
+        if tree is None:
+            return
+        self._syncing = True
+        try:
+            try:
+                tree.DeleteAllItems()
+            except Exception:
+                pass
+            self._gui_items = {}
+            self._gui_item_steps = {}
+
+            entries = []
+            for st in self._flat:
+                comp = COMPONENTS.get(st.comp, {})
+                if st.comp in self._GUI_PARENTS:
+                    parent = self._GUI_PARENTS[st.comp](st.fields) or ""
+                    name = st.fields.get("name", "") or st.comp
+                    entries.append([name, parent, st, False])
+                elif comp.get("cat") == "Controls" \
+                        and st.comp not in ("lv_column", "lv_column_width",
+                                            "lv_row", "lv_colwidth",
+                                            "lv_gridlines"):
+                    name = st.fields.get("name", "") or st.comp
+                    entries.append([name, st.fields.get("target", ""),
+                                    st, False])
+
+            root = tree.AddRoot("GUI elements")
+
+            def attach_all(parent_name, parent_item):
+                for entry in entries:
+                    if entry[3] or entry[1] != parent_name:
+                        continue
+                    entry[3] = True
+                    name, _p, st = entry[0], entry[1], entry[2]
+                    label = f"{name} ({st.comp})" if name \
+                        else f"({st.comp})"
+                    item = tree.AppendItem(parent_item, label)
+                    self._gui_items[id(st)] = item
+                    self._gui_item_steps[item] = st
+                    attach_all(name, item)
+
+            attach_all("", root)
+            for entry in entries:
+                if not entry[3]:
+                    entry[3] = True
+                    name, _p, st = entry[0], entry[1], entry[2]
+                    label = f"{name} ({st.comp})" if name \
+                        else f"({st.comp})"
+                    item = tree.AppendItem(root, label)
+                    self._gui_items[id(st)] = item
+                    self._gui_item_steps[item] = st
+        finally:
+            self._syncing = False
+
+    def on_func_tree_select(self, event):
+        if self._syncing:
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        try:
+            item = event.GetItem()
+        except Exception:
+            return
+        step = getattr(self, "_func_item_steps", {}).get(item)
+        if step is not None and step is not self.selected:
+            self.select(step)
+
+    def on_gui_tree_select(self, event):
+        if self._syncing:
+            try:
+                event.Skip()
+            except Exception:
+                pass
+            return
+        try:
+            item = event.GetItem()
+        except Exception:
+            return
+        step = getattr(self, "_gui_item_steps", {}).get(item)
+        if step is not None and step is not self.selected:
+            self.select(step)
 
     def _rebuild_steps_tree(self):
         tree = getattr(self, "steps_tree", None)
@@ -1317,6 +1462,13 @@ class IdeFrame(wx.Frame):
         if tree is not None:
             item = getattr(self, "_tree_items", {}).get(id(step))
             if item is not None:
+                try:
+                    p = getattr(self, "_tree_item_parents", {}).get(item)
+                    while p is not None:
+                        tree.Expand(p)
+                        p = getattr(self, "_tree_item_parents", {}).get(p)
+                except Exception:
+                    pass
                 try:
                     tree.SelectItem(item)
                     tree.EnsureVisible(item)
