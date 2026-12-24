@@ -69,8 +69,10 @@ _reg(_c("close_window", "Program", "Close a window",
         lambda f: f"close the window {f['win']}"))
 _reg(_c("statusbar", "Program", "Add a statusbar",
         [("name", "Statusbar name", "statusBar"),
-         ("win", "Window", "mainWindow")],
-        lambda f: f"add a statusbar called {f['name']} on {f['win']}"))
+         ("win", "Window", "mainWindow"),
+         ("fields", "Number of fields (or blank)", "")],
+        lambda f: (f"add a statusbar called {f['name']} on {f['win']}"
+                   + (f" with {f['fields']} fields" if f["fields"] else ""))))
 _reg(_c("statusbar_text", "Program", "Set statusbar text",
         [("name", "Statusbar", "statusBar"),
          ("text", "Text expression", '"Ready"', "expr")],
@@ -170,15 +172,22 @@ _CTRL_COMPS = [
 for _cid, _phrase, _label in _CTRL_COMPS:
     _reg(_c(_cid, "Controls", "Add " + _label.lower(),
             [("name", "Name", "my" + _label.replace(" ", "")),
-             ("target", "Window or layout", "mainCol")],
-            (lambda phrase: (lambda f: f"add {phrase} called {f['name']} to {f['target']}"))(_phrase)))
+             ("target", "Window or layout", "mainCol"),
+             ("align", "Alignment (left/right/center/top/bottom or blank)", "")],
+            (lambda phrase: (lambda f:
+                f"add {phrase} called {f['name']} to {f['target']}"
+                + (f" aligned {f['align']}" if f["align"] else "")))(_phrase)))
 _reg(_c("add_separator", "Controls", "Add a separator",
-        [("target", "Window or layout", "mainCol")],
-        lambda f: f"add a separator to {f['target']}"))
+        [("target", "Window or layout", "mainCol"),
+         ("align", "Alignment (or blank)", "")],
+        lambda f: (f"add a separator to {f['target']}"
+                   + (f" aligned {f['align']}" if f["align"] else ""))))
 _reg(_c("add_heading", "Controls", "Add a heading",
         [("text", "Heading text", "Big title"),
-         ("target", "Window or layout", "mainCol")],
-        lambda f: f'add a heading saying "{f["text"]}" to {f["target"]}'))
+         ("target", "Window or layout", "mainCol"),
+         ("align", "Alignment (or blank)", "")],
+        lambda f: (f'add a heading saying "{f["text"]}" to {f["target"]}'
+                   + (f" aligned {f['align']}" if f["align"] else ""))))
 _reg(_c("set_font", "Controls", "Set font",
         [("name", "Widget", "lblName"), ("font", "Font name", "Arial"),
          ("size", "Size (or blank)", "12"), ("style", "bold, italic (or blank)", "bold")],
@@ -229,16 +238,20 @@ _reg(_c("tree_leaf", "Controls", "Tree: add a leaf",
 
 _reg(_c("vlayout", "Layouts", "Create a vertical layout",
         [("name", "Layout name", "mainCol"), ("parent", "Window or layout", "mainWindow")],
-        lambda f: f"create a vertical layout called {f['name']} in {f['parent']}"))
+        lambda f: (f"create a vertical layout called {f['name']}"
+                   + (f" in {f['parent']}" if f["parent"] else ""))))
 _reg(_c("hlayout", "Layouts", "Create a horizontal layout",
         [("name", "Layout name", "buttonCol"), ("parent", "Window or layout", "mainWindow")],
-        lambda f: f"create a horizontal layout called {f['name']} in {f['parent']}"))
+        lambda f: (f"create a horizontal layout called {f['name']}"
+                   + (f" in {f['parent']}" if f["parent"] else ""))))
 _reg(_c("gridlayout", "Layouts", "Create a grid layout",
         [("name", "Layout name", "formGrid"), ("parent", "Window or layout", "mainCol")],
-        lambda f: f"create a grid layout called {f['name']} in {f['parent']}"))
+        lambda f: (f"create a grid layout called {f['name']}"
+                   + (f" in {f['parent']}" if f["parent"] else ""))))
 _reg(_c("tablayout", "Layouts", "Create a tab layout",
         [("name", "Layout name", "mainTabs"), ("parent", "Window or layout", "mainCol")],
-        lambda f: f"create a tab layout called {f['name']} in {f['parent']}"))
+        lambda f: (f"create a tab layout called {f['name']}"
+                   + (f" in {f['parent']}" if f["parent"] else ""))))
 _reg(_c("add_tab", "Layouts", "Add a tab page",
         [("name", "Page name", "firstTab"), ("text", "Tab title", "First"),
          ("tabs", "Tab layout", "mainTabs")],
@@ -283,9 +296,12 @@ _reg(_c("toolbar", "Menus", "Add a toolbar",
         lambda f: f"add a toolbar called {f['name']} on {f['win']}"))
 _reg(_c("tool", "Menus", "Add a toolbar tool",
         [("name", "Tool name", "infoTool"), ("text", "Label", "Info"),
-         ("icon", "Icon (or blank)", "file"), ("toolbar", "Toolbar", "mainToolbar")],
+         ("icon", "Icon (or blank)", "file"),
+         ("shortcut", "Shortcut (or blank)", ""),
+         ("toolbar", "Toolbar", "mainToolbar")],
         lambda f: (f'add a tool called {f["name"]} saying "{f["text"]}"'
                    + (f' with icon "{f["icon"]}"' if f["icon"] else "")
+                   + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
                    + f" to {f['toolbar']}:"), block=True, end="end tool"))
 
 RAW_COMP = _c("raw", "Raw", "Raw SEPL line", [("text", "SEPL line", "")],
@@ -315,7 +331,7 @@ def _gen_block_body(children, indent):
 def gen_step(step, indent=0):
     pad = "    " * indent
     if step.comp == "raw":
-        out = [pad + step.text] if step.text.strip() else []
+        out = [pad + step.text] if step.text.strip() else [""]
         for child in step.children:
             out.extend(gen_step(child, indent + 1))
         return out
@@ -422,9 +438,60 @@ def _raw_step_for(node, lines):
     return Step("raw", text=_src_line(lines, getattr(node, "line", 1)))
 
 
+_IMPORT_STATE = {"pos": 0}
+
+
+def _collect_pending(before_line, lines):
+    """Comment and blank lines just above the given source line."""
+    out = []
+    pos = _IMPORT_STATE["pos"]
+    end = min(before_line - 1, len(lines)) if before_line else len(lines)
+    k = end - 1
+    while k >= pos:
+        text = lines[k].strip()
+        if text == "" or text.startswith("#") \
+                or text.lower().startswith("note that"):
+            out.append(text)
+            k -= 1
+            continue
+        break
+    out.reverse()
+    _IMPORT_STATE["pos"] = k + 1
+    collapsed = []
+    for text in out:
+        if text == "" and collapsed and collapsed[-1] == "":
+            continue
+        collapsed.append(text)
+    return collapsed
+
+
+def _flush_trailing(lines):
+    """Comments and blanks after the last statement (top level only)."""
+    out = []
+    pos = _IMPORT_STATE["pos"]
+    for i in range(pos, len(lines)):
+        text = lines[i].strip()
+        if text == "" or text.startswith("#") \
+                or text.lower().startswith("note that"):
+            out.append(text)
+        else:
+            return []
+    _IMPORT_STATE["pos"] = len(lines)
+    collapsed = []
+    for text in out:
+        if text == "" and collapsed and collapsed[-1] == "":
+            continue
+        collapsed.append(text)
+    while collapsed and collapsed[-1] == "":
+        collapsed.pop()
+    return collapsed
+
+
 def _stmts_to_steps(stmts, lines):
     out = []
     for node in stmts:
+        for text in _collect_pending(getattr(node, "line", None), lines):
+            out.append(Step("raw", text=text))
         steps = _node_to_steps(node, lines)
         out.extend(steps)
     return out
@@ -615,7 +682,8 @@ _ADD_PHRASES = {
 
 def _imp_add_control(node, lines):
     if node.control_type == "separator":
-        return Step("add_separator", {"target": node.window_or_layout})
+        return Step("add_separator", {"target": node.window_or_layout,
+                                      "align": node.align or ""})
     if node.control_type == "tab":
         text = node.text or node.name
         return Step("add_tab", {"name": node.name, "text": text,
@@ -623,12 +691,14 @@ def _imp_add_control(node, lines):
     if node.control_type == "heading":
         text = node.text or ""
         return Step("add_heading", {"text": text,
-                                    "target": node.window_or_layout})
+                                    "target": node.window_or_layout,
+                                    "align": node.align or ""})
     cid = _ADD_PHRASES.get(node.control_type)
-    if cid is None:
+    if cid is None or not node.name:
         return None
     steps = [Step(cid, {"name": node.name,
-                        "target": node.window_or_layout})]
+                        "target": node.window_or_layout,
+                        "align": node.align or ""})]
     if node.control_type == "checkbox" and node.text:
         steps.append(Step("set_caption", {"name": node.name,
                                           "text": '"' + node.text
@@ -711,7 +781,7 @@ def _imp_create_layout(node, lines):
            "grid": "gridlayout", "tab": "tablayout"}.get(node.layout_type)
     if cid is None:
         return None
-    return Step(cid, {"name": node.name, "parent": node.parent or "mainWindow"})
+    return Step(cid, {"name": node.name, "parent": node.parent or ""})
 
 
 def _imp_remove_tab(node, lines):
@@ -720,7 +790,9 @@ def _imp_remove_tab(node, lines):
 
 def _imp_create_statusbar(node, lines):
     win = node.window or "mainWindow"
-    return Step("statusbar", {"name": node.name, "win": win})
+    fields = str(node.fields) if getattr(node, "fields", 1)         and node.fields > 1 else ""
+    return Step("statusbar", {"name": node.name, "win": win,
+                              "fields": fields})
 
 
 def _imp_set_status_field(node, lines):
@@ -759,6 +831,7 @@ def _imp_create_toolbar(node, lines):
 def _imp_add_tool(node, lines):
     return _blk("tool", {"name": node.name, "text": node.label or "",
                          "icon": node.icon or "",
+                         "shortcut": node.shortcut or "",
                          "toolbar": node.toolbar}, node.body, lines)
 
 
@@ -886,7 +959,14 @@ def import_source(source):
     lines = source.splitlines()
     program = sepl.Parser(sepl.Lexer(source).tokenize()).parse()
     body = program.body if isinstance(program, sepl.Program) else program
-    return _stmts_to_steps(body, lines)
+    _IMPORT_STATE["pos"] = 0
+    try:
+        steps = _stmts_to_steps(body, lines)
+        for text in _flush_trailing(lines):
+            steps.append(Step("raw", text=text))
+        return steps
+    finally:
+        _IMPORT_STATE["pos"] = 0
 
 
 # --------------------------------------------------------------------------
