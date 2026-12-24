@@ -1041,6 +1041,59 @@ def _assign_step_lines(steps, counter, indent=0):
     return mapping
 
 
+def _collect_variables(code):
+    """All variable names declared in SEPL code: assignments, constants,
+    for-each loop variables, task parameters and try/error variables."""
+    try:
+        program = sepl.Parser(sepl.Lexer(code).tokenize()).parse()
+    except Exception:
+        return []
+    if not isinstance(program, sepl.Node):
+        program = list(program or [])
+    names = []
+
+    def add(n):
+        if n and n not in names:
+            names.append(n)
+
+    def walk(nd):
+        cls = type(nd).__name__
+        if cls == "Assign":
+            t = nd.target
+            if isinstance(t, str):
+                add(t)
+            elif type(t).__name__ == "Identifier":
+                add(t.name)
+            elif type(t).__name__ == "AttributeAccess":
+                base = t.obj
+                if type(base).__name__ == "Identifier":
+                    add(base.name)
+        elif cls == "ConstantDef":
+            add(nd.name)
+        elif cls == "ForEach":
+            add(nd.var)
+        elif cls == "TaskDef":
+            for pname, _default in (nd.params or []):
+                add(pname)
+        elif cls == "Try":
+            if nd.handler_var:
+                add(nd.handler_var)
+        for v in getattr(nd, "__dict__", {}).values():
+            if isinstance(v, sepl.Node):
+                walk(v)
+            elif isinstance(v, list):
+                for x in v:
+                    if isinstance(x, sepl.Node):
+                        walk(x)
+
+    if isinstance(program, sepl.Node):
+        walk(program)
+    else:
+        for nd in program:
+            walk(nd)
+    return names
+
+
 def _step_label(step):
     if step.comp == "raw":
         return step.text
@@ -1133,6 +1186,7 @@ class IdeFrame(wx.Frame):
                           ("Add blank line",
                            lambda: self.on_add(comp_id="raw", mode="after")),
                           ("Toggle tree", self.on_toggle_tree),
+                          ("Show variables", self.on_show_variables),
                           ("Up", lambda: self.on_move(-1)),
                           ("Down", lambda: self.on_move(1)),
                           ("Indent", self.on_indent),
@@ -1289,6 +1343,48 @@ class IdeFrame(wx.Frame):
             text = st.fields.get("text", "")
             name = text.strip('"') or "menu_item"
         return name or st.comp
+
+    def _collect_gui_names(self):
+        names = []
+
+        def collect(stmts):
+            for st in stmts:
+                if st.comp in self._GUI_CREATE:
+                    n = self._gui_display_name(st)
+                    if n and n not in names:
+                        names.append(n)
+                if st.children:
+                    collect(st.children)
+
+        collect(self.steps)
+        return names
+
+    def on_show_variables(self):
+        code = steps_to_code(self.steps)
+        variables = _collect_variables(code)
+        gui_names = self._collect_gui_names()
+        frame = wx.Frame(None, title="Variables and GUI elements",
+                         size=self._dip((340, 520)))
+        self._vars_frame = frame
+        panel = wx.Panel(frame)
+        panel.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        tree = wx.TreeCtrl(panel, style=wx.TR_HAS_BUTTONS
+                           | wx.TR_LINES_AT_ROOT | wx.TR_HIDE_ROOT)
+        panel.GetSizer().Add(tree, 1, wx.EXPAND | wx.ALL, self._dip(6))
+        root = tree.AddRoot("Names")
+        vbranch = tree.AppendItem(root, f"Variables ({len(variables)})")
+        for n in variables:
+            tree.AppendItem(vbranch, n)
+        gbranch = tree.AppendItem(root, f"GUI elements ({len(gui_names)})")
+        for n in gui_names:
+            tree.AppendItem(gbranch, n)
+        tree.Expand(vbranch)
+        tree.Expand(gbranch)
+        close = wx.Button(panel, label="Close")
+        close.Bind(wx.EVT_BUTTON, lambda e: frame.Close())
+        panel.GetSizer().Add(close, 0, wx.ALIGN_CENTER | wx.ALL, self._dip(6))
+        frame.Bind(wx.EVT_CLOSE, lambda e: frame.Destroy())
+        frame.Show()
 
     def _rebuild_gui_tree(self):
         tree = getattr(self, "gui_tree", None)
