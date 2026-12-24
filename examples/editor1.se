@@ -488,6 +488,9 @@ define a task called showGuiTree:
                         lbl = gtSaying(t)
                         add a leaf saying lbl to tb
         skip this repetition
+    if count(gtNames) == 0:
+        add a leaf saying "(nothing found - the editor is empty or has no GUI code)" to gtTree
+    show gtWin
 
 define a task called showVariables:
     create a window called gvWin
@@ -523,6 +526,8 @@ define a task called showVariables:
         if nm != "":
             if indexOf(gvNames, nm) < 1:
                 add nm to gvNames
+    if count(gvNames) == 0:
+        add "(nothing found - the editor is empty or has no variables)" to gvNames
     set gvList items to gvNames
     show gvWin
 
