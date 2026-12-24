@@ -1003,6 +1003,44 @@ def import_source(source):
 # --------------------------------------------------------------------------
 # The IDE window
 # --------------------------------------------------------------------------
+def _assign_step_lines(steps, counter, indent=0):
+    mapping = {}
+    for step in steps:
+        comp = COMPONENTS.get(step.comp)
+        mapping[id(step)] = counter[0]
+        if step.comp == "raw":
+            counter[0] += 1
+            if step.children:
+                mapping.update(_assign_step_lines(step.children, counter,
+                                                  indent + 1))
+        elif comp is None:
+            if step.text.strip():
+                counter[0] += 1
+        elif step.comp == "if":
+            counter[0] += 1
+            split = None
+            for i, child in enumerate(step.children):
+                if child.comp == "otherwise":
+                    split = i
+                    break
+            if split is None:
+                mapping.update(_assign_step_lines(step.children, counter,
+                                                  indent + 1))
+            else:
+                mapping.update(_assign_step_lines(step.children[:split],
+                                                  counter, indent + 1))
+                mapping[id(step.children[split])] = counter[0]
+                counter[0] += 1
+                mapping.update(_assign_step_lines(step.children[split + 1:],
+                                                  counter, indent + 1))
+        else:
+            counter[0] += 1
+            if comp.get("block"):
+                mapping.update(_assign_step_lines(step.children, counter,
+                                                  indent + 1))
+    return mapping
+
+
 def _step_label(step):
     if step.comp == "raw":
         return step.text
@@ -1118,6 +1156,13 @@ class IdeFrame(wx.Frame):
         self._fill_browser()
         leftcol.SetMinSize(self._dip((180, -1)))
         split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
+
+        self.lineno_box = wx.TextCtrl(root, value="-", style=wx.TE_READONLY
+                                      | wx.TE_CENTRE)
+        self.lineno_box.Enable(False)
+        split.Add(self.lineno_box, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
+                  self._dip(4))
+        self.lineno_box.SetMinSize(self._dip((52, -1)))
 
         rightcol = wx.Panel(root)
         rightcol.SetSizer(wx.BoxSizer(wx.VERTICAL))
@@ -1356,11 +1401,12 @@ class IdeFrame(wx.Frame):
             root = tree.AddRoot("Program")
             self._tree_root = root
 
+            counter = [1]
+            self._step_line_map = _assign_step_lines(self.steps, counter)
+
             def add_all(steps, parent_item):
                 for st in steps:
                     label = _step_label(st)
-                    if len(label) > 60:
-                        label = label[:60] + "..."
                     item = tree.AppendItem(parent_item, label)
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
@@ -1394,6 +1440,7 @@ class IdeFrame(wx.Frame):
                 pass
         finally:
             self._syncing = False
+        self._update_lineno()
 
     def on_steps_tree_activate(self, event):
         try:
@@ -1430,8 +1477,19 @@ class IdeFrame(wx.Frame):
                                  block_depth=depth if comp.get("block")
                                  else None)
 
+    def _update_lineno(self):
+        box = getattr(self, "lineno_box", None)
+        if box is None:
+            return
+        line = getattr(self, "_step_line_map", {}).get(id(self.selected))
+        try:
+            box.SetValue(str(line) if line is not None else "-")
+        except Exception:
+            pass
+
     def select(self, step):
         self.selected = step
+        self._update_lineno()
         tree = getattr(self, "steps_tree", None)
         if tree is not None:
             item = getattr(self, "_tree_items", {}).get(id(step))
