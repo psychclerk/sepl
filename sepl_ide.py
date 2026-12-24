@@ -687,7 +687,6 @@ def _imp_set_window_property(node, lines):
         if text is None:
             return None
         return Step("window_title", {"text": text})
-    return None
     if node.prop == "size":
         w, h = node.value
         wv = expr_text(w) if isinstance(w, sepl.Node) else str(w)
@@ -696,6 +695,21 @@ def _imp_set_window_property(node, lines):
             return None
         return Step("window_size", {"w": wv, "h": hv})
     return None
+
+
+def _imp_msgbox(node, lines):
+    text = expr_text(node.message)
+    if text is None:
+        return None
+    comp = {"info": "show_info", "warning": "show_warning",
+            "error": "show_error"}.get(node.kind)
+    if comp is None:
+        return None
+    article = "an" if node.kind in ("info", "error") else "a"
+    if _src_line(lines, getattr(node, "line", 1)).strip() != \
+            f"show {article} {node.kind} saying {text}":
+        return None
+    return Step(comp, {"text": text})
 
 
 _ADD_PHRASES = {
@@ -974,7 +988,8 @@ _IMPORTERS = {
     "If": _imp_if, "RepeatTimes": _imp_repeat_times,
     "RepeatWhile": _imp_repeat_while, "RepeatUntil": _imp_repeat_until,
     "ForEach": _imp_for_each, "TaskDef": _imp_task_def,
-    "Return": _imp_return, "CallExpr": _imp_call_expr, "CallStatement": _imp_call_statement,
+    "Return": _imp_return, "CallExpr": _imp_call_expr,
+    "CallStatement": _imp_call_statement, "MsgBox": _imp_msgbox,
     "CreateWindow": _imp_create_window,
     "SetWindowProperty": _imp_set_window_property,
     "ShowWindow": _imp_show_window, "CloseWindow": _imp_close_window,
@@ -1485,12 +1500,23 @@ class IdeFrame(wx.Frame):
             self._step_line_map = _assign_step_lines(self.steps, counter)
 
             def add_all(steps, parent_item):
+                cur = parent_item
                 for st in steps:
                     label = _step_label(st)
-                    item = tree.AppendItem(parent_item, label)
+                    if st.comp == "otherwise":
+                        gp = self._tree_item_parents.get(parent_item)
+                        item = tree.AppendItem(gp if gp is not None
+                                               else parent_item, label)
+                        cur = item
+                    else:
+                        item = tree.AppendItem(cur, label)
                     self._tree_items[id(st)] = item
                     self._tree_item_steps[item] = st
-                    self._tree_item_parents[item] = parent_item
+                    self._tree_item_parents[item] = (self._tree_item_parents
+                                                     .get(parent_item,
+                                                          parent_item)
+                                                     if st.comp == "otherwise"
+                                                     else cur)
                     if st.children:
                         add_all(st.children, item)
 
