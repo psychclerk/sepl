@@ -3,6 +3,12 @@
 use sepl_lexer::{tokenize, Tok, Token};
 use std::fmt;
 
+pub const ANSI_COLOR_NAMES: &[&str] = &[
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "gray", "brightblack", "brightred", "brightgreen", "brightyellow",
+    "brightblue", "brightmagenta", "brightcyan", "brightwhite",
+];
+
 #[derive(Debug, Clone)]
 pub enum SeplError {
     Parse { message: String, line: usize, col: usize, correction: Option<String> },
@@ -51,7 +57,8 @@ pub enum Expr {
     MethodCall { obj: Box<Expr>, attr: String, args: Vec<Expr>, kwargs: Vec<(String, Expr)>, line: usize },
     Attr { obj: Box<Expr>, attr: String, line: usize },
     ItemIn { index: Box<Expr>, list: String, line: usize },          // item N in L
-    FirstItemIn { list: String, line: usize },                       // first item in L
+    FirstItemIn { target: Box<Expr>, line: usize },                  // first item in <expr>
+    LastItemIn { target: Box<Expr>, line: usize },                   // last item in <expr>
     KeysOf { target: Box<Expr>, line: usize },                       // keys of D
     ValuesOf { target: Box<Expr>, line: usize },                     // values of D
     FindAllExpr { table: String, db: String, cond: Option<Box<Expr>>, line: usize },          // find all [records in] T in DB [where C]
@@ -96,7 +103,7 @@ pub struct ClassDef {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Say { value: Expr, color: Option<String>, line: usize },
+    Say { value: Expr, color: Option<String>, color_expr: Option<Expr>, ending: Option<Expr>, line: usize },
     Cls(usize),
     Assign { target: Expr, value: Expr, line: usize },
     Constant { value: Expr, name: String, line: usize },
@@ -725,11 +732,26 @@ impl Parser {
         self.advance();
         let value = self.parse_expression()?;
         let mut color = None;
+        let mut color_expr = None;
         if self.eat_kw("in") {
-            let c = self.expect_name()?.tok.as_text();
-            color = Some(c);
+            let lit = match &self.peek().tok {
+                Tok::Keyword(k) => k.to_ascii_lowercase(),
+                _ => String::new(),
+            };
+            if matches!(self.peek().tok, Tok::Keyword(_))
+                && ANSI_COLOR_NAMES.contains(&lit.as_str())
+            {
+                color = Some(self.advance().tok.as_text());
+            } else {
+                color_expr = Some(self.parse_expression()?);
+            }
         }
-        Ok(Stmt::Say { value, color, line })
+        let mut ending = None;
+        if self.eat_kw("end") {
+            self.expect_kw("with")?;
+            ending = Some(self.parse_expression()?);
+        }
+        Ok(Stmt::Say { value, color, color_expr, ending, line })
     }
 
     fn parse_console_ask(&mut self) -> Result<Stmt> {
@@ -1011,6 +1033,45 @@ impl Parser {
         }
         // set <name> <prop> to <expr> [in field N]
         let name = self.expect_name()?.tok.as_text();
+        // set <name> "<label>" column width to <expr>
+        if matches!(self.peek().tok, Tok::Str(_))
+            && self.peek2().tok.kw_is("column")
+        {
+            let label = match self.peek().tok.clone() {
+                Tok::Str(s) => s,
+                _ => String::new(),
+            };
+            self.advance();
+            self.expect_kw("column")?;
+            self.expect_kw("width")?;
+            self.expect_kw("to")?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetControlProp {
+                control: name,
+                prop: format!("columnwidth:{}", label),
+                value,
+                line,
+            });
+        }
+        if self.eat_kw("grid") {
+            self.expect_kw("lines")?;
+            self.expect_kw("to")?;
+            let tok = self.peek().tok.clone();
+            let on = match &tok {
+                Tok::Ident(v) | Tok::Keyword(v) => matches!(v.to_ascii_lowercase().as_str(),
+                    "on" | "true"),
+                _ => return Err(perr(line, 1,
+                    "Expected on or off after 'grid lines to'",
+                    Some("set priceList grid lines to on"))),
+            };
+            self.advance();
+            return Ok(Stmt::SetControlProp {
+                control: name,
+                prop: "gridlines".into(),
+                value: Expr::Bool(on, line),
+                line,
+            });
+        }
         if self.eat_kw("position") {
             self.expect_kw("to")?;
             let w = self.parse_expression()?;
@@ -1372,6 +1433,10 @@ impl Parser {
                 let label = self.parse_expression()?;
                 self.expect_kw("to")?;
                 let target = self.expect_name()?.tok.as_text();
+                if self.eat_kw("with") {
+                    self.expect_kw("width")?;
+                    let _width = self.parse_expression()?;
+                }
                 return Ok(Stmt::AddControl { kind: "listcolumn".into(), name: None, target, text: Some(label), align: None, line });
             }
         }
@@ -1935,8 +2000,18 @@ impl Parser {
                     if self.peek2().tok.kw_is("item") {
                         self.advance(); self.advance();
                         self.expect_kw("in")?;
-                        let list = self.expect_ident()?.tok.as_text();
-                        Ok(Expr::FirstItemIn { list, line })
+                        let target = self.parse_postfix_value()?;
+                        Ok(Expr::FirstItemIn { target: Box::new(target), line })
+                    } else {
+                        self.parse_ident_call()
+                    }
+                }
+                "last" => {
+                    if self.peek2().tok.kw_is("item") {
+                        self.advance(); self.advance();
+                        self.expect_kw("in")?;
+                        let target = self.parse_postfix_value()?;
+                        Ok(Expr::LastItemIn { target: Box::new(target), line })
                     } else {
                         self.parse_ident_call()
                     }

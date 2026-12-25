@@ -175,12 +175,35 @@ impl Interpreter {
 
     pub fn execute(&self, node: &Stmt, env: &mut Vars) -> PResult<Value> {
         match node {
-            Stmt::Say { value, color, .. } => {
+            Stmt::Say { value, color, color_expr, ending, line } => {
                 let text = self.eval(value, env)?.to_text();
-                match color {
-                    Some(c) => (self.stdout_fn)(&format!(
-                        "\x1b[{}m{}\x1b[0m", ansi_code(c), text)),
-                    None => (self.stdout_fn)(&text),
+                let mut c = color.clone();
+                if c.is_none() {
+                    if let Some(ce) = color_expr {
+                        let raw = self.eval(ce, env)?.to_text();
+                        let key = raw.trim().to_ascii_lowercase();
+                        if ansi_code(&key).is_none() {
+                            return Err(crate::value::SeplError::runtime(
+                                format!("Unknown color '{}'", raw), *line)
+                                .with_code("E2100",
+                                    Some("Use a color name like \"red\" or \"blue\"")));
+                        }
+                        c = Some(key);
+                    }
+                }
+                let body = match &c {
+                    Some(name) => match ansi_code(name) {
+                        Some(code) => format!("\x1b[{}m{}\x1b[0m", code, text),
+                        None => text,
+                    },
+                    None => text,
+                };
+                match ending {
+                    Some(e) => {
+                        let tail = self.eval(e, env)?.to_text();
+                        (self.stdout_fn)(&format!("{}{}", body, tail));
+                    }
+                    None => (self.stdout_fn)(&body),
                 }
                 Ok(Value::Nothing)
             }
@@ -760,12 +783,23 @@ impl Interpreter {
                 }
                 Ok(lb[idx - 1].clone())
             }
-            Expr::FirstItemIn { list, line } => {
-                let l = self.lookup_list(list, env, *line)?;
-                let lb = l.borrow();
-                lb.first().cloned().ok_or_else(|| {
-                    rt(format!("'{}' is empty", list), *line).with_code("E2100", None)
-                })
+            Expr::FirstItemIn { target, line } => {
+                match self.eval(target, env)? {
+                    Value::List(l) => l.borrow().first().cloned().ok_or_else(|| {
+                        rt("The list is empty", *line).with_code("E2100", None)
+                    }),
+                    other => Err(rt(format!("'item' expects a list (it is {})",
+                            other.to_text()), *line).with_code("E2020", None)),
+                }
+            }
+            Expr::LastItemIn { target, line } => {
+                match self.eval(target, env)? {
+                    Value::List(l) => l.borrow().last().cloned().ok_or_else(|| {
+                        rt("The list is empty", *line).with_code("E2100", None)
+                    }),
+                    other => Err(rt(format!("'item' expects a list (it is {})",
+                            other.to_text()), *line).with_code("E2020", None)),
+                }
             }
             Expr::CountIn { target, line } => {
                 let v = self.eval(target, env)?;
@@ -802,7 +836,8 @@ impl Interpreter {
                         return Ok(dv.clone());
                     }
                 }
-                Ok(Value::Nothing)
+                Err(rt(format!("Key {} does not exist in '{}'", k.to_text(), dict), *line)
+                    .with_code("E2100", Some("Check the key exists with 'has key' first")))
             }
             Expr::FindAllExpr { table, db, cond, line } => {
                 let conn = self.db_conn(db, *line)?;
@@ -850,6 +885,33 @@ impl Interpreter {
                             "true" | "yes" | "1"))),
                         Value::Int(i) => Ok(Value::Bool(*i != 0)),
                         _ => Err(rt("Cannot convert this value to a boolean", *line)
+                            .with_code("E2020", None)),
+                    },
+                    "decimal" => match &v {
+                        Value::Float(_) => Ok(v),
+                        Value::Int(i) => Ok(Value::Float(*i as f64)),
+                        Value::Bool(b) => Ok(Value::Float(if *b { 1.0 } else { 0.0 })),
+                        Value::Str(s) => s.trim().parse::<f64>().map(Value::Float)
+                            .map_err(|_| rt(format!("Cannot convert '{}' to decimal", s), *line)
+                                .with_code("E2020", None)),
+                        _ => Err(rt(format!("Cannot convert '{}' to decimal", v.to_text()), *line)
+                            .with_code("E2020", None)),
+                    },
+                    "whole" => match &v {
+                        Value::Int(_) => Ok(v),
+                        Value::Float(f) => Ok(Value::Int(f.trunc() as i64)),
+                        Value::Bool(b) => Ok(Value::Int(if *b { 1 } else { 0 })),
+                        Value::Str(s) => {
+                            if let Ok(i) = s.trim().parse::<i64>() {
+                                Ok(Value::Int(i))
+                            } else if let Ok(f) = s.trim().parse::<f64>() {
+                                Ok(Value::Int(f.trunc() as i64))
+                            } else {
+                                Err(rt(format!("Cannot convert '{}' to whole", s), *line)
+                                    .with_code("E2020", None))
+                            }
+                        }
+                        _ => Err(rt(format!("Cannot convert '{}' to whole", v.to_text()), *line)
                             .with_code("E2020", None)),
                     },
                     _ => Err(rt(format!("Unknown conversion target '{}'", target), *line)),
@@ -935,7 +997,8 @@ impl Interpreter {
                 let a = l.as_f64().ok_or_else(|| {
                     rt("'%' expects numbers", line).with_code("E2020", None)
                 })?;
-                Ok(num(a % b))
+                let r = a % b;
+                Ok(num(if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }))
             }
             "^" => match (l.as_f64(), r.as_f64()) {
                 (Some(a), Some(b)) => Ok(num(a.powf(b))),
@@ -1544,25 +1607,25 @@ pub(crate) fn values_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
     }
 }
 
-fn ansi_code(color: &str) -> &str {
+fn ansi_code(color: &str) -> Option<&str> {
     match color {
-        "black" => "30",
-        "red" => "31",
-        "green" => "32",
-        "yellow" => "33",
-        "blue" => "34",
-        "magenta" => "35",
-        "cyan" => "36",
-        "white" => "37",
-        "gray" => "90",
-        "brightred" => "91",
-        "brightgreen" => "92",
-        "brightyellow" => "93",
-        "brightblue" => "94",
-        "brightmagenta" => "95",
-        "brightcyan" => "96",
-        "brightwhite" => "97",
-        _ => "0",
+        "black" => Some("30"),
+        "red" => Some("31"),
+        "green" => Some("32"),
+        "yellow" => Some("33"),
+        "blue" => Some("34"),
+        "magenta" => Some("35"),
+        "cyan" => Some("36"),
+        "white" => Some("37"),
+        "gray" | "brightblack" => Some("90"),
+        "brightred" => Some("91"),
+        "brightgreen" => Some("92"),
+        "brightyellow" => Some("93"),
+        "brightblue" => Some("94"),
+        "brightmagenta" => Some("95"),
+        "brightcyan" => Some("96"),
+        "brightwhite" => Some("97"),
+        _ => None,
     }
 }
 
