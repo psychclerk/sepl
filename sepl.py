@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.68 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.69 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -351,6 +351,7 @@ class Say(Node):
     value: Node
     color: Optional[str] = None
     ending: Optional[Node] = None
+    color_expr: Optional[Node] = None
 
 
 @dataclass
@@ -1229,11 +1230,17 @@ class Parser:
                 self.advance()
                 expr = self.parse_expression()
                 color = None
-                if (self.match_keyword("in")
-                        and self.peek(1).type == "KEYWORD"
-                        and str(self.peek(1).value).lower() in ANSI_COLORS):
-                    self.advance()
-                    color = self.advance().value
+                color_expr = None
+                if self.match_keyword("in"):
+                    nxt = self.peek(1)
+                    if (nxt.type == "KEYWORD"
+                            and str(nxt.value).lower() in ANSI_COLORS):
+                        self.advance()
+                        color = self.advance().value
+                    elif (nxt.type in ("IDENT", "STRING", "NUMBER")
+                            or (nxt.type == "OP" and nxt.value == "(")):
+                        self.advance()
+                        color_expr = self.parse_expression()
                 ending = None
                 if (self.match_keyword("end")
                         and self.peek(1).type == "KEYWORD"
@@ -1241,7 +1248,7 @@ class Parser:
                     self.advance()
                     self.advance()
                     ending = self.parse_expression()
-                return Say(line, expr, color, ending)
+                return Say(line, expr, color, ending, color_expr)
             if kw == "import":
                 return self.parse_import()
             if kw == "from":
@@ -3115,8 +3122,16 @@ class Interpreter:
         if t is Say:
             val = self.eval(node.value, env)
             text = self._to_text(val)
-            if node.color:
-                code = ANSI_COLORS.get(node.color)
+            color = node.color
+            if color is None and node.color_expr is not None:
+                raw = self._to_text(self.eval(node.color_expr, env))
+                color = raw.strip().lower()
+                if color not in ANSI_COLORS:
+                    raise SEPLRuntimeError(
+                        f"Unknown color '{raw}'", node.line,
+                        correction='Use a color name like "red" or "blue"')
+            if color:
+                code = ANSI_COLORS.get(node.color if node.color else color)
                 if code is not None:
                     text = f"\033[{code}m{text}\033[0m"
             if node.ending is not None:
@@ -3274,8 +3289,16 @@ class Interpreter:
         elif isinstance(node, Say):
             val = self.eval(node.value, env)
             text = self._to_text(val)
-            if node.color:
-                code = ANSI_COLORS.get(node.color)
+            color = node.color
+            if color is None and node.color_expr is not None:
+                raw = self._to_text(self.eval(node.color_expr, env))
+                color = raw.strip().lower()
+                if color not in ANSI_COLORS:
+                    raise SEPLRuntimeError(
+                        f"Unknown color '{raw}'", node.line,
+                        correction='Use a color name like "red" or "blue"')
+            if color:
+                code = ANSI_COLORS.get(node.color if node.color else color)
                 if code is not None:
                     text = f"\033[{code}m{text}\033[0m"
             if node.ending is not None:
@@ -6817,7 +6840,7 @@ class JITCompiler:
             else:
                 self.fallback_x(node)
         elif isinstance(node, Say):
-            if node.color:
+            if node.color or node.color_expr is not None:
                 self.fallback_x(node)
             elif node.ending is not None:
                 self.line("print(_jit_to_text(%s), end=_jit_to_text(%s), flush=True)"
@@ -7151,7 +7174,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.68"
+SEPL_VERSION = "0.4.69"
 
 
 def _main():

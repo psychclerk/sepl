@@ -113,6 +113,11 @@ say "Loading..." end with ""       # no newline: next say continues the line
 say " done"                        # prints: Loading... done
 say "3" end with " seconds"        # custom line ending instead of a newline
 say item 1 in fruitList in red end with ""    # options combine
+say txt in clr                     # the color can be any expression: a variable
+                                   # holding a color name, or text built at
+                                   # run time (unknown names raise an error)
+                                   # note: `say text in X` still reads the text
+                                   # of control X — name the value anything else
 cls                                # clear the console screen
 ```
 

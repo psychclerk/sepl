@@ -1266,7 +1266,55 @@ bumpCounter()
 check(counter1 == 2, "task modifies global")
 
 Note that ============================================================
-Note that SECTION 25: Program result
+Note that SECTION 25: Say with color expressions
+Note that ============================================================
+
+say "--- Section 25: Say with color expressions ---"
+
+colorVar = "yellow"
+say "color test" in colorVar
+
+check(true, "say with variable color runs")
+
+say "combined" in colorVar end with ""
+say ""
+
+exprColor = "re" + "d"
+say "expr color" in exprColor
+check(true, "say with expression color runs")
+
+define a task called showBanner:
+    receive txt
+    receive clr with default value "yellow"
+    say txt in clr
+
+showBanner("default color banner")
+showBanner("explicit color banner", "cyan")
+check(true, "say with task parameter color runs")
+
+widgetReadWins = false
+try:
+    say text in clr
+if an error occurs:
+    widgetReadWins = true
+check(widgetReadWins, "say text in X still reads a widget property")
+
+badColorCaught = false
+try:
+    say "x" in notARealColorVariable
+if an error occurs:
+    badColorCaught = true
+check(badColorCaught, "unknown color variable raises")
+
+badColorCaught2 = false
+try:
+    say "x" in "purple"
+if an error occurs:
+    badColorCaught2 = true
+check(badColorCaught2, "unknown color literal raises")
+
+Note that ============================================================
+Note that SECTION 26: Program result
 Note that ============================================================
 
 say ""
