@@ -825,6 +825,13 @@ class GotoLine(Node):
 
 
 @dataclass
+class EditorSelectRange(Node):
+    widget: str
+    start: Node
+    end: Node
+
+
+@dataclass
 class WhenChanged(Node):
     control: str
     body: List[Node]
@@ -1373,6 +1380,14 @@ class Parser:
                 self.consume_keyword("select", "all", "in")
                 wname = self.expect_name().value
                 return EditorEditOp(line, wname, "selectall")
+            if kw == "select" and self.match_keyword("select", "from"):
+                self.consume_keyword("select", "from")
+                start_expr = self.parse_expression()
+                self.consume_keyword("to")
+                end_expr = self.parse_expression()
+                self.consume_keyword("in")
+                wname = self.expect_name().value
+                return EditorSelectRange(line, wname, start_expr, end_expr)
             if kw == "try":
                 return self.parse_try()
             if kw == "raise":
@@ -4198,6 +4213,24 @@ class Interpreter:
                         f"'{node.widget}' does not support {op}",
                         node.line)
                 method()
+        elif isinstance(node, EditorSelectRange):
+            wname = self._resolve_widget_name(node.widget, env)
+            widget = self.widgets.get(wname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control '{node.widget}' not found", node.line)
+            start = int(self.eval(node.start, env))
+            end = int(self.eval(node.end, env))
+            lo = max(0, min(start, end) - 1)
+            hi = max(start, end)
+            try:
+                widget.SetFocus()
+                widget.SetSelection(lo, hi)
+                if hasattr(widget, "EnsureCaretVisible"):
+                    widget.EnsureCaretVisible()
+            except Exception:
+                raise SEPLRuntimeError(
+                    f"'{node.widget}' cannot select text ranges", node.line)
         elif isinstance(node, WhenClicked):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)

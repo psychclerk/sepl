@@ -28,6 +28,11 @@ if the file recentsFile exists:
         if r != "":
             add r to recents
 
+lastSearchFile = "editor.lastsearch"
+lastSearch = ""
+if the file lastSearchFile exists:
+    lastSearch = read the file lastSearchFile
+
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
 set its size to 1000 by 700
@@ -374,6 +379,8 @@ define a task called showFindReplace:
     add a label called findLabel to findRow
     set findLabel caption to "Find what: "
     add a text box called findBox to findRow
+    if lastSearch != "":
+        set findBox text to lastSearch
     create a horizontal layout called replRow in findWindow
     add a label called replLabel to replRow
     set replLabel caption to "Replace with: "
@@ -393,10 +400,14 @@ define a task called showFindReplace:
         if needle == "":
             show a warning saying "Type what to find first"
         otherwise:
+            if needle != lastSearch:
+                findPos = 0
+                lastSearch = needle
+                write lastSearch to the file lastSearchFile
             at = position(text in currentEditor, needle, findPos + 1)
             if at > 0:
                 findPos = at
-                go to line lineAt(text in currentEditor, at) in currentEditor
+                select from at to at + length(needle) - 1 in currentEditor
                 set statusBar text to "Found at character " + at
             otherwise:
                 show an info saying "No more matches"

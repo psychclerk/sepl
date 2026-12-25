@@ -828,6 +828,26 @@ fn selected_range(key: &str, text: &str) -> (usize, usize) {
     (start, (start + len).min(chars))
 }
 
+/// Select a character range (1-based, inclusive) in a text control and
+/// make it visible — the find highlight.
+pub fn select_range(widget: &str, start: i64, end: i64, line: usize) -> PResult<Value> {
+    let key = widget.to_ascii_lowercase();
+    let kind = with_state(|st| st.widgets.get(&key).cloned()).unwrap_or(None);
+    match kind.as_deref() {
+        Some("textbox") | Some("codeeditor") | Some("textarea") => {}
+        _ => return Err(err(format!("'{}' is not a text control", widget), line)),
+    }
+    let text = rapidr_value::objects::get(&key, "text")
+        .map(|v| v.to_string_val()).unwrap_or_default();
+    let len = text.chars().count() as i64;
+    let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
+    let lo = (lo - 1).clamp(0, len);
+    let hi = hi.clamp(lo, len);
+    rapidr_value::objects::set(&key, "selstart", &rapidr_value::v_int(lo));
+    rapidr_value::objects::set(&key, "sellength", &rapidr_value::v_int(hi - lo));
+    Ok(Value::Nothing)
+}
+
 pub fn go_to_line(widget: &str, n: i64, line: usize) -> PResult<Value> {
     let key = widget.to_ascii_lowercase();
     let kind = with_state(|st| st.widgets.get(&key).cloned()).unwrap_or(None);

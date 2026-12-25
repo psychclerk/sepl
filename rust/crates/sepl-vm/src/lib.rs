@@ -711,6 +711,7 @@ impl Interpreter {
             | Stmt::BindEvent { .. }
             | Stmt::EditorEditOp { .. }
             | Stmt::GoToLine { .. }
+            | Stmt::EditorSelectRange { .. }
             | Stmt::RunEventLoop { .. } => {
                 gui_host::execute_gui(self, node, env)?;
                 Ok(Value::Nothing)

@@ -168,6 +168,7 @@ pub enum Stmt {
     BindEvent { widget: String, event: String, body: Vec<Stmt>, line: usize },
     EditorEditOp { widget: String, op: String, line: usize },
     GoToLine { widget: String, line_no: Expr, line: usize },
+    EditorSelectRange { widget: String, start: Expr, end: Expr, line: usize },
     RunEventLoop { name: Option<String>, line: usize },
 }
 
@@ -653,6 +654,15 @@ impl Parser {
                 "undo" | "redo" | "cut" | "copy" | "paste" | "select" => {
                     let opword = self.advance().tok.as_text();
                     let op = if opword == "select" {
+                        if self.kw("from") {
+                            self.advance();
+                            let start = self.parse_expression()?;
+                            self.expect_kw("to")?;
+                            let end = self.parse_expression()?;
+                            self.expect_kw("in")?;
+                            let widget = self.expect_name()?.tok.as_text();
+                            return Ok(Stmt::EditorSelectRange { widget, start, end, line });
+                        }
                         self.expect_kw("all")?;
                         "select all".to_string()
                     } else {
