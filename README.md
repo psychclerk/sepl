@@ -545,6 +545,10 @@ to a file called **`errors.log`** next to your program:
   - `E5000` — the error was raised by the program itself
 - The **source block** shows the lines around the problem with `>` and a caret `^`.
 - The **call stack** shows which task called which task.
+- In a terminal the report is colored like Rust errors: the header in bold red,
+  the `>` marker in blue, line numbers dimmed and the caret in red. Colors turn
+  off automatically when the output is piped or `NO_COLOR` is set, and
+  `errors.log` always stores the plain text.
 - In GUI programs the same report appears in a dialog with a **Copy** button,
   and it is printed to the console and saved to `errors.log`.
 
