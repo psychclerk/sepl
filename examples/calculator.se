@@ -1,0 +1,208 @@
+# calculator.se - a desktop calculator built with SEPL
+# Run with: python3 sepl.py examples/calculator.se
+
+create a window called calcWindow
+set its title to "Calculator"
+set its size to 340 by 430
+
+create a vertical layout called calcCol in calcWindow
+
+add a text box called displayBox to calcCol
+set displayBox text to "0"
+set displayBox font to "Consolas" size 16
+
+create a horizontal layout called rowClear in calcCol
+add a button called btnClear to rowClear
+set btnClear caption to "C"
+set btnClear width to 70
+add a button called btnNegate to rowClear
+set btnNegate caption to "±"
+set btnNegate width to 70
+
+create a horizontal layout called row3 in calcCol
+add a button called btn7 to row3
+set btn7 caption to "7"
+set btn7 width to 70
+add a button called btn8 to row3
+set btn8 caption to "8"
+set btn8 width to 70
+add a button called btn9 to row3
+set btn9 caption to "9"
+set btn9 width to 70
+add a button called btnDivide to row3
+set btnDivide caption to "÷"
+set btnDivide width to 70
+
+create a horizontal layout called row2 in calcCol
+add a button called btn4 to row2
+set btn4 caption to "4"
+set btn4 width to 70
+add a button called btn5 to row2
+set btn5 caption to "5"
+set btn5 width to 70
+add a button called btn6 to row2
+set btn6 caption to "6"
+set btn6 width to 70
+add a button called btnMultiply to row2
+set btnMultiply caption to "×"
+set btnMultiply width to 70
+
+create a horizontal layout called row1 in calcCol
+add a button called btn1 to row1
+set btn1 caption to "1"
+set btn1 width to 70
+add a button called btn2 to row1
+set btn2 caption to "2"
+set btn2 width to 70
+add a button called btn3 to row1
+set btn3 caption to "3"
+set btn3 width to 70
+add a button called btnSubtract to row1
+set btnSubtract caption to "−"
+set btnSubtract width to 70
+
+create a horizontal layout called row0 in calcCol
+add a button called btn0 to row0
+set btn0 caption to "0"
+set btn0 width to 70
+add a button called btnDot to row0
+set btnDot caption to "."
+set btnDot width to 70
+add a button called btnEquals to row0
+set btnEquals caption to "="
+set btnEquals width to 70
+add a button called btnAdd to row0
+set btnAdd caption to "+"
+set btnAdd width to 70
+
+# ------------------------------------------------------------------
+# calculator state and logic
+# ------------------------------------------------------------------
+
+currentEntry = "0"
+firstOperand = nothing
+pendingOperator = ""
+startNewEntry = false
+
+define a task called pressDigit:
+    receive d
+    if currentEntry == "Error" or startNewEntry:
+        currentEntry = d
+        startNewEntry = false
+    otherwise if currentEntry == "0":
+        currentEntry = d
+    otherwise:
+        currentEntry = currentEntry + d
+    showEntry()
+
+define a task called pressDot:
+    if countOf(currentEntry, ".") == 0:
+        if currentEntry == "Error" or startNewEntry:
+            currentEntry = "0."
+        otherwise:
+            currentEntry = currentEntry + "."
+        startNewEntry = false
+    showEntry()
+
+define a task called applyOperator:
+    receive op
+    if currentEntry != "Error" and not startNewEntry:
+        if pendingOperator != "":
+            calculateResult()
+        if currentEntry != "Error":
+            firstOperand = tofloat(currentEntry)
+    pendingOperator = op
+    startNewEntry = true
+    showEntry()
+
+define a task called calculateResult:
+    if pendingOperator == "":
+        return
+    b = tofloat(currentEntry)
+    result = nothing
+    if pendingOperator == "+":
+        result = firstOperand + b
+    if pendingOperator == "−":
+        result = firstOperand - b
+    if pendingOperator == "×":
+        result = firstOperand * b
+    if pendingOperator == "÷":
+        if b != 0:
+            result = firstOperand / b
+    if result == nothing:
+        currentEntry = "Error"
+    otherwise:
+        currentEntry = formatNumber(result)
+    pendingOperator = ""
+    startNewEntry = true
+    showEntry()
+
+define a task called pressNegate:
+    if currentEntry != "Error":
+        if substring(currentEntry, 1, 1) == "-":
+            currentEntry = rightOf(currentEntry, "-")
+        otherwise:
+            currentEntry = "-" + currentEntry
+    showEntry()
+
+define a task called pressClear:
+    currentEntry = "0"
+    firstOperand = nothing
+    pendingOperator = ""
+    startNewEntry = false
+    showEntry()
+
+define a task called showEntry:
+    set displayBox text to tostring(currentEntry)
+
+define a task called formatNumber:
+    receive n
+    if n == round(n):
+        return tostring(tointeger(n))
+    return tostring(n)
+
+# ------------------------------------------------------------------
+# wiring the buttons
+# ------------------------------------------------------------------
+
+when btn7 is clicked:
+    call pressDigit("7")
+when btn8 is clicked:
+    call pressDigit("8")
+when btn9 is clicked:
+    call pressDigit("9")
+when btnDivide is clicked:
+    call applyOperator("÷")
+
+when btn4 is clicked:
+    call pressDigit("4")
+when btn5 is clicked:
+    call pressDigit("5")
+when btn6 is clicked:
+    call pressDigit("6")
+when btnMultiply is clicked:
+    call applyOperator("×")
+
+when btn1 is clicked:
+    call pressDigit("1")
+when btn2 is clicked:
+    call pressDigit("2")
+when btn3 is clicked:
+    call pressDigit("3")
+when btnSubtract is clicked:
+    call applyOperator("−")
+
+when btn0 is clicked:
+    call pressDigit("0")
+when btnDot is clicked:
+    call pressDot()
+when btnAdd is clicked:
+    call applyOperator("+")
+when btnEquals is clicked:
+    call calculateResult()
+when btnNegate is clicked:
+    call pressNegate()
+when btnClear is clicked:
+    call pressClear()
+
+run the event loop
