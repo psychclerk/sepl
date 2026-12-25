@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.62 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.63 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6071,7 +6071,6 @@ class Interpreter:
                 e.task_stack.append((method.name, line))
             raise
         except ReturnSignal as r:
-            self._task_stack.pop()
             return r.value
         finally:
             if self._task_stack and self._task_stack[-1] == method.name:
@@ -6245,7 +6244,6 @@ class Interpreter:
                 e.task_stack.append((task.name, line))
             raise
         except ReturnSignal as r:
-            self._task_stack.pop()
             return r.value
         finally:
             if self._task_stack and self._task_stack[-1] == task.name:
@@ -6428,13 +6426,95 @@ def _sepl_to_float(val):
             correction="Use a number or numeric text like \"3.5\"")
 
 
+def _sepl_is_numeric(val):
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, (int, float)):
+        return True
+    if isinstance(val, str):
+        try:
+            float(val.strip())
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def _sepl_sqrt(val):
+    try:
+        return math.sqrt(float(val))
+    except (TypeError, ValueError):
+        raise SEPLRuntimeError(
+            f"Cannot take the square root of {_sepl_text(val)}",
+            correction="Use a non-negative number")
+    except OverflowError:
+        raise SEPLRuntimeError("Number too large for squareRoot")
+
+
+def _sepl_char_code(val):
+    s = str(val)
+    if not s:
+        raise SEPLRuntimeError(
+            "charCode() needs a non-empty text",
+            correction="Give one character, e.g. charCode(\"A\")")
+    return ord(s[0])
+
+
+def _sepl_sum(lst):
+    try:
+        return sum(lst)
+    except TypeError:
+        raise SEPLRuntimeError(
+            "sum() needs a list of numbers",
+            correction="Remove non-number items from the list")
+
+
+def _sepl_average(lst):
+    if not lst:
+        raise SEPLRuntimeError(
+            "average() of an empty list",
+            correction="Check the list has items before averaging")
+    try:
+        return sum(lst) / len(lst)
+    except TypeError:
+        raise SEPLRuntimeError(
+            "average() needs a list of numbers",
+            correction="Remove non-number items from the list")
+
+
+def _sepl_sorted(lst):
+    try:
+        return sorted(lst)
+    except TypeError:
+        raise SEPLRuntimeError(
+            "sorted() needs items that can be compared",
+            correction="Mixing text and numbers cannot be sorted")
+
+
+def _sepl_contains(s, sub):
+    if isinstance(s, str):
+        return str(sub) in s
+    return sub in s
+
+
+def _sepl_split(val, sep):
+    s = str(val)
+    sep = str(sep)
+    if sep == "":
+        raise SEPLRuntimeError(
+            "split() needs a separator",
+            correction='Use a character like "," — use chars() to '
+                       "split into single characters")
+    return s.split(sep)
+
+
 STDLIB = {
     # math
     "absolute": lambda x: abs(x),
     "round": lambda x: round(x),
     "minimum": lambda a, b: min(a, b),
     "maximum": lambda a, b: max(a, b),
-    "squareRoot": lambda x: math.sqrt(x),
+    "squareRoot": _sepl_sqrt,
     "integer": _sepl_to_integer,
     "float": _sepl_to_float,
     "floor": lambda x: math.floor(x),
@@ -6453,16 +6533,16 @@ STDLIB = {
     "uppercase": lambda s: str(s).upper(),
     "lowercase": lambda s: str(s).lower(),
     "replace": lambda s, old, new: str(s).replace(old, new),
-    "contains": lambda s, sub: sub in s,
+    "contains": _sepl_contains,
     "newline": lambda: "\n",
     "trim": lambda s: str(s).strip(),
-    "split": lambda s, sep: str(s).split(sep),
+    "split": _sepl_split,
     "startsWith": lambda s, pre: str(s).startswith(pre),
     "endsWith": lambda s, suf: str(s).endswith(suf),
     "position": lambda s, sub, start=0: str(s).find(sub, max(0, int(start) - 1)) + 1,
     "substring": lambda s, start, count: str(s)[max(0, int(start) - 1):max(0, int(start) - 1) + int(count)],
     "lineAt": lambda s, pos: str(s)[:max(0, int(pos))].count("\n") + 1,
-    "join": lambda lst, sep: str(sep).join(str(x) for x in lst),
+    "join": lambda lst, sep: str(sep).join(_sepl_text(x) for x in lst),
     "reverseText": lambda s: str(s)[::-1],
     "repeated": lambda s, n: str(s) * max(0, int(n)),
     "leftOf": lambda s, sub: (str(s).split(str(sub))[0]
@@ -6473,7 +6553,7 @@ STDLIB = {
     "padRight": lambda s, n, ch=" ": str(s).ljust(int(n), (ch or " ")[0]),
     "countOf": lambda s, sub: str(s).count(str(sub)),
     "chars": lambda s: list(str(s)),
-    "charCode": lambda s: ord(str(s)[0]),
+    "charCode": _sepl_char_code,
     "character": lambda n: chr(int(n)),
     "titleCase": lambda s: " ".join(w[:1].upper() + w[1:].lower()
                                     for w in str(s).split()),
@@ -6488,8 +6568,8 @@ STDLIB = {
     "first": lambda lst: lst[0],
     "last": lambda lst: lst[-1],
     "count": lambda lst: len(lst),
-    "sum": lambda lst: sum(lst),
-    "average": lambda lst: sum(lst) / len(lst),
+    "sum": _sepl_sum,
+    "average": _sepl_average,
     "minimumOf": lambda lst: min(lst),
     "maximumOf": lambda lst: max(lst),
     "typeOf": _sepl_type,
@@ -6497,6 +6577,10 @@ STDLIB = {
                and not isinstance(x, bool),
     "isText": lambda x: isinstance(x, str),
     "isList": lambda x: isinstance(x, list),
+    "isBoolean": lambda x: isinstance(x, bool),
+    "isNumeric": _sepl_is_numeric,
+    "sorted": _sepl_sorted,
+    "reversed": lambda lst: list(reversed(lst)),
     "isDictionary": lambda x: isinstance(x, dict),
     "isNothing": lambda x: x is None,
     # dates
@@ -7061,7 +7145,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.62"
+SEPL_VERSION = "0.4.63"
 
 
 def _main():

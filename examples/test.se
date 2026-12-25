@@ -842,7 +842,431 @@ if guiAvailable:
         set guiLabel caption to "slider changed"
 
 Note that ============================================================
-Note that SECTION 20: Program result
+Note that SECTION 20: Number edge cases
+Note that ============================================================
+
+say "--- Section 20: Number edge cases ---"
+
+check(0 - 0 == 0, "zero minus zero")
+check(-7 % 3 == 2, "modulo with negative left side")
+check(7 % -3 == -2, "modulo with negative right side")
+check(0 % 5 == 0, "modulo of zero")
+check(-7 / 2 == -3.5, "division with negative result")
+check(7 / -2 == -3.5, "division by negative")
+check(1 / 3 > 0.3333 and 1 / 3 < 0.3334, "repeating decimal precision")
+check(0.1 + 0.2 > 0.3, "binary floating point is approximate")
+check(absolute(0.1 + 0.2 - 0.3) < 0.0000001, "float near-equality pattern")
+check(2 ^ 100 == 1267650600228229401496703205376, "big integers are exact")
+check(10 ^ 0 == 1, "power of zero")
+check(2 ^ -1 == 0.5, "negative power gives decimal")
+check(0 ^ 0 == 1, "zero to the power zero")
+check(round(2.5) == 2, "round uses banker's rounding (2.5 to 2)")
+check(round(3.5) == 4, "round uses banker's rounding (3.5 to 4)")
+check(round(-2.5) == -2, "round of negative half")
+check(round(3.7) == 4, "round up")
+check(floor(-3.2) == -4, "floor of negative")
+check(ceiling(-3.8) == -3, "ceiling of negative")
+check(truncate(-3.9) == -3, "truncate toward zero on negative")
+check(truncate(3.9) == 3, "truncate toward zero on positive")
+check(floor(4) == 4 and ceiling(4) == 4, "floor and ceiling of whole")
+check(clamp(5, 1, 10) == 5, "clamp inside range")
+check(clamp(0, 1, 10) == 1, "clamp below range")
+check(clamp(99, 1, 10) == 10, "clamp above range")
+check(clamp(1, 1, 10) == 1, "clamp at lower bound")
+check(clamp(10, 1, 10) == 10, "clamp at upper bound")
+check(absolute(-2.5) == 2.5, "absolute of negative decimal")
+check(absolute(0) == 0, "absolute of zero")
+check(squareRoot(0) == 0, "square root of zero")
+check(squareRoot(2) > 1.41 and squareRoot(2) < 1.42, "irrational result")
+check(squareRoot("9") == 3.0, "square root of numeric text")
+
+sqrtCaught = false
+try:
+    bad = squareRoot(-1)
+if an error occurs:
+    sqrtCaught = true
+check(sqrtCaught, "squareRoot of negative raises")
+
+divCaught = false
+try:
+    bad = 1 / 0
+if an error occurs:
+    divCaught = true
+check(divCaught, "division by zero raises")
+
+bigList = []
+counter = 0
+repeat 1000 times:
+    counter = counter + 1
+    add counter to bigList
+check(number of items in bigList == 1000, "large loop builds 1000 items")
+bigTotal = 0
+for each v in bigList:
+    bigTotal = bigTotal + v
+check(bigTotal == 500500, "sum of 1 to 1000")
+
+Note that ============================================================
+Note that SECTION 21: Text edge cases
+Note that ============================================================
+
+say "--- Section 21: Text edge cases ---"
+
+check(length("") == 0, "length of empty text")
+check(uppercase("") == "", "uppercase of empty text")
+check(trim("   ") == "", "trim of only spaces")
+check(trim("") == "", "trim of empty text")
+check(uppercase("héllo") == "HÉLLO", "uppercase with accents")
+check(length("héllo") == 5, "length counts letters not bytes")
+check(contains("hello", "") == true, "contains empty needle")
+check(startsWith("hello", "") == true, "startsWith empty prefix")
+check(endsWith("hello", "") == true, "endsWith empty suffix")
+check(position("hello", "z") == 0, "position of missing text is 0")
+check(position("hello", "l") == 3, "position finds first match")
+check(position("hello", "l", 4) == 4, "position with start offset")
+check(substring("hello", 1, 0) == "", "substring of zero length")
+check(substring("hi", 5, 3) == "", "substring past the end")
+check(substring("hello", 4, 100) == "lo", "substring length clamped to end")
+check(substring("hello", 0, 3) == "hel", "substring from start")
+check(split("a,b,c", ",") == ["a", "b", "c"], "split basic")
+check(split("one", ",") == ["one"], "split with no separator present")
+check(split("a,,b", ",") == ["a", "", "b"], "split keeps empty parts")
+check(split("a b", " ") == ["a", "b"], "split on space")
+check(join([], "-") == "", "join of empty list")
+check(join(["a"], "-") == "a", "join of one item has no separator")
+check(join([1, "a", true], "-") == "1-a-true", "join converts each item")
+check(padLeft("7", 3, "0") == "007", "padLeft with zero")
+check(padLeft("abc", 2, "0") == "abc", "padLeft shorter than text")
+check(padLeft("7", 3) == "  7", "padLeft defaults to spaces")
+check(padRight("7", 3, ".") == "7..", "padRight with dot")
+check(repeated("ab", 0) == "", "repeated zero times")
+check(repeated("ab", -1) == "", "repeated negative times")
+check(repeated("ab", 3) == "ababab", "repeated three times")
+check(charCode("A") == 65, "charCode of A")
+check(charCode("a") == 97, "charCode of lowercase")
+check(character(65) == "A", "character of 65")
+check(character(97) == "a", "character of 97")
+check(charCode(character(66)) == 66, "charCode and character round trip")
+check(titleCase("hello WORLD") == "Hello World", "titleCase mixed case")
+check(titleCase("") == "", "titleCase of empty text")
+check(titleCase("  spaced   out  ") == "Spaced Out", "titleCase collapses spaces")
+check(leftOf("2026-12-22", "-") == "2026", "leftOf date")
+check(rightOf("2026-12-22", "-") == "12-22", "rightOf keeps rest")
+check(leftOf("no separator", "-") == "", "leftOf without match")
+check(rightOf("no separator", "-") == "", "rightOf without match")
+check(countOf("aaa", "a") == 3, "countOf single letters")
+check(countOf("aaaa", "aa") == 2, "countOf non-overlapping")
+check(countOf("abc", "z") == 0, "countOf missing")
+check(replace("aaa", "a", "bb") == "bbbbbb", "replace all occurrences")
+check(replace("", "a", "b") == "", "replace in empty text")
+check(reverseText("abc") == "cba", "reverseText")
+check(reverseText("") == "", "reverseText of empty")
+check(lines("one") == ["one"], "lines without newline")
+check(length(lines("a" + newline() + "b")) == 2, "lines splits on newline")
+check(contains("abc", 1) == false, "contains with number on text")
+check(contains("a1b", 1) == true, "contains finds number as text")
+
+Note that ============================================================
+Note that SECTION 22: List and dictionary edge cases
+Note that ============================================================
+
+say "--- Section 22: List and dictionary edge cases ---"
+
+nested = [[1, 2], [3, 4]]
+check(item 1 in nested == [1, 2], "nested list literal")
+inner = item 1 in nested
+check(item 2 in inner == 2, "nested list access")
+
+emptyList2 = []
+firstCaught = false
+try:
+    x = first item in emptyList2
+if an error occurs:
+    firstCaught = true
+check(firstCaught, "first item of empty list raises")
+
+lastCaught = false
+try:
+    x = last item in emptyList2
+if an error occurs:
+    lastCaught = true
+check(lastCaught, "last item of empty list raises")
+
+oobCaught = false
+shortList = [1]
+try:
+    set item 5 in shortList to 9
+if an error occurs:
+    oobCaught = true
+check(oobCaught, "set item out of range raises")
+
+check(indexOf([10, 20, 30], 20) == 2, "indexOf found")
+check(indexOf([10, 20, 30], 99) == 0, "indexOf missing is 0")
+check(indexOf([], 1) == 0, "indexOf in empty list")
+check(contains([1, 2, 3], 2) == true, "contains on list")
+check(contains([1, 2, 3], 9) == false, "contains missing on list")
+check(first item in [7, 8] == 7, "first item")
+check(last item in [7, 8] == 8, "last item")
+check(number of items in [] == 0, "count of empty list")
+
+sortMe = [3, 1, 2]
+sort sortMe
+check(sortMe == [1, 2, 3], "sort statement sorts in place")
+revMe = [1, 2, 3]
+reverse revMe
+check(revMe == [3, 2, 1], "reverse statement reverses in place")
+check(sorted([3, 1, 2]) == [1, 2, 3], "sorted returns sorted copy")
+check(reversed([1, 2, 3]) == [3, 2, 1], "reversed returns reversed copy")
+origList = [1, 2]
+copyList = reversed(origList)
+check(origList == [1, 2], "reversed does not change original")
+
+mixedCaught = false
+try:
+    bad = sorted([1, "a"])
+if an error occurs:
+    mixedCaught = true
+check(mixedCaught, "sorting mixed types raises")
+
+sumCaught = false
+try:
+    bad = sum(["a"])
+if an error occurs:
+    sumCaught = true
+check(sumCaught, "sum of text items raises")
+
+avgCaught = false
+try:
+    bad = average([])
+if an error occurs:
+    avgCaught = true
+check(avgCaught, "average of empty list raises")
+
+check(sum([1, 2, 3]) == 6, "sum")
+check(sum([]) == 0, "sum of empty list")
+check(average([2, 4]) == 3, "average whole result")
+check(average([1, 2]) == 1.5, "average fractional result")
+check(minimumOf([5]) == 5, "minimumOf single item")
+check(maximumOf([5]) == 5, "maximumOf single item")
+
+missingKeyCaught = false
+smallDict = {"a": 1}
+try:
+    x = "z" from smallDict
+if an error occurs:
+    missingKeyCaught = true
+check(missingKeyCaught, "missing dictionary key raises")
+
+check(number of items in keys of smallDict == 1, "keys of small dict")
+emptyDict2 = {}
+check(number of items in keys of emptyDict2 == 0, "keys of empty dict")
+check(number of items in values of emptyDict2 == 0, "values of empty dict")
+check(contains(smallDict, "a") == true, "dict contains existing key")
+check(contains(smallDict, "z") == false, "dict contains missing key")
+
+nestedDict = {"outer": {"inner": 42}}
+check("outer" from nestedDict contains "inner", "nested dictionary contains")
+innerDict = "outer" from nestedDict
+check("inner" from innerDict == 42, "nested dictionary access")
+
+mixedValues = {"n": 1, "t": "x", "b": true, "l": [1, 2]}
+check("n" from mixedValues == 1 and "t" from mixedValues == "x", "mixed value types")
+innerList = "l" from mixedValues
+check(item 2 in innerList == 2, "list inside dictionary")
+
+Note that ============================================================
+Note that SECTION 23: Types and conversions
+Note that ============================================================
+
+say "--- Section 23: Types and conversions ---"
+
+check(typeOf(1) == "number", "typeOf whole number")
+check(typeOf(1.5) == "number", "typeOf decimal")
+check(typeOf("x") == "text", "typeOf text")
+check(typeOf(true) == "boolean", "typeOf boolean")
+check(typeOf([1]) == "list", "typeOf list")
+check(typeOf({"a": 1}) == "dictionary", "typeOf dictionary")
+check(typeOf(nothing) == "nothing", "typeOf nothing")
+
+check(isNumber(1) == true, "isNumber true")
+check(isNumber(1.5) == true, "isNumber decimal true")
+check(isNumber("1") == false, "isNumber of numeric text is false")
+check(isNumber(true) == false, "isNumber of boolean is false")
+check(isText("x") == true, "isText true")
+check(isText(1) == false, "isText of number")
+check(isList([1]) == true, "isList true")
+check(isList("x") == false, "isList of text")
+check(isDictionary({"a": 1}) == true, "isDictionary true")
+check(isDictionary([1]) == false, "isDictionary of list")
+check(isNothing(nothing) == true, "isNothing true")
+check(isNothing(0) == false, "isNothing of zero")
+check(isNothing("") == false, "isNothing of empty text")
+check(isBoolean(true) == true, "isBoolean true")
+check(isBoolean(false) == true, "isBoolean false")
+check(isBoolean(1) == false, "isBoolean of one")
+check(isBoolean("true") == false, "isBoolean of text")
+
+check(isNumeric(7) == true, "isNumeric of number")
+check(isNumeric(7.5) == true, "isNumeric of decimal")
+check(isNumeric("42") == true, "isNumeric of integer text")
+check(isNumeric("3.5") == true, "isNumeric of decimal text")
+check(isNumeric("  7  ") == true, "isNumeric of padded number")
+check(isNumeric("-3") == true, "isNumeric of negative")
+check(isNumeric("abc") == false, "isNumeric of letters")
+check(isNumeric("") == false, "isNumeric of empty")
+check(isNumeric("12x") == false, "isNumeric of mixed")
+check(isNumeric(true) == false, "isNumeric of boolean")
+check(isNumeric(nothing) == false, "isNumeric of nothing")
+
+check(tostring(42) == "42", "tostring number")
+check(tostring(nothing) == "nothing", "tostring nothing")
+check(tointeger("42") == 42, "tointeger text")
+check(tointeger("3.9") == 3, "tointeger truncates")
+check(tointeger(-7) == -7, "tointeger negative")
+check(tofloat("3.5") == 3.5, "tofloat text")
+check(tofloat(7) == 7.0, "tofloat number")
+check(tofloat("7") == 7.0, "tofloat integer text")
+
+convCaught = false
+try:
+    bad = tointeger("abc")
+if an error occurs:
+    convCaught = true
+check(convCaught, "tointeger of letters raises")
+
+convCaught2 = false
+try:
+    bad = tofloat("abc")
+if an error occurs:
+    convCaught2 = true
+check(convCaught2, "tofloat of letters raises")
+
+check(convert "42" to number == 42, "convert integer text")
+check(convert "3.5" to number == 3.5, "convert decimal text")
+check(convert 99 to text == "99", "convert number to text")
+check(convert "true" to boolean == true, "convert true text")
+
+convertCaught = false
+try:
+    bad = convert "notanumber" to number
+if an error occurs:
+    convertCaught = true
+check(convertCaught, "convert of bad text raises")
+
+check(tointeger(tostring(42)) == 42, "tostring then tointeger round trip")
+check(tofloat(tostring(3.5)) == 3.5, "tostring then tofloat round trip")
+
+Note that ============================================================
+Note that SECTION 24: Control flow edge cases
+Note that ============================================================
+
+say "--- Section 24: Control flow edge cases ---"
+
+check("a" < "b", "text comparison less than")
+check("b" > "a", "text comparison greater than")
+check("abc" == "abc", "text equality")
+check("ABC" != "abc", "text comparison is case sensitive")
+check(1 == 1.0, "whole and decimal compare equal")
+check(1 < 2 and 2 <= 2 and 3 > 2 and 3 >= 3, "comparison operators")
+check(true and true and not false, "boolean operators")
+check((1 < 2 or 3 < 2) and not (1 < 2 and 3 < 2), "and or precedence")
+check(not not true, "double negation")
+
+neverRan = 0
+repeat while false:
+    neverRan = neverRan + 1
+check(neverRan == 0, "while false never runs")
+
+zeroTimes = 0
+repeat 0 times:
+    zeroTimes = zeroTimes + 1
+check(zeroTimes == 0, "repeat zero times")
+
+emptyList3 = []
+emptyEach = 0
+for each x in emptyList3:
+    emptyEach = emptyEach + 1
+check(emptyEach == 0, "for each over nothing to do")
+
+skipTest = ""
+for each n in [1, 2, 3, 4, 5]:
+    if n == 2:
+        skip this repetition
+    skipTest = skipTest + tostring(n)
+check(skipTest == "1345", "skip inside for each")
+
+stopTest = 0
+repeat 10 times:
+    stopTest = stopTest + 1
+    if stopTest == 3:
+        stop repeating
+check(stopTest == 3, "stop inside repeat")
+
+nestedSum = 0
+for each i in [1, 2, 3]:
+    for each j in [10, 20]:
+        nestedSum = nestedSum + j
+    nestedSum = nestedSum + i
+check(nestedSum == 96, "nested loops")
+
+deepFlag = false
+if 1 == 1:
+    if 2 == 2:
+        if 3 == 3:
+            deepFlag = true
+check(deepFlag, "nested if three deep")
+
+if 1 == 2:
+    check(false, "dead branch not taken")
+otherwise if 2 == 2:
+    check(true, "else if branch taken")
+otherwise:
+    check(false, "final else not taken")
+
+define a task called fact:
+    receive n
+    if n <= 1:
+        return 1
+    return n * fact(n - 1)
+
+check(fact(0) == 1, "factorial of 0")
+check(fact(5) == 120, "factorial of 5")
+check(fact(10) == 3628800, "factorial of 10")
+
+define a task called sumTo:
+    receive n
+    total = 0
+    i = 1
+    repeat while i <= n:
+        total = total + i
+        i = i + 1
+    return total
+
+check(sumTo(100) == 5050, "task with loop and return")
+check(sumTo(0) == 0, "task loop zero times")
+
+define a task called noReturn:
+    x = 1
+
+call noReturn()
+check(true, "task without return runs")
+
+define a task called addNumbers:
+    receive a
+    receive b
+    return a + b
+
+check(addNumbers(1, 2) == 3, "task two parameters")
+
+counter1 = 0
+define a task called bumpCounter:
+    counter1 = counter1 + 1
+
+bumpCounter()
+bumpCounter()
+check(counter1 == 2, "task modifies global")
+
+Note that ============================================================
+Note that SECTION 25: Program result
 Note that ============================================================
 
 say ""
