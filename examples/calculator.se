@@ -3,13 +3,14 @@
 
 create a window called calcWindow
 set its title to "Calculator"
-set its size to 340 by 430
+set its size to 340 by 460
 
 create a vertical layout called calcCol in calcWindow
 
 add a text box called displayBox to calcCol
-set displayBox text to "0"
 set displayBox font to "Consolas" size 16
+set displayBox height to 44
+set displayBox text to "0"
 
 create a horizontal layout called rowClear in calcCol
 add a button called btnClear to rowClear
