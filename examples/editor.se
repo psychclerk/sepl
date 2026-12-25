@@ -151,19 +151,27 @@ define a task called openPath:
     receive p
     if p == "":
         return
-    if text in currentEditor != item currentTab in tabSaved:
-        answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
-        if answer == "yes":
-            call doSave()
-        if answer == "cancel":
-            return
-    alreadyOpen = indexOf(tabFiles, p)
+    alreadyOpen = 0
+    idx = 1
+    for each f in tabFiles:
+        if lowercase(f) == lowercase(p):
+            alreadyOpen = idx
+        idx = idx + 1
     if alreadyOpen > 0:
         set fileTabs value to alreadyOpen
         currentTab = alreadyOpen
         currentEditor = item alreadyOpen in tabEditors
-    otherwise:
-        call addTab()
+        set statusBar text to "Already open: " + p
+        call rememberRecent(p)
+        return
+    if currentTab >= 1 and currentTab <= count(tabSaved):
+        if text in currentEditor != item currentTab in tabSaved:
+            answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+            if answer == "yes":
+                call doSave()
+            if answer == "cancel":
+                return
+    call addTab()
     set currentEditor text to read the file p
     set item currentTab in tabFiles to p
     set fileTabs title to baseName(p)
