@@ -95,7 +95,7 @@ _reg(_c("say", "Output", "Say (print) text",
         lambda f: (f"say {f['text']}"
                    + (f" end with {f['end']}" if f.get("end") else ""))))
 _reg(_c("say_color", "Output", "Say text in a color",
-        [("text", "Expression", '"Important!"', "expr"), ("color", "Color", "red"),
+        [("text", "Expression", '"Important!"', "expr"), ("color", "Color (name or expression)", "red"),
          ("end", "End with (blank = newline)", "")],
         lambda f: (f"say {f['text']} in {f['color']}"
                    + (f" end with {f['end']}" if f.get("end") else ""))))
@@ -615,8 +615,11 @@ def _imp_say(node, lines):
     if text is None:
         return None
     ending = expr_text(node.ending) if node.ending is not None else None
-    if node.color:
-        fields = {"text": text, "color": node.color}
+    color = node.color
+    if color is None and getattr(node, "color_expr", None) is not None:
+        color = expr_text(node.color_expr)
+    if color:
+        fields = {"text": text, "color": color}
         if ending is not None:
             fields["end"] = ending
         return Step("say_color", fields)
