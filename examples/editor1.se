@@ -108,7 +108,7 @@ define a task called addTab:
     add edName to tabEditors
     add tabName to tabNames
     set fileTabs value to tabCount
-    set fileTabs title to "untitled " + convert tabCount to text
+    set fileTabs title to "untitled " + convert tabCounter to text
     currentTab = tabCount
     currentEditor = edName
     when edName is textchanged:
