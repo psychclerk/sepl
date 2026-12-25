@@ -250,6 +250,14 @@ define a task called actionRun:
 
 define a task called actionCloseTab:
     if count(tabFiles) == 1:
+        if text in currentEditor != item 1 in tabSaved:
+            answer = ask yes no cancel saying "This tab has unsaved changes. Save them?"
+            if answer == "yes":
+                call doSave()
+                if item 1 in tabFiles == "":
+                    return
+            if answer == "cancel":
+                return
         set currentEditor text to ""
         set item 1 in tabFiles to ""
         set item 1 in tabSaved to ""
