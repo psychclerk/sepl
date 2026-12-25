@@ -1,0 +1,18 @@
+[package]
+name = "sepl-rrgui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sepl-ast = { path = "../sepl-ast" }
+sepl-vm = { path = "../sepl-vm", default-features = false }
+# RapidR's UI engine (MIT, https://github.com/iBobX/RapidR), pinned:
+# the GUI-free kernel + host-neutral glue + the winit desktop host.
+rapidr-value = { git = "https://github.com/iBobX/RapidR", rev = "7a1c71ce610c5960a3d3bcdac3fc164ae4433ec2" }
+rapidr-ui-kernel = { git = "https://github.com/iBobX/RapidR", rev = "7a1c71ce610c5960a3d3bcdac3fc164ae4433ec2" }
+rapidr-ui-app = { git = "https://github.com/iBobX/RapidR", rev = "7a1c71ce610c5960a3d3bcdac3fc164ae4433ec2" }
+rapidr-ui-host-winit = { git = "https://github.com/iBobX/RapidR", rev = "7a1c71ce610c5960a3d3bcdac3fc164ae4433ec2" }
+
+[features]
+default = ["sqlite"]
+sqlite = ["sepl-vm/sqlite"]

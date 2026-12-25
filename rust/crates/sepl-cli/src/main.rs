@@ -6,7 +6,7 @@ use std::rc::Rc;
 use sepl_vm::{errors, Interpreter};
 
 fn main() {
-    sepl_fltk::install();
+    sepl_rrgui::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
     let mut bytecode = false;
@@ -69,7 +69,9 @@ fn main() {
         }
     };
 
-    let interp = Interpreter::new();
+    let interp = std::rc::Rc::new(Interpreter::new());
+    // (the main interpreter stays findable for GUI event handlers)
+    sepl_vm::keep_interpreter_alive(interp.clone());
     if !is_sebc {
         let source = std::fs::read_to_string(path).unwrap_or_default();
         *interp.source_lines.borrow_mut() = source.lines().map(String::from).collect();
