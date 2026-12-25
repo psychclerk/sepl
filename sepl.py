@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.69 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.70 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -34,6 +34,23 @@ except ImportError:
 # ERRORS
 # ============================================================================
 
+def _error_color_enabled() -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    try:
+        return sys.stderr.isatty()
+    except Exception:
+        return False
+
+
+def _colorize_error_text(text: str) -> str:
+    lines = text.split("\n")
+    if lines and lines[0].startswith("SEPL Error:"):
+        head, sep, rest = lines[0].partition(":")
+        lines[0] = "\033[1;31m" + head + sep + "\033[0m\033[1m" + rest + "\033[0m"
+    return "\n".join(lines)
+
+
 class SEPLError(Exception):
     def __init__(self, message: str, line: Optional[int] = None,
                  instruction: Optional[str] = None, correction: Optional[str] = None,
@@ -54,44 +71,59 @@ class SEPLError(Exception):
             return "E5000"
         return "E2100"
 
-    def format(self, source_lines: Optional[List[str]] = None) -> str:
+    def format(self, source_lines: Optional[List[str]] = None,
+               color: Optional[bool] = None) -> str:
+        if color is None:
+            color = _error_color_enabled()
+
+        def paint(text: str, *codes: int) -> str:
+            if not color or not text:
+                return text
+            return "\033[" + ";".join(str(c) for c in codes) + "m" + text + "\033[0m"
+
         code = self.code or self._default_code()
-        parts = [f"[{code}] SEPL Error: {self}"]
+        parts = [paint(f"[{code}] SEPL Error:", 1, 31) + " " + paint(str(self), 1)]
         if self.line is not None:
-            parts.append(f"  Line: {self.line}")
+            parts.append(f"  {paint('Line:', 1)} {self.line}")
         if self.col is not None:
-            parts.append(f"  Column: {self.col}")
+            parts.append(f"  {paint('Column:', 1)} {self.col}")
         if self.instruction:
-            parts.append(f"  Instruction: {self.instruction}")
+            parts.append(f"  {paint('Instruction:', 1)} {self.instruction}")
         if self.correction:
-            parts.append(f"  Expected: {self.correction}")
+            parts.append(f"  {paint('Expected:', 1)} {self.correction}")
         if source_lines and self.line is not None:
             lo = max(1, self.line - 1)
             hi = min(len(source_lines), self.line + 1)
             width = max(len(str(hi)), len(str(self.line)))
-            source_parts = ["  Source:"]
+            source_parts = [paint("  Source:", 1)]
             for n in range(lo, hi + 1):
                 text = source_lines[n - 1].rstrip("\r\n")
                 marker = ">" if n == self.line else " "
-                source_parts.append(f"  {marker} {n:>{width}} | {text}")
+                gutter = paint(f"{n:>{width}} |", 2)
+                if n == self.line:
+                    marker = paint(">", 1, 94)
+                else:
+                    marker = paint(marker, 2)
+                source_parts.append(f"  {marker} {gutter} {text}")
             if self.col is not None:
                 col = max(1, self.col)
             else:
                 col = len(text.lstrip()) + 1 if text.strip() else 1
-            caret_line = "  " + " " * (width + 4) + "| " + " " * (col - 1) + "^"
+            caret_line = "  " + paint(" " * (width + 3) + "|", 2) + " " \
+                + " " * (col - 1) + paint("^", 1, 31)
             source_parts.append(caret_line)
             parts.extend(source_parts)
         if self.task_stack:
-            stack_parts = ["  Call stack:"]
+            stack_parts = [paint("  Call stack:", 1)]
             for entry in self.task_stack:
                 if isinstance(entry, tuple):
                     name, call_line = entry
                     if call_line:
-                        stack_parts.append(f"    in task '{name}' (line {call_line})")
+                        stack_parts.append(paint(f"    in task '{name}' (line {call_line})", 2))
                     else:
-                        stack_parts.append(f"    in task '{name}'")
+                        stack_parts.append(paint(f"    in task '{name}'", 2))
                 else:
-                    stack_parts.append(f"    in task '{entry}'")
+                    stack_parts.append(paint(f"    in task '{entry}'", 2))
             parts.extend(stack_parts)
         return "\n".join(parts)
 
@@ -3090,7 +3122,7 @@ class Interpreter:
             lines = self.source_lines
         if lines is None:
             lines = self._source_lines_for(self.source_path)
-        return err.format(lines)
+        return err.format(lines, color=False)
         self.last_menu_label: str = ""
 
     def run(self, nodes: List[Node]):
@@ -4847,7 +4879,7 @@ class Interpreter:
 
     def _friendly_exception(self, exc: BaseException) -> str:
         if isinstance(exc, SEPLError):
-            return exc.format(getattr(exc, "source_lines", None))
+            return exc.format(getattr(exc, "source_lines", None), color=False)
         s = str(exc)
         if "wrapped C/C++ object" in s:
             return _friendly_exception_static(exc)
@@ -7174,7 +7206,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.69"
+SEPL_VERSION = "0.4.70"
 
 
 def _main():
@@ -7200,21 +7232,26 @@ def _main():
         print("       python sepl.py --ide [file.se]")
         sys.exit(1)
     path = args[0]
+    if sys.platform == "win32":
+        os.system("")
     try:
         if use_jit:
             jit_execute_file(path)
         else:
             execute_file(path)
     except SEPLError as e:
-        text = e.format(_read_source_lines(path))
+        plain = e.format(_read_source_lines(path), color=False)
+        text = e.format(_read_source_lines(path), color=True) \
+            if _error_color_enabled() else plain
         print(text, file=sys.stderr)
-        _log_error(text)
+        _log_error(plain)
         sys.exit(1)
     except RuntimeError as e:
         if debug:
             raise
         text = _friendly_exception_static(e)
-        print(text, file=sys.stderr)
+        out = _colorize_error_text(text) if _error_color_enabled() else text
+        print(out, file=sys.stderr)
         _log_error(text)
         sys.exit(1)
     except KeyboardInterrupt:
