@@ -10,7 +10,6 @@ create a vertical layout called calcCol in calcWindow
 add a text box called displayBox to calcCol
 set displayBox font to "Consolas" size 16
 set displayBox height to 44
-set displayBox text to "0"
 
 create a horizontal layout called rowClear in calcCol
 add a button called btnClear to rowClear
@@ -205,5 +204,8 @@ when btnNegate is clicked:
     call pressNegate()
 when btnClear is clicked:
     call pressClear()
+
+show calcWindow
+set displayBox text to "0"
 
 run the event loop
