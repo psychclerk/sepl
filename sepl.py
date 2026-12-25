@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.61 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.62 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6196,9 +6196,14 @@ class Interpreter:
             )
 
         if node.name in STDLIB:
-            if kw_args:
-                return STDLIB[node.name](*pos_args, **kw_args)
-            return STDLIB[node.name](*pos_args)
+            try:
+                if kw_args:
+                    return STDLIB[node.name](*pos_args, **kw_args)
+                return STDLIB[node.name](*pos_args)
+            except SEPLError as exc:
+                if exc.line is None:
+                    exc.line = node.line
+                raise
 
         if node.name in self.tasks:
             return self.call_task(self.tasks[node.name], pos_args, kw_args, env, node.line)
@@ -6406,7 +6411,21 @@ def _sepl_to_integer(val):
     try:
         return int(val)
     except (TypeError, ValueError):
-        return int(float(val))
+        try:
+            return int(float(val))
+        except (TypeError, ValueError, OverflowError):
+            raise SEPLRuntimeError(
+                f"Cannot convert {_sepl_text(val)} to a whole number",
+                correction="Use a number or numeric text like \"42\"")
+
+
+def _sepl_to_float(val):
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        raise SEPLRuntimeError(
+            f"Cannot convert {_sepl_text(val)} to a number",
+            correction="Use a number or numeric text like \"3.5\"")
 
 
 STDLIB = {
@@ -6416,8 +6435,8 @@ STDLIB = {
     "minimum": lambda a, b: min(a, b),
     "maximum": lambda a, b: max(a, b),
     "squareRoot": lambda x: math.sqrt(x),
-    "integer": lambda x: int(x),
-    "float": lambda x: float(x),
+    "integer": _sepl_to_integer,
+    "float": _sepl_to_float,
     "floor": lambda x: math.floor(x),
     "ceiling": lambda x: math.ceil(x),
     "truncate": lambda x: int(x),
@@ -6427,7 +6446,7 @@ STDLIB = {
     "randomFrom": lambda lst: random.choice(lst),
     "tostring": _sepl_text,
     "tointeger": _sepl_to_integer,
-    "tofloat": lambda x: float(x),
+    "tofloat": _sepl_to_float,
     "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
@@ -7042,7 +7061,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.61"
+SEPL_VERSION = "0.4.62"
 
 
 def _main():

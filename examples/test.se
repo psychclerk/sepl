@@ -340,6 +340,13 @@ check(tointeger("3.9") == 3, "stdlib tointeger truncates")
 check(tointeger(-7) == -7, "stdlib tointeger from number")
 check(tofloat("3.5") == 3.5, "stdlib tofloat from text")
 check(tofloat(7) == 7.0, "stdlib tofloat from number")
+
+badConvertCaught = false
+try:
+    bad = tointeger("ds")
+if an error occurs:
+    badConvertCaught = true
+check(badConvertCaught, "tointeger of non-numeric text raises")
 check(join(["a", "b", "c"], "-") == "a-b-c", "stdlib join")
 check(reverseText("hello") == "olleh", "stdlib reverseText")
 check(repeated("ab", 3) == "ababab", "stdlib repeated")
