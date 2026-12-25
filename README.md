@@ -285,6 +285,8 @@ tointeger("42")     # 42   (text or number to whole number)
 tofloat("3.5")      # 3.5  (text or number to decimal)
 typeOf(x)           # "number", "text", "boolean", "list", "dictionary", "nothing"
 isNumber(x)         # true/false     isText(x)    isDictionary(x)    isNothing(x)
+isBoolean(x)        # true only for true/false
+isNumeric(x)        # true for numbers AND numeric text like "42" or "3.5"
 minimum(3, 9)       # 3
 maximum(3, 9)       # 9
 squareRoot(144)     # 12.0
@@ -294,6 +296,8 @@ sum([1, 2, 3])      # 6
 average([1, 2, 3])  # 2.0
 minimumOf([5, 2, 9])    # 2
 maximumOf([5, 2, 9])    # 9
+sorted([3, 1, 2])   # [1, 2, 3] (new sorted list; `sort l` sorts in place)
+reversed([1, 2, 3]) # [3, 2, 1] (new reversed list; `reverse l` reverses in place)
 randomInteger(1, 6)     # a whole number from 1 to 6
 randomDecimal(0, 1)     # a decimal between 0 and 1
 randomFrom(["a", "b"])  # a random item from a list
