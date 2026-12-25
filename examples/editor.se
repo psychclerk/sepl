@@ -30,12 +30,15 @@ if the file recentsFile exists:
 
 lastSearchFile = "editor.lastsearch"
 lastSearch = ""
+findOpen = 0
 if the file lastSearchFile exists:
     lastSearch = read the file lastSearchFile
 
 create a window called editorWindow
 set its title to "SEPL Editor - untitled"
 set its size to 1000 by 700
+
+show editorWindow
 
 add a statusbar called statusBar on editorWindow with 2 fields
 set statusBar text to "Ready"
@@ -373,6 +376,12 @@ when navList is changed:
 # ---- find and replace ----
 
 define a task called showFindReplace:
+    if findOpen == 1:
+        if lastSearch != "":
+            set findBox text to lastSearch
+        show findWindow
+        return
+    findOpen = 1
     create a window called findWindow
     set its title to "Find and Replace"
     create a horizontal layout called findRow in findWindow
@@ -432,6 +441,8 @@ define a task called showFindReplace:
             call refreshNav()
     when closeFindBtn is clicked:
         close the window findWindow
+    when findWindow is closed:
+        findOpen = 0
     show findWindow
 
 # ---- menus ----
@@ -544,5 +555,4 @@ when edit1 is caretmoved:
 
 call updateCaret()
 call refreshNav()
-show editorWindow
 run the event loop
