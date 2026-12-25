@@ -2311,6 +2311,15 @@ class Parser:
             self.consume_keyword("to")
             val = self.parse_expression()
             return SetWindowProperty(line, "__current__", prop, val)
+        if ((self.match_keyword("height") or self.match_keyword("width"))
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "of"):
+            prop = str(self.advance().value).lower()
+            self.consume_keyword("of")
+            wname = self.expect_name().value
+            self.consume_keyword("to")
+            val = self.parse_expression()
+            return SetControlProperty(line, wname, prop, val)
         if self.peek().type == "IDENT":
             name = self.advance().value
             if (self.peek().type == "STRING"
