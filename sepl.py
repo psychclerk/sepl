@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.63 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.64 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -5806,21 +5806,25 @@ class Interpreter:
             prompt = self._to_text(self.eval(node.prompt, env))
             result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
                                       wx.YES_NO | wx.ICON_QUESTION).ShowModal()
-            return result == wx.YES
+            return result in (getattr(wx, "YES", None),
+                              getattr(wx, "ID_YES", None), 5103)
         if isinstance(node, OkCancelDialog):
             self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
             result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
                                       wx.OK | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
-            return result == wx.OK
+            return result in (getattr(wx, "OK", None),
+                              getattr(wx, "ID_OK", None), 5100)
         if isinstance(node, YesNoCancelDialog):
             self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
             result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
                                       wx.YES_NO | wx.CANCEL | wx.ICON_QUESTION).ShowModal()
-            if result == wx.YES:
+            if result in (getattr(wx, "YES", None), getattr(wx, "ID_YES", None),
+                          5103):
                 return "yes"
-            if result == wx.NO:
+            if result in (getattr(wx, "NO", None), getattr(wx, "ID_NO", None),
+                          5104):
                 return "no"
             return "cancel"
         if isinstance(node, RetryCancelDialog):
@@ -5828,7 +5832,8 @@ class Interpreter:
             prompt = self._to_text(self.eval(node.prompt, env))
             result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
                                       wx.OK | wx.CANCEL | wx.ICON_WARNING).ShowModal()
-            if result == wx.OK:
+            if result in (getattr(wx, "OK", None),
+                          getattr(wx, "ID_OK", None), 5100):
                 return "retry"
             return "cancel"
         if isinstance(node, StyledMessageBox):
@@ -5840,7 +5845,8 @@ class Interpreter:
             style = wx.OK | wx.CANCEL | icons.get(node.kind, wx.ICON_INFORMATION)
             result = wx.MessageDialog(self._dialog_parent(), prompt, "SEPL",
                                       style).ShowModal()
-            return result == wx.OK
+            return result in (getattr(wx, "OK", None),
+                              getattr(wx, "ID_OK", None), 5100)
         if isinstance(node, PasswordDialog):
             self._ensure_app(node.line)
             prompt = self._to_text(self.eval(node.prompt, env))
@@ -7145,7 +7151,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.63"
+SEPL_VERSION = "0.4.64"
 
 
 def _main():
