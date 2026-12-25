@@ -5,7 +5,7 @@ members = [
     "crates/sepl-ast",
     "crates/sepl-vm",
     "crates/sepl-cli",
-    "crates/sepl-fltk",
+    "crates/sepl-rrgui",
 ]
 
 [workspace.package]
