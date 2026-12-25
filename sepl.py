@@ -761,6 +761,7 @@ class SetControlProperty(Node):
     control: str
     prop: str
     value: Node
+    align: str = ""
 
 
 @dataclass
@@ -2346,13 +2347,31 @@ class Parser:
             if self.match_keyword("text"):
                 self.consume_keyword("text")
                 self.consume_keyword("to")
-                val = self.parse_expression()
-                if self.match_keyword("in") and self.peek(1).type == "IDENT" \
-                        and str(self.peek(1).value).lower() == "field":
-                    self.consume_keyword("in")
-                    self.advance()
-                    field = int(self.expect("NUMBER").value)
-                    return SetStatusField(line, name, val, field)
+                align = ""
+                val = None
+                if self.match_keyword("aligned"):
+                    self.consume_keyword("aligned")
+                    align = str(self.advance().value).lower()
+                    if align in ("centered", "centred", "centre"):
+                        align = "center"
+                else:
+                    val = self.parse_expression()
+                    if self.match_keyword("in") and self.peek(1).type == "IDENT" \
+                            and str(self.peek(1).value).lower() == "field":
+                        self.consume_keyword("in")
+                        self.advance()
+                        field = int(self.expect("NUMBER").value)
+                        return SetStatusField(line, name, val, field)
+                    if self.match_keyword("aligned"):
+                        self.consume_keyword("aligned")
+                        align = str(self.advance().value).lower()
+                        if align in ("centered", "centred", "centre"):
+                            align = "center"
+                if align and val is None:
+                    return SetControlProperty(line, name, "text-alignment",
+                                              Literal(line, ""), align)
+                if align:
+                    return SetControlProperty(line, name, "text", val, align)
                 return SetControlProperty(line, name, "text", val)
             if self.match_keyword("layout", "to"):
                 self.consume_keyword("layout", "to")
@@ -4065,14 +4084,35 @@ class Interpreter:
                 if wtype in ("textbox", "textarea", "dropdown",
                              "codeeditor", "markdowneditor"):
                     widget.SetValue(str(val))
+                    if node.align:
+                        self._apply_text_alignment(widget, wtype,
+                                                   node.align, node.line)
                 elif wtype == "statusbar":
+                    if node.align:
+                        raise SEPLRuntimeError(
+                            f"Cannot align text on '{node.control}'",
+                            node.line)
                     widget.SetStatusText(str(val))
                 elif wtype in ("label", "button"):
+                    if node.align:
+                        raise SEPLRuntimeError(
+                            f"Cannot align text on '{node.control}'",
+                            node.line)
                     widget.SetLabel(str(val))
                 else:
                     raise SEPLRuntimeError(
                         f"Cannot set text on '{node.control}'", node.line
                     )
+            elif node.prop == "text-alignment":
+                if wtype not in ("textbox", "textarea"):
+                    raise SEPLRuntimeError(
+                        f"Cannot align text on '{node.control}'",
+                        node.line,
+                        correction="Alignment works on text boxes and "
+                                   "text areas")
+                self._apply_text_alignment(widget, wtype,
+                                           node.align or str(val).lower(),
+                                           node.line)
             elif node.prop == "image":
                 if wtype != "image":
                     raise SEPLRuntimeError(
@@ -5652,6 +5692,26 @@ class Interpreter:
         if isinstance(val, str) and (val in self.layouts or val in self.windows):
             return val
         return name
+
+    def _apply_text_alignment(self, widget, wtype, align, line):
+        if wtype not in ("textbox", "textarea"):
+            raise SEPLRuntimeError(
+                f"Cannot align text on this control", line,
+                correction="Alignment works on text boxes and text areas")
+        amap = {
+            "left": wx.TEXT_ALIGNMENT_LEFT,
+            "right": wx.TEXT_ALIGNMENT_RIGHT,
+            "center": wx.TEXT_ALIGNMENT_CENTRE,
+        }
+        flag = amap.get(align)
+        if flag is None:
+            raise SEPLRuntimeError(
+                f"Unknown alignment '{align}'", line,
+                correction="Use aligned left, aligned right or aligned center")
+        attr = wx.TextAttr()
+        attr.SetAlignment(flag)
+        widget.SetDefaultStyle(attr)
+        widget.SetValue(widget.GetValue())
 
     def _resolve_widget_name(self, name: str, env: Dict[str, Any]) -> str:
         if name in self.widgets or name in self.windows:
