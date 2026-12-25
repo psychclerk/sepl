@@ -58,7 +58,8 @@ all 407 checks pass in both modes.
 | Syntax-highlighted editor (StyledTextCtrl) | yes | no | monospaced editing widget with caret/selection reads |
 | Web view (WebView2) | yes | partial | local HTML only (Fl_HelpView) |
 | Editor window-state restore, recents file | yes | no | editor examples degrade gracefully |
-| `runProgramNewCli` / `runJITNewCli` | yes (new CLI window) | `runProgram` in-process | |
+| `runProgramNewCli` / `runJITNewCli` | yes (new CLI window) | yes (Windows: new console; else in-process) | |
+| `runProgramSilent` | yes (no window) | yes (detached, streams discarded) | |
 
 ## rrgui backend notes (RapidR's UI engine)
 

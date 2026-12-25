@@ -148,6 +148,16 @@ define a task called actionRunJIT:
     set statusBar text to "Running (JIT) " + currentFile + "..."
     call runJITNewCli(currentFile)
 
+define a task called actionRunSilent:
+    currentFile = item currentTab in tabFiles
+    if currentFile == "":
+        show a warning saying "Save the file before running it"
+        return
+    if text in currentEditor != item currentTab in tabSaved:
+        call doSave()
+    set statusBar text to "Running " + currentFile + " silently..."
+    call runProgramSilent(currentFile)
+
 define a task called actionNew:
     call addTab()
     set statusBar text to "New tab " + currentTab
@@ -606,6 +616,8 @@ add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
     call actionRun()
 add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
     call actionRunJIT()
+add a menu item saying "Run &Silent" with shortcut "Alt+S" to runMenu:
+    call actionRunSilent()
 
 add a menu called viewMenu saying "&View"
 add a menu item saying "&Light theme" to viewMenu:
@@ -655,6 +667,8 @@ add a tool called toolRun saying "Run" with icon "run" with shortcut "Alt+R" to 
     call actionRun()
 add a tool called toolRunJIT saying "Run JIT" with icon "run" to mainToolbar:
     call actionRunJIT()
+add a tool called toolRunSilent saying "Run Silent" with icon "run" to mainToolbar:
+    call actionRunSilent()
 add a separator to mainToolbar
 add a tool called toolExit saying "Exit" with icon "quit" with shortcut "Ctrl+Q" to mainToolbar:
     call actionExit()

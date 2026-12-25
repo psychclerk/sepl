@@ -6662,6 +6662,7 @@ STDLIB = {
     "runJIT": lambda p: jit_execute_file(p),
     "runProgramNewCli": lambda p: _launch_new_cli(p),
     "runJITNewCli": lambda p: _launch_new_cli(p, jit=True),
+    "runProgramSilent": lambda p: _launch_silent(p),
     "baseName": lambda p: os.path.basename(str(p)),
     # lists
     "first": lambda lst: lst[0],
@@ -6746,6 +6747,24 @@ def _launch_new_cli(path: str, jit: bool = False):
                          creationflags=flags)
         return ""
     execute_file(target, restore_cwd=True)
+    return ""
+
+
+def _launch_silent(path: str):
+    target = os.path.abspath(str(path))
+    if not os.path.exists(target):
+        raise SEPLRuntimeError(f"Cannot run '{path}': the file does not exist")
+    sepl_py = os.path.abspath(__file__)
+    cmd = [sys.executable, sepl_py, target]
+    kwargs = {"cwd": os.path.dirname(target) or None,
+              "stdin": subprocess.DEVNULL,
+              "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(cmd, **kwargs)
     return ""
 
 

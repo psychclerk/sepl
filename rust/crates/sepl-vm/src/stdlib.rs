@@ -96,6 +96,7 @@ fn is_builtin(name: &str) -> bool {
         "isFile" => true,
         "baseName" => true,
         "runProgram" => true,
+        "runProgramNewCli" | "runJITNewCli" | "runProgramSilent" => true,
         "integer" | "float" | "floor" | "ceiling" | "truncate" | "clamp" => true,
         "randomInteger" | "randomDecimal" | "randomFrom" => true,
         "tostring" | "tointeger" | "tofloat" => true,
@@ -362,6 +363,43 @@ fn dispatch(interp: &Interpreter, name: &str, args: Args, line: usize) -> PResul
             let p = text(&want(args, 0, "runJIT", line)?);
             interp.run_program(&p, line)?;
             Ok(Value::Nothing)
+        }
+        // ---- run other programs in their own console / silently ----
+        "runProgramNewCli" | "runJITNewCli" | "runProgramSilent" => {
+            let p = text(&want(args, 0, name_of(name), line)?);
+            let target = std::path::Path::new(&p).canonicalize().map_err(|_| {
+                crate::value::SeplError::runtime(
+                    format!("Cannot run '{}': the file does not exist", p), line)
+                    .with_code("E2001", None)
+            })?;
+            if name == "runProgramSilent" {
+                spawn_silent(&target, false, line)?;
+                return Ok(Value::Nothing);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let jit = name == "runJITNewCli";
+                let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("sepl"));
+                let mut cmd = std::process::Command::new("cmd");
+                cmd.args(["/K"]).arg(&exe);
+                if jit {
+                    cmd.arg("--jit");
+                }
+                cmd.arg(&target);
+                if let Some(dir) = target.parent() {
+                    cmd.current_dir(dir);
+                }
+                cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+                cmd.spawn().map_err(|e| spawn_err(&p, e, line))?;
+                return Ok(Value::Nothing);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = name;
+                interp.run_program(&p, line)?;
+                return Ok(Value::Nothing);
+            }
         }
         // ---- math conversions and helpers ----
         "integer" | "tointeger" => to_integer(&want(args, 0, name_of(name), line)?, line),
@@ -730,6 +768,37 @@ impl Interpreter {
         child.run(&program)?;
         Ok(())
     }
+}
+
+/// Spawn this interpreter's own binary detached, with no visible console
+/// and all standard streams discarded (the silent counterpart of
+/// `runProgramNewCli`).
+fn spawn_silent(target: &std::path::Path, jit: bool,
+                line: usize) -> PResult<()> {
+    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("sepl"));
+    let mut cmd = std::process::Command::new(&exe);
+    if jit {
+        cmd.arg("--jit");
+    }
+    cmd.arg(target);
+    if let Some(dir) = target.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.spawn().map_err(|e| spawn_err(&target.display().to_string(), e, line))?;
+    Ok(())
+}
+
+fn spawn_err(p: &str, e: std::io::Error, line: usize) -> crate::value::SeplError {
+    crate::value::SeplError::runtime(format!("Cannot run '{}': {}", p, e), line)
+        .with_code("E2100", None)
 }
 
 fn child_out(parent: &Interpreter) -> Box<dyn Fn(&str)> {
