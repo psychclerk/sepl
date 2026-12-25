@@ -1,6 +1,0 @@
-[package]
-name = "sepl-lexer"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]

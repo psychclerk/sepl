@@ -1,7 +1,0 @@
-[package]
-name = "sepl-ast"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-sepl-lexer = { path = "../sepl-lexer" }
