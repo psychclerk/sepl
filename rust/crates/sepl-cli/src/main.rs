@@ -6,7 +6,7 @@ use std::rc::Rc;
 use sepl_vm::{errors, Interpreter};
 
 fn main() {
-    sepl_egui::install();
+    sepl_fltk::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut debug = false;
     let mut bytecode = false;
@@ -14,6 +14,10 @@ fn main() {
     let mut files: Vec<String> = Vec::new();
     for a in &args {
         match a.as_str() {
+            "--version" => {
+                println!("SEPL {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             "--jit" | "--bytecode" | "--debug" | "--compile" => {
                 if a == "--debug" {
                     debug = true;

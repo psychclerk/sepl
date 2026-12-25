@@ -1,0 +1,13 @@
+[package]
+name = "sepl-fltk"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sepl-ast = { path = "../sepl-ast" }
+sepl-vm = { path = "../sepl-vm", default-features = false }
+fltk = { version = "1.5", default-features = false, features = ["fltk-bundled"] }
+
+[features]
+default = ["sqlite"]
+sqlite = ["sepl-vm/sqlite"]

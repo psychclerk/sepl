@@ -11,7 +11,7 @@ use crate::value::{DictData, SeplError, Value};
 use crate::bytecode::{Instr, Module, TaskCode};
 use crate::PResult;
 
-const MAGIC: &[u8; 5] = b"SEBC1";
+const MAGIC: &[u8; 5] = b"SEBC2";
 const VERSION: u8 = 1;
 
 fn file_err(message: impl Into<String>) -> SeplError {
@@ -216,8 +216,13 @@ fn write_expr(w: &mut Writer, e: &Expr) -> Result<(), SeplError> {
             w.u8(12); w.str(list); w.u32(*line as u32);
             write_expr(w, index)?;
         }
-        Expr::FirstItemIn { list, line } => {
-            w.u8(13); w.str(list); w.u32(*line as u32);
+        Expr::FirstItemIn { target, line } => {
+            w.u8(13); w.u32(*line as u32);
+            write_expr(w, target)?;
+        }
+        Expr::LastItemIn { target, line } => {
+            w.u8(63); w.u32(*line as u32);
+            write_expr(w, target)?;
         }
         Expr::KeysOf { target, line } => {
             w.u8(14); w.u32(*line as u32);
@@ -367,7 +372,14 @@ fn read_expr(r: &mut Reader) -> Result<Expr, SeplError> {
             let line = r.u32()? as usize;
             Expr::ItemIn { index: Box::new(read_expr(r)?), list, line }
         }
-        13 => Expr::FirstItemIn { list: r.str()?, line: r.u32()? as usize },
+        13 => {
+            let line = r.u32()? as usize;
+            Expr::FirstItemIn { target: Box::new(read_expr(r)?), line }
+        }
+        63 => {
+            let line = r.u32()? as usize;
+            Expr::LastItemIn { target: Box::new(read_expr(r)?), line }
+        }
         14 => {
             let line = r.u32()? as usize;
             Expr::KeysOf { target: Box::new(read_expr(r)?), line }
@@ -470,11 +482,15 @@ fn read_task_def(r: &mut Reader) -> Result<TaskDef, SeplError> {
 
 fn write_stmt(w: &mut Writer, s: &Stmt) -> Result<(), SeplError> {
     match s {
-        Stmt::Say { value, color, line } => {
+        Stmt::Say { value, color, color_expr, ending, line } => {
             w.u8(0); w.u32(*line as u32);
             write_expr(w, value)?;
             w.bool(color.is_some());
             if let Some(c) = color { w.str(c); }
+            w.bool(color_expr.is_some());
+            if let Some(e) = color_expr { write_expr(w, e)?; }
+            w.bool(ending.is_some());
+            if let Some(e) = ending { write_expr(w, e)?; }
         }
         Stmt::Cls(line) => { w.u8(1); w.u32(*line as u32); }
         Stmt::Assign { target, value, line } => {
@@ -798,7 +814,9 @@ fn read_stmt(r: &mut Reader) -> Result<Stmt, SeplError> {
             let line = r.u32()? as usize;
             let value = read_expr(r)?;
             let color = if r.bool()? { Some(r.str()?) } else { None };
-            Stmt::Say { value, color, line }
+            let color_expr = if r.bool()? { Some(read_expr(r)?) } else { None };
+            let ending = if r.bool()? { Some(read_expr(r)?) } else { None };
+            Stmt::Say { value, color, color_expr, ending, line }
         }
         1 => Stmt::Cls(r.u32()? as usize),
         2 => {
@@ -1239,6 +1257,7 @@ fn write_instr(w: &mut Writer, i: &Instr) -> Result<(), SeplError> {
         Instr::SortReverse(o) => tag(w, 40, *o),
         Instr::ClearName(o) => tag(w, 41, *o),
         Instr::FirstItem(o) => tag(w, 42, *o),
+        Instr::LastItem(o) => tag(w, 51, *o),
         Instr::Say => w.u8(43),
         Instr::FileExists => w.u8(44),
         Instr::FileRead => w.u8(45),
@@ -1297,6 +1316,7 @@ fn read_instr(r: &mut Reader) -> Result<Instr, SeplError> {
         40 => Instr::SortReverse(r.u32()?),
         41 => Instr::ClearName(r.u32()?),
         42 => Instr::FirstItem(r.u32()?),
+        51 => Instr::LastItem(r.u32()?),
         43 => Instr::Say,
         44 => Instr::FileExists,
         45 => Instr::FileRead,

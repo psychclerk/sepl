@@ -10,10 +10,10 @@ path = "src/main.rs"
 [dependencies]
 sepl-ast = { path = "../sepl-ast" }
 sepl-vm = { path = "../sepl-vm", default-features = false }
-sepl-egui = { path = "../sepl-egui", optional = true, default-features = false }
+sepl-fltk = { path = "../sepl-fltk", optional = true, default-features = false }
 
 [features]
-default = ["sqlite", "bridge", "egui"]
-sqlite = ["sepl-vm/sqlite", "sepl-egui?/sqlite"]
+default = ["sqlite", "bridge", "gui"]
+sqlite = ["sepl-vm/sqlite", "sepl-fltk?/sqlite"]
 bridge = ["sepl-vm/bridge"]
-egui = ["dep:sepl-egui"]
+gui = ["dep:sepl-fltk"]

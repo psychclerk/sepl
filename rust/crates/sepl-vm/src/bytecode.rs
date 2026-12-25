@@ -59,6 +59,7 @@ pub enum Instr {
     SortReverse(u32),
     ClearName(u32),
     FirstItem(u32),
+    LastItem(u32),
     Say,
     FileExists,
     FileRead,
@@ -123,6 +124,13 @@ pub fn compile(program: &[Stmt]) -> Result<Module, SeplError> {
 
 fn se(line: usize, message: impl Into<String>) -> SeplError {
     SeplError::runtime(message, line).with_code("E1000", None)
+}
+
+fn ident_of(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Ident(name, _) => Some(name),
+        _ => None,
+    }
 }
 
 fn collect_assigned(body: &[Stmt], env: &mut Vec<String>, assigned: &mut Vec<String>) {
@@ -332,7 +340,9 @@ impl Compiler {
                 self.emit(Instr::ExecStmt(idx));
                 Ok(())
             }
-            Stmt::Say { color: Some(_), .. } => {
+            Stmt::Say { color: Some(_), .. }
+            | Stmt::Say { color_expr: Some(_), .. }
+            | Stmt::Say { ending: Some(_), .. } => {
                 let idx = self.intern_stmt(s.clone());
                 self.emit(Instr::ExecStmt(idx));
                 Ok(())
@@ -713,9 +723,13 @@ impl Compiler {
                 let op = self.operand_of(list);
                 self.emit(Instr::ItemRead(op));
             }
-            Expr::FirstItemIn { list, .. } => {
-                let op = self.operand_of(list);
+            Expr::FirstItemIn { target, .. } if ident_of(target).is_some() => {
+                let op = self.operand_of(ident_of(target).unwrap());
                 self.emit(Instr::FirstItem(op));
+            }
+            Expr::LastItemIn { target, .. } if ident_of(target).is_some() => {
+                let op = self.operand_of(ident_of(target).unwrap());
+                self.emit(Instr::LastItem(op));
             }
             Expr::CountIn { target, .. } => {
                 self.expr(target)?;
@@ -1774,6 +1788,25 @@ impl<'a> Vm<'a> {
                     Value::List(l) => {
                         let lb = l.borrow();
                         let v = lb.first().cloned().ok_or_else(|| VmErr::Sepl(
+                            SeplError::runtime("The list is empty", 0)
+                                .with_code("E2100", None)))?;
+                        self.stack.push(v);
+                    }
+                    other => {
+                        return Err(VmErr::Sepl(SeplError::runtime(
+                            format!("'{}' is not a list (it is {})",
+                                self.operand_name(*op), other.to_text()), 0)
+                            .with_code("E2020", None)));
+                    }
+                }
+                Ok(Flow::Next)
+            }
+            Instr::LastItem(op) => {
+                let list = self.read_operand(*op, in_task).map_err(VmErr::from)?;
+                match list {
+                    Value::List(l) => {
+                        let lb = l.borrow();
+                        let v = lb.last().cloned().ok_or_else(|| VmErr::Sepl(
                             SeplError::runtime("The list is empty", 0)
                                 .with_code("E2100", None)))?;
                         self.stack.push(v);
