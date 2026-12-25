@@ -771,6 +771,13 @@ pub fn execute_gui(interp: &Interpreter, node: &Stmt, env: &mut Vars)
                 .ok_or_else(|| rt("Expected a number", *line))?;
             controls::go_to_line(widget, n as i64, *line)
         }
+        Stmt::EditorSelectRange { widget, start, end, line } => {
+            let a = interp.eval(start, env)?.as_f64()
+                .ok_or_else(|| rt("Expected a number", *line))? as i64;
+            let b = interp.eval(end, env)?.as_f64()
+                .ok_or_else(|| rt("Expected a number", *line))? as i64;
+            controls::select_range(widget, a, b, *line)
+        }
         Stmt::RunEventLoop { name, .. } => {
             if let Some(n) = name {
                 with_state(|st| st.current_window = n.to_ascii_lowercase());

@@ -776,6 +776,11 @@ fn write_stmt(w: &mut Writer, s: &Stmt) -> Result<(), SeplError> {
             w.u8(57); w.str(widget); w.u32(*line as u32);
             write_expr(w, line_no)?;
         }
+        Stmt::EditorSelectRange { widget, start, end, line } => {
+            w.u8(64); w.str(widget); w.u32(*line as u32);
+            write_expr(w, start)?;
+            write_expr(w, end)?;
+        }
         Stmt::RunEventLoop { name, line } => {
             w.u8(58); w.u32(*line as u32);
             w.bool(name.is_some());
@@ -1167,6 +1172,13 @@ fn read_stmt(r: &mut Reader) -> Result<Stmt, SeplError> {
             let widget = r.str()?;
             let line = r.u32()? as usize;
             Stmt::GoToLine { widget, line_no: read_expr(r)?, line }
+        }
+        64 => {
+            let widget = r.str()?;
+            let line = r.u32()? as usize;
+            let start = read_expr(r)?;
+            let end = read_expr(r)?;
+            Stmt::EditorSelectRange { widget, start, end, line }
         }
         58 => {
             let line = r.u32()? as usize;
