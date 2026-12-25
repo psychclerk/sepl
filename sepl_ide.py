@@ -1341,31 +1341,51 @@ class IdeFrame(wx.Frame):
         item = menu.Append(-1, label)
         self.Bind(wx.EVT_MENU, lambda e, f=fn: f(), item)
 
+    def _art_bitmap(self, *names):
+        for name in names:
+            cid = getattr(wx, name, None)
+            if cid is not None:
+                try:
+                    return wx.ArtProvider.GetBitmap(
+                        cid, wx.ART_TOOLBAR,
+                        wx.Size(self._dip(16), self._dip(16)))
+                except Exception:
+                    pass
+        return wx.ArtProvider.GetBitmap(
+            wx.ART_NORMAL_FILE, wx.ART_TOOLBAR,
+            wx.Size(self._dip(16), self._dip(16)))
+
     def _init_ui(self):
+        tb = self.CreateToolBar(wx.TB_HORIZONTAL | wx.TB_FLAT | wx.TB_TEXT)
+        for label, fn, art in (
+                ("Run", self.on_run, ("ART_GO_FORWARD",)),
+                ("Code view", self.on_view_code, ("ART_NORMAL_FILE",)),
+                ("Edit step", self.on_edit, ("ART_EDIT", "ART_PASTE")),
+                ("Insert before", lambda: self.on_add(mode="before"),
+                 ("ART_NEW",)),
+                ("Insert after", lambda: self.on_add(mode="after"),
+                 ("ART_NEW",)),
+                ("Add blank line",
+                 lambda: self.on_add(comp_id="raw", mode="after"),
+                 ("ART_PLUS", "ART_NEW")),
+                ("Toggle tree", self.on_toggle_tree,
+                 ("ART_FOLDER_OPEN", "ART_FOLDER")),
+                ("Show variables", self.on_show_variables,
+                 ("ART_LIST_VIEW", "ART_FIND")),
+                ("Up", lambda: self.on_move(-1), ("ART_GO_UP",)),
+                ("Down", lambda: self.on_move(1), ("ART_GO_DOWN",)),
+                ("Indent", self.on_indent,
+                 ("ART_INDENT", "ART_GO_FORWARD")),
+                ("Outdent", self.on_outdent,
+                 ("ART_OUTDENT", "ART_GO_BACK")),
+                ("Delete", self.on_delete, ("ART_DELETE",))):
+            tool = tb.AddTool(-1, label, self._art_bitmap(*art), label)
+            tb.Bind(wx.EVT_TOOL, lambda e, f=fn: f(), tool)
+        tb.Realize()
+
         root = wx.Panel(self)
         root.SetSizer(wx.BoxSizer(wx.VERTICAL))
         vs = root.GetSizer()
-
-        btnbar = wx.Panel(root)
-        btnbar.SetSizer(wx.BoxSizer(wx.HORIZONTAL))
-        for label, fn in (("Run", self.on_run),
-                          ("Code view", self.on_view_code),
-                          ("Edit step", self.on_edit),
-                          ("Insert before", lambda: self.on_add(mode="before")),
-                          ("Insert after", lambda: self.on_add(mode="after")),
-                          ("Add blank line",
-                           lambda: self.on_add(comp_id="raw", mode="after")),
-                          ("Toggle tree", self.on_toggle_tree),
-                          ("Show variables", self.on_show_variables),
-                          ("Up", lambda: self.on_move(-1)),
-                          ("Down", lambda: self.on_move(1)),
-                          ("Indent", self.on_indent),
-                          ("Outdent", self.on_outdent),
-                          ("Delete", self.on_delete)):
-            b = wx.Button(btnbar, label=label)
-            b.Bind(wx.EVT_BUTTON, lambda e, f=fn: f())
-            btnbar.GetSizer().Add(b, 0, wx.ALL, self._dip(4))
-        vs.Add(btnbar, 0, wx.EXPAND)
 
         split = wx.BoxSizer(wx.HORIZONTAL)
         vs.Add(split, 1, wx.EXPAND)
