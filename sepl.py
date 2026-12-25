@@ -3103,6 +3103,8 @@ class Interpreter:
         self.source_lines: Optional[List[str]] = None
         self._source_cache: Dict[str, Optional[List[str]]] = {}
         self._close_vetoed = False
+        self._close_was_vetoed = False
+        self._closed_windows = []
         self._suppress_tab_events = False
 
     def _source_lines_for(self, path: Optional[str]) -> Optional[List[str]]:
@@ -3345,11 +3347,18 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
             win.Close()
+            close_vetoed = bool(getattr(self, "_close_was_vetoed", False))
+            self._close_was_vetoed = False
             try:
                 being_deleted = bool(win.IsBeingDeleted())
             except Exception:
                 being_deleted = True
+            if close_vetoed:
+                being_deleted = False
+            elif not being_deleted:
+                being_deleted = True
             if being_deleted:
+                self._closed_windows.append(win)
                 del self.windows[node.name]
                 if self.current_window_name == node.name:
                     self.current_window_name = None
@@ -4014,6 +4023,7 @@ class Interpreter:
                     widget = lay["container"]
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
+            self._check_widget_window_alive(widget, node.control, node.line)
             wtype = self.widget_types.get(cname, "")
             val = self.eval(node.value, env)
             if node.prop in ("text", "caption", "label"):
@@ -4957,7 +4967,12 @@ class Interpreter:
 
     def _window_alive(self, win) -> bool:
         try:
-            return win.GetHandle() != 0
+            if win.IsBeingDeleted():
+                return False
+            win.GetParent()
+            return True
+        except RuntimeError:
+            return False
         except Exception:
             return False
 
@@ -5100,6 +5115,26 @@ class Interpreter:
             except Exception:
                 pass
             self.windows.pop(name, None)
+
+    def _widget_window_dead(self, widget) -> bool:
+        try:
+            cur = widget
+            while cur is not None:
+                if cur in self._closed_windows:
+                    return True
+                cur = cur.GetParent()
+        except RuntimeError:
+            return True
+        except Exception:
+            return False
+        return False
+
+    def _check_widget_window_alive(self, widget, name, line) -> None:
+        if self._widget_window_dead(widget):
+            raise SEPLRuntimeError(
+                f"GUI element '{name}' used after its window was closed",
+                line,
+                correction="Use the element only while its window is open")
 
     def _purge_dead_widgets(self) -> None:
         for wname in list(self.widgets.keys()):
@@ -5277,11 +5312,13 @@ class Interpreter:
                         self._handle_event_exception(exc)
                     if getattr(self, "_close_vetoed", False):
                         self._close_vetoed = False
+                        self._close_was_vetoed = True
                         try:
                             event.Veto()
                         except Exception:
                             pass
                     else:
+                        self._close_was_vetoed = False
                         event.Skip()
                 widget.Bind(wx.EVT_CLOSE, close_handler)
             elif wtype in ("codeeditor", "markdowneditor") \
@@ -5743,6 +5780,7 @@ class Interpreter:
             widget = self.widgets.get(cname)
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
+            self._check_widget_window_alive(widget, cname, node.line)
             wtype = self.widget_types.get(cname, "")
             if wtype == "statusbar":
                 return widget.GetStatusText()

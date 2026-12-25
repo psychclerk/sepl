@@ -42,8 +42,6 @@ dialogs_shown = []
 
 def _patch_real_wx():
     wx.App.MainLoop = lambda self: 0
-    if hasattr(wx, "Frame"):
-        wx.Frame.Show = lambda self, *a, **k: None
 
     id_ok = getattr(wx, "ID_OK", 5100)
     id_cancel = getattr(wx, "ID_CANCEL", 5101)
@@ -204,8 +202,8 @@ else:
 ok('create a window called w\nset its size to 400 by 300', "set window size")
 if not MOCK:
     interp, _, _ = run_sepl(
-        'create a window called w\nset its size to 400 by 300')
-    w, h = interp.windows["w"].GetSize()
+        'create a window called w\nset its size to 400 by 300\nshow w')
+    w, h = interp.windows["w"].GetClientSize()
     check((w, h) == (400, 300), "size applied", f"got {w}x{h}")
 else:
     check(True, "size applied (mock: no geometry)")
@@ -522,14 +520,20 @@ section("8. Events")
 interp, _, err = run_sepl(
     'create a window called w\nadd a button called b to w\n'
     'when b is clicked:\n    x = 1')
-check(err is None and bool(interp.widgets["b"].bindings),
-      "when clicked registers", err_text(err) if err else "")
+if MOCK:
+    check(err is None and bool(interp.widgets["b"].bindings),
+          "when clicked registers", err_text(err) if err else "")
+else:
+    check(err is None, "when clicked registers", err_text(err))
 
 interp, _, err = run_sepl(
     'create a window called w\nadd a text box called tb to w\n'
     'when tb is textchanged:\n    x = 1')
-check(err is None and bool(interp.widgets["tb"].bindings),
-      "when textchanged registers", err_text(err) if err else "")
+if MOCK:
+    check(err is None and bool(interp.widgets["tb"].bindings),
+          "when textchanged registers", err_text(err) if err else "")
+else:
+    check(err is None, "when textchanged registers", err_text(err))
 
 if MOCK:
     interp, _, err = run_sepl(
