@@ -1,6 +1,6 @@
 """
 SEPL - Structured English Programming Language
-Interpreter implementation in Python (Version 0.4.60 — GUI, editor, JIT and visual IDE)
+Interpreter implementation in Python (Version 0.4.61 — GUI, editor, JIT and visual IDE)
 """
 
 from __future__ import annotations
@@ -6402,6 +6402,13 @@ def _sepl_text(val):
     return str(val)
 
 
+def _sepl_to_integer(val):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return int(float(val))
+
+
 STDLIB = {
     # math
     "absolute": lambda x: abs(x),
@@ -6418,7 +6425,9 @@ STDLIB = {
     "randomInteger": lambda lo, hi: random.randint(int(lo), int(hi)),
     "randomDecimal": lambda: random.random(),
     "randomFrom": lambda lst: random.choice(lst),
-    "string": _sepl_text,
+    "tostring": _sepl_text,
+    "tointeger": _sepl_to_integer,
+    "tofloat": lambda x: float(x),
     "clock": lambda: time.time(),
     # text
     "length": lambda s: len(s),
@@ -7033,7 +7042,7 @@ def main():
         _shutdown_gui_and_exit(1)
 
 
-SEPL_VERSION = "0.4.60"
+SEPL_VERSION = "0.4.61"
 
 
 def _main():

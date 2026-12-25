@@ -280,7 +280,9 @@ absolute(-5)        # 5
 round(3.7)          # 4
 integer(3.9)        # 3   (float to whole number, truncates toward zero)
 float(7)            # 7.0 (whole number to decimal)
-string(42)          # "42"  (any value to text; true/false/nothing included)
+tostring(42)        # "42"  (any value to text; true/false/nothing included)
+tointeger("42")     # 42   (text or number to whole number)
+tofloat("3.5")      # 3.5  (text or number to decimal)
 typeOf(x)           # "number", "text", "boolean", "list", "dictionary", "nothing"
 isNumber(x)         # true/false     isText(x)    isDictionary(x)    isNothing(x)
 minimum(3, 9)       # 3
