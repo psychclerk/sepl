@@ -263,6 +263,7 @@ type
     kind*: string
     a*, b*, c*: string
     extra*: seq[Node]
+    body*: seq[Node]
 
   WhenStmt* = ref object of Node
     widget*: string

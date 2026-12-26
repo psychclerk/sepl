@@ -946,6 +946,7 @@ proc parseAdd(p: var Parser): Node =
       let target = p.expectName().text
       let body = p.parseBlock()
       let g = GuiStmt(line: line, kind: "menuitem", a: name, b: target)
+      g.body = body
       return g
     p.consumeKeyword("a", "menu", "item", "saying")
     var label = ""
@@ -961,6 +962,7 @@ proc parseAdd(p: var Parser): Node =
     let target = p.expectName().text
     let body = p.parseBlock()
     let g = GuiStmt(line: line, kind: "menuitem", a: label, b: target, c: sc)
+    g.body = body
     return g
   if p.matchKeyword("a", "submenu", "called"):
     p.consumeKeyword("a", "submenu", "called")
@@ -1039,8 +1041,10 @@ proc parseAdd(p: var Parser): Node =
     p.consumeKeyword("to")
     let target = p.expectName().text
     let body = p.parseBlock()
-    return GuiStmt(line: line, kind: "tool", a: name & "|" & label,
-                   b: target, c: icon & "|" & sc)
+    let g = GuiStmt(line: line, kind: "tool", a: name & "|" & label,
+                    b: target, c: icon & "|" & sc)
+    g.body = body
+    return g
   if p.matchKeyword("a", "tab", "called"):
     p.consumeKeyword("a", "tab", "called")
     let name = p.expectName().text
@@ -1663,15 +1667,15 @@ proc parseStatement*(p: var Parser): Node =
       if p.matchKeyword("an", "info", "saying"):
         p.consumeKeyword("an", "info", "saying")
         return GuiStmt(line: line, kind: "msgbox", a: "info",
-                       b: p.parseExpression().repr)
+                       extra: @[p.parseExpression()])
       if p.matchKeyword("a", "warning", "saying"):
         p.consumeKeyword("a", "warning", "saying")
         return GuiStmt(line: line, kind: "msgbox", a: "warning",
-                       b: p.parseExpression().repr)
+                       extra: @[p.parseExpression()])
       if p.matchKeyword("an", "error", "saying"):
         p.consumeKeyword("an", "error", "saying")
         return GuiStmt(line: line, kind: "msgbox", a: "error",
-                       b: p.parseExpression().repr)
+                       extra: @[p.parseExpression()])
       let name = p.expect(tkIdent, "window name").text
       return ShowWindowStmt(line: line, name: name)
     of "run":

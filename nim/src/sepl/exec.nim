@@ -2,6 +2,8 @@
 include interp
 import sepl/parser
 import std/random
+when defined(windows):
+  include sepl/guiexec
 
 
 # ---------------------------------------------------------------------------
@@ -782,11 +784,8 @@ proc execute*(interp: SeplInterpreter, node: Node,
       if n of TaskDef:
         modu.tasks[TaskDef(n).name] = TaskDef(n)
     return
-  if node of CreateWindowStmt:
-    raise seplError("GUI windows are not available in the Nim runtime yet",
-                    node.line)
-  if node of GuiStmt or node of WhenStmt or node of BindStmt or
-      node of RunEventLoopStmt or node of EditorEditOpStmt or
+  if node of CreateWindowStmt or node of GuiStmt or node of WhenStmt or
+      node of BindStmt or node of RunEventLoopStmt or node of EditorEditOpStmt or
       node of EditorSelectRangeStmt or node of GoToLineStmt or
       node of ShowWindowStmt or node of CloseWindowStmt or
       node of SetWindowPropStmt or node of SetControlPropStmt or
@@ -794,6 +793,9 @@ proc execute*(interp: SeplInterpreter, node: Node,
       node of SetStatusFieldStmt or node of SetWindowLayoutStmt or
       node of AutofitStmt or node of CenterWindowStmt or
       node of CancelCloseStmt or node of RemoveTabStmt:
+    when defined(windows):
+      if execGuiStmt(interp, node, env):
+        return
     raise seplError("GUI features are not available in the Nim runtime yet",
                     node.line)
   # ---- database ----
