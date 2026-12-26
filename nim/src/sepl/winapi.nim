@@ -406,7 +406,7 @@ type
 
   NMHDR* = object
     hwndFrom*: HWND
-    idFrom*: UINT
+    idFrom*: int          # UINT_PTR: 8 bytes on win64
     code*: UINT
 
   DRAWITEMSTRUCT* = object

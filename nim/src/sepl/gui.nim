@@ -78,6 +78,7 @@ type
     bitmap*: HANDLE        # image
     toolbarStrings*: seq[WideCString]
     expand*: bool          # takes remaining space in its row/col
+    lastNotified*: int     # last slider value reported to handlers
     pages*: seq[HWND]      # notebook: page panel hwnds
     pageNames*: seq[string]
     items*: seq[string]
@@ -234,13 +235,18 @@ proc setHwndText*(h: HWND, s: string) =
   discard SetWindowTextW(h, newWideCString(s))
 
 proc fireHandlers*(key: string) =
+  when defined(SEPLDBG):
+    echo "fireHandlers key=", key, " registered=", gHandlers.hasKey(key),
+         " runBody=", seplRunBody != nil
   if gHandlers.hasKey(key):
     let bodies = gHandlers[key]
     for bodyList in bodies:
       if seplRunBody != nil:
         seplRunBody(bodyList)
 
-proc handlerKey*(widget, event: string): string = widget & "|" & event
+proc handlerKey*(widget, event: string): string =
+  ## canonical (lowercased) key so registration and lookup always match
+  widget.toLowerAscii() & "|" & event.toLowerAscii()
 
 proc wkindIsLabel*(k: string): bool = k == "label" or k == "heading"
 
@@ -523,6 +529,8 @@ proc gCurrentWindowName*(): string = gCurrentWindow
 
 proc addHandler*(widget, event: string, body: NodeBody) =
   let key = handlerKey(widget.toLowerAscii(), event.toLowerAscii())
+  when defined(SEPLDBG):
+    echo "addHandler key=", key, " bodyLen=", body.len
   if not gHandlers.hasKey(key):
     gHandlers[key] = @[]
   gHandlers[key].add(body)
@@ -589,6 +597,35 @@ proc shotTimer(win: WinInfo) =
     gShotArmed = false
     saveBmp(win.hwnd, gShotPath)
     PostQuitMessage(0)
+
+proc dumpRects(win: WinInfo) =
+  ## test hook: SEPL_DUMP_RECTS=<path> writes every widget's screen rect
+  let path = getEnv("SEPL_DUMP_RECTS")
+  if path.len == 0: return
+  var f: File
+  if not f.open(path, fmWrite): return
+  for w in gWidgets.values:
+    if w.hwnd == 0: continue
+    var r: RECT
+    discard GetWindowRect2(w.hwnd, addr r)
+    var vis = IsWindowVisible(w.hwnd) != 0
+    if w.kind == "notebook":
+      for i in 0 ..< w.pages.len:
+        var tr: RECT
+        discard SendMessageW(w.hwnd, TCM_GETITEMRECT, WPARAM(i),
+                             LPARAM(cast[int](addr tr)))
+        var wr: RECT
+        discard GetWindowRect2(w.hwnd, addr wr)
+        f.writeLine(w.name & "#tab" & $i & " " &
+                    $(int(wr.left) + int(tr.left)) & " " &
+                    $(int(wr.top) + int(tr.top)) & " " &
+                    $(int(tr.right) - int(tr.left)) & " " &
+                    $(int(tr.bottom) - int(tr.top)) &
+                    " vis=" & $(IsWindowVisible(w.pages[i]) != 0))
+    f.writeLine(w.name & " " & $(int(r.left)) & " " & $(int(r.top)) & " " &
+                $(int(r.right) - int(r.left)) & " " &
+                $(int(r.bottom) - int(r.top)) & " vis=" & $vis)
+  f.close()
 
 proc armScreenshot*(win: WinInfo) =
   ## SEPL_SHOT=<path> [SEPL_SHOT_MS=n] [SEPL_SHOT_RESIZE=w,h] then quit
@@ -679,6 +716,15 @@ proc subclassEdit(h: HWND) =
 proc notifyChanged(name: string) =
   fireHandlers(handlerKey(name, "changed"))
 
+proc sliderNotifyChanged(name: string) =
+  ## only report real value changes (Wine fires an init-sync notification)
+  let w = findWidget(name)
+  if w == nil: return
+  let pos = int(SendMessageW(w.hwnd, TBM_GETPOS, 0, 0))
+  if pos == w.lastNotified: return
+  w.lastNotified = pos
+  notifyChanged(name)
+
 proc dispatchCommand*(id: int): bool
 proc dispatchMenuCommand*(id: int): bool
 proc selectTabPage*(w: Widget, idx: int)
@@ -686,6 +732,8 @@ proc setImage*(name, path: string): bool
 proc refreshFontsForDpi*()
 
 proc selectTabPage*(w: Widget, idx: int) =
+  when defined(SEPLDBG):
+    echo "selectTabPage nb=", w.name, " idx=", idx, " pages=", w.pages.len
   if w.pages.len > 0:
     for i, p in w.pages:
       discard ShowWindow(p, if i == idx: SW_SHOW else: SW_HIDE)
@@ -732,6 +780,8 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
   of WM_COMMAND:
     let id = int(LOWORD(wp))
     let code = int(HIWORD(wp))
+    when defined(SEPLDBG):
+      echo "WM_COMMAND id=", id, " code=", code, " known=", gIdToName.hasKey(id)
     if dispatchCommand(id):
       return 0
     if gIdToName.hasKey(id):
@@ -751,35 +801,47 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
     return 0
   of WM_NOTIFY:
     let nm = cast[ptr NMHDR](lp)
+    let nmCode = int32(nm.code)
+    when defined(SEPLDBG):
+      echo "WM_NOTIFY from=", int(nm.hwndFrom), " id=", int(nm.idFrom),
+           " code=", nmCode
     if gIdToName.hasKey(int(nm.idFrom)):
       let name = gIdToName[int(nm.idFrom)]
       let w = gWidgets.getOrDefault(name)
       if w != nil:
         case w.kind
         of "slider":
-          if int(nm.code) in [TB_THUMBTRACK, TB_ENDTRACK, TB_LINEUP, TB_LINEDOWN]:
-            notifyChanged(name)
+          if nmCode in [TB_THUMBTRACK, TB_ENDTRACK, TB_LINEUP, TB_LINEDOWN]:
+            sliderNotifyChanged(name)
         of "spinner":
-          if int(nm.code) == int(UDN_DELTAPOS):
+          if nmCode == UDN_DELTAPOS:
             notifyChanged(name)
         of "notebook":
-          if int(nm.code) == int(TCN_SELCHANGE):
+          if nmCode == TCN_SELCHANGE:
+            when defined(SEPLDBG):
+              echo "TCN_SELCHANGE nb=", name, " pages=", w.pages.len
             discard SendMessageW(w.hwnd, TCM_SETCURSEL,
                                  WPARAM(SendMessageW(w.hwnd, TCM_GETCURSEL, 0, 0)), 0)
             selectTabPage(w, int(SendMessageW(w.hwnd, TCM_GETCURSEL, 0, 0)))
             notifyChanged(name)
         of "tree":
-          if int(nm.code) == int(TVN_SELCHANGEDW):
+          if nmCode == TVN_SELCHANGEDW:
             notifyChanged(name)
         of "listview":
-          if int(nm.code) == int(LVN_ITEMCHANGED):
+          if nmCode == LVN_ITEMCHANGED:
             notifyChanged(name)
     return 0
   of WM_HSCROLL:
     if lp != 0:
       let wh = HWND(lp)
       if gByHwnd.hasKey(int(wh)):
-        notifyChanged(gByHwnd[int(wh)].name)
+        let hw = gByHwnd[int(wh)]
+        when defined(SEPLDBG):
+          echo "WM_HSCROLL from ", hw.name, " code=", int(LOWORD(wp))
+        if hw.kind == "slider":
+          sliderNotifyChanged(hw.name)
+        else:
+          notifyChanged(hw.name)
     return 0
   of WM_CTLCOLORSTATIC, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORBTN:
     let cw = gByHwnd.getOrDefault(int(HWND(lp)))
@@ -1228,7 +1290,8 @@ proc createControl*(kind, name, target, caption: string, fields: int): bool =
                         stdStyle or DWORD(TBS_HORZ), 0, 0, 120, 34,
                         parent, HMENU(id), inst, nil)
     discard SendMessageW(h, TBM_SETRANGE, 1, LPARAM(0) or LPARAM(100 shl 16))
-    w = Widget(hwnd: h, kind: "slider", name: name, fg: -1, bg: -1)
+    w = Widget(hwnd: h, kind: "slider", name: name, fg: -1, bg: -1,
+               lastNotified: 0)
   of "spinner":
     let edit = CreateWindowExW(DWORD(WS_EX_CLIENTEDGE), newWideCString("EDIT"),
                                newWideCString("0"),
@@ -1372,6 +1435,7 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
     of "slider":
       when defined(SEPLDBG):
         echo "slider setpos num=", num, " hwnd=", int(w.hwnd)
+      w.lastNotified = num
       discard SendMessageW(w.hwnd, TBM_SETPOS, WPARAM(1), LPARAM(num))
     of "spinner":
       discard SendMessageW(w.hwnd, UDM_SETPOS32, 0, LPARAM(num))
@@ -2096,6 +2160,7 @@ proc runEventLoop*(winName: string) =
   discard ShowWindow(win.hwnd, SW_SHOW)
   discard UpdateWindow(win.hwnd)
   reflowWindow(win)
+  dumpRects(win)
   armScreenshot(win)
   gEvLoopHWND = win.hwnd
   gInEventLoop = true
