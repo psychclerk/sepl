@@ -5784,8 +5784,8 @@ class Interpreter:
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.widget}' not found", node.line)
             colour_text = str(self.eval(node.colour, env))
-            colour = wx.Colour(colour_text)
-            if not colour.IsOk():
+            colour = self._parse_colour(colour_text)
+            if colour is None:
                 raise SEPLRuntimeError(
                     f"Unknown color '{colour_text}'", node.line,
                     correction='Use a color name like "red" or a #rrggbb value'
@@ -6642,6 +6642,37 @@ class Interpreter:
                                 "activated, deactivated, minimized, "
                                 "restored, expanded, collapsed or closed")
                 )
+
+    def _parse_colour(self, colour_text: str):
+        """Parse a color name or #rrggbb on any platform (msw's color
+        database is smaller than gtk's, so fall back to common names)."""
+        colour = wx.Colour(colour_text)
+        if colour.IsOk():
+            return colour
+        try:
+            db = wx.TheColourDatabase
+            if db is not None:
+                for candidate in (colour_text, colour_text.upper(),
+                                  colour_text.capitalize()):
+                    found = db.Find(candidate)
+                    if found.IsOk():
+                        return found
+        except Exception:
+            pass
+        aliases = {
+            "dark blue": (0, 0, 139), "dark red": (139, 0, 0),
+            "dark green": (0, 100, 0), "dark grey": (169, 169, 169),
+            "dark gray": (169, 169, 169), "light grey": (211, 211, 211),
+            "light gray": (211, 211, 211), "orange": (255, 165, 0),
+            "purple": (128, 0, 128), "brown": (165, 42, 42),
+            "pink": (255, 192, 203), "navy": (0, 0, 128),
+            "maroon": (128, 0, 0), "olive": (128, 128, 0),
+            "teal": (0, 128, 128), "gold": (255, 215, 0),
+        }
+        rgb = aliases.get(colour_text.strip().lower())
+        if rgb is not None:
+            return wx.Colour(*rgb)
+        return None
 
     def _load_image_bitmap(self, path: str, line: int):
         if not path:
