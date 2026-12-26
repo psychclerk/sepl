@@ -691,6 +691,9 @@ set logoPic image to "other.png"   # change the picture an image shows
 set greeting font to "Arial" size 14 bold italic
 set greeting background to "yellow"
 set greeting color to "red"        # the text color
+set totalBox text to aligned right # align the text in a text box or area:
+                                   # left, right or center (stays for new text)
+set totalBox text to "Total:" aligned right   # set it and align in one go
 show greeting
 hide greeting                      # also works on layouts and windows
 set okBtn enabled to false         # grey it out; enable again with `true`
@@ -1220,6 +1223,9 @@ selection in ___                        # the chosen item in a list
 caret line in ___
 caret column in ___
 set ___ text to ___
+set ___ text to aligned left | right | center   # align a text box's/area's text
+                                                # (centered/centred/centre too)
+set ___ text to ___ aligned right               # set it and align in one go
 set ___ caption to "___"
 set ___ value to ___
 set ___ items to [ ___, ___ ]
