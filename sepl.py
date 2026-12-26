@@ -6000,8 +6000,16 @@ class Interpreter:
         font = widget.GetFont()
         fg = widget.GetForegroundColour()
         bg = widget.GetBackgroundColour()
+        editable = True
+        if hasattr(widget, "IsEditable"):
+            try:
+                editable = bool(widget.IsEditable())
+            except Exception:
+                editable = True
         old_records = self.event_records.pop(id(widget), [])
         new = wx.TextCtrl(parent, value=value, size=size, style=style)
+        if not editable and hasattr(new, "SetEditable"):
+            new.SetEditable(False)
         new.SetMinSize(min_size)
         new.SetMaxSize(max_size)
         new.SetFont(font)
