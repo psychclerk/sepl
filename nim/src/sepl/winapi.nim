@@ -604,6 +604,12 @@ proc CallWindowProcW*(prev: LPARAM, h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): L
 proc CreateMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
 proc CreatePopupMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
 proc AppendMenuW*(m: HMENU, flags: UINT, id: UINT, s: WideCString): WINBOOL {.importc, dynlib: "user32", stdcall.}
+proc CheckMenuItem*(m: HMENU, id: UINT, flags: UINT): DWORD {.importc, dynlib: "user32", stdcall.}
+proc EnableMenuItem*(m: HMENU, id: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+proc GetMenuState*(m: HMENU, id: UINT, flags: UINT): UINT {.importc, dynlib: "user32", stdcall.}
+proc GetMenuItemCount*(m: HMENU): int32 {.importc, dynlib: "user32", stdcall.}
+proc GetMenuItemID*(m: HMENU, pos: int32): UINT {.importc, dynlib: "user32", stdcall.}
+proc DeleteMenu*(m: HMENU, uPosition: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc SetMenu*(h: HWND, m: HMENU): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc DrawMenuBar*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc GetSubMenu*(m: HMENU, pos: int32): HMENU {.importc, dynlib: "user32", stdcall.}
@@ -626,6 +632,12 @@ const GWL_STYLE* = -16
 const MF_POPUP* = 0x10
 const MF_STRING* = 0x0
 const MF_SEPARATOR* = 0x800
+const MF_CHECKED* = 0x8
+const MF_UNCHECKED* = 0x0
+const MF_ENABLED* = 0x0
+const MF_GRAYED* = 0x1
+const MF_BYCOMMAND* = 0x0
+const MF_BYPOSITION* = 0x400
 
 proc GetModuleHandleW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
 proc LoadLibraryW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}

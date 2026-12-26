@@ -929,6 +929,8 @@ class MenuItemDef(Node):
     label: Any
     body: List[Node]
     shortcut: Optional[str] = None
+    name: str = ""
+    checkable: bool = False
 
 
 @dataclass
@@ -2053,8 +2055,30 @@ class Parser:
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "tab", name, target, text))
-            if self.match_keyword("a", "menu", "item", "saying"):
-                self.consume_keyword("a", "menu", "item", "saying")
+            if self.match_keyword("a", "checkable", "menu", "item") \
+                    or self.match_keyword("a", "menu", "item"):
+                checkable = False
+                if self.match_keyword("a", "checkable", "menu", "item"):
+                    self.consume_keyword("a", "checkable", "menu", "item")
+                    checkable = True
+                else:
+                    self.consume_keyword("a", "menu", "item")
+                name = ""
+                if self.match_keyword("called"):
+                    self.consume_keyword("called")
+                    name = self.expect_name().value
+                if not self.match_keyword("saying"):
+                    if name:
+                        # legacy short form: add a menu item called X to M
+                        self.consume_keyword("to")
+                        menu = self.expect_name().value
+                        body = self.parse_block()
+                        return MenuItemDef(line, menu, name, body,
+                                           name=name, checkable=checkable)
+                    raise SEPLParseError(
+                        "Expected 'saying' after 'menu item'", line,
+                        correction='add a menu item saying "Open" to fileMenu')
+                self.consume_keyword("saying")
                 if self.peek().type == "STRING":
                     text = self.expect("STRING").value
                 else:
@@ -2066,7 +2090,8 @@ class Parser:
                 self.consume_keyword("to")
                 menu = self.expect_name().value
                 body = self.parse_block()
-                return MenuItemDef(line, menu, text, body, shortcut)
+                return MenuItemDef(line, menu, text, body, shortcut,
+                                   name=name, checkable=checkable)
             if self.match_keyword("a", "submenu", "called"):
                 self.consume_keyword("a", "submenu", "called")
                 name = self.expect_name().value
@@ -2393,6 +2418,14 @@ class Parser:
                 self.consume_keyword("value", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "value", val)
+            if self.match_keyword("checked", "to"):
+                self.consume_keyword("checked", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "checked", val)
+            if self.match_keyword("enabled", "to"):
+                self.consume_keyword("enabled", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "enabled", val)
             if self.match_keyword("items", "to"):
                 self.consume_keyword("items", "to")
                 val = self.parse_expression()
@@ -3135,6 +3168,8 @@ class Interpreter:
         self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
+        self.menu_items: Dict[str, Any] = {}
+        self.menu_item_menu: Dict[str, str] = {}
         self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
         self.databases: Dict[str, sqlite3.Connection] = {}
@@ -4058,6 +4093,20 @@ class Interpreter:
                     container.SetSize(parent_nb.GetClientSize())
                 container.Layout()
         elif isinstance(node, SetControlProperty):
+            if node.prop in ("checked", "enabled"):
+                mname = node.control
+                if mname not in self.menu_items and mname in env:
+                    cand = env.get(mname)
+                    if isinstance(cand, str) and cand in self.menu_items:
+                        mname = cand
+                if mname in self.menu_items:
+                    item = self.menu_items[mname]
+                    val = self.eval(node.value, env)
+                    if node.prop == "checked":
+                        item.Check(bool(val))
+                    else:
+                        item.Enable(bool(val))
+                    return
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
             if widget is None:
@@ -4705,7 +4754,14 @@ class Interpreter:
                 else self._to_text(self.eval(node.label, env))
             if node.shortcut:
                 label = label + "\t" + node.shortcut
-            item = menu.Append(-1, label)
+            if node.checkable:
+                item = wx.MenuItem(menu, -1, label, kind=wx.ITEM_CHECK)
+                menu.Append(item)
+            else:
+                item = menu.Append(-1, label)
+            if node.name:
+                self.menu_items[node.name] = item
+                self.menu_item_menu[node.name] = node.menu
             def menu_handler(event, node=node, env=env):
                 try:
                     obj = event.GetEventObject()
@@ -4742,6 +4798,10 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Menu '{node.menu}' not found", node.line)
             for itm in list(menu.GetMenuItems()):
                 menu.Remove(itm)
+            for nm in [n for n, m in self.menu_item_menu.items()
+                       if m == node.menu]:
+                self.menu_items.pop(nm, None)
+                self.menu_item_menu.pop(nm, None)
         elif isinstance(node, MsgBox):
             self._ensure_app(node.line)
             msg = self._to_text(self.eval(node.message, env))
@@ -5927,6 +5987,22 @@ class Interpreter:
             widget.EnsureCaretVisible()
             return None
         if isinstance(node, (ReadControlValue, ReadSelection)):
+            mname = node.control
+            if mname not in self.menu_items and mname in env:
+                cand = env.get(mname)
+                if isinstance(cand, str) and cand in self.menu_items:
+                    mname = cand
+            if mname in self.menu_items:
+                if isinstance(node, ReadControlValue):
+                    item = self.menu_items[mname]
+                    if item.IsCheckable():
+                        return bool(item.IsChecked())
+                    raise SEPLRuntimeError(
+                        f"Menu item '{node.control}' has no value "
+                        "(only checkable menu items do)", node.line)
+                raise SEPLRuntimeError(
+                    f"'{node.control}' is a menu item and has no selection",
+                    node.line)
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
             if widget is None:

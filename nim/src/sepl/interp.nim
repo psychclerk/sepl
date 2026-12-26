@@ -491,10 +491,13 @@ proc eval(interp: SeplInterpreter, node: Node,
       if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
         try:
           let rv = interp.lookupVar(cname, env, node.line)
-          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
+          if rv.kind == vkStr and (gui.isMenuItem(rv.s) or
+                                   gui.findWidget(rv.s) != nil or
                                    gui.findWindowInfo(rv.s) != nil):
             cname = rv.s
         except CatchableError: discard
+      if gui.isMenuItem(cname):
+        return vkBool(gui.menuItemChecked(cname))
       if gui.findWidget(cname) == nil:
         raise seplError("Control '" & cname & "' not found", node.line)
       let cv = gui.readControlValueAny(cname)

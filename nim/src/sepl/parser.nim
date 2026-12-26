@@ -936,23 +936,40 @@ proc parseAdd(p: var Parser): Node =
         extra.add(litNode(line, vkInt(int64(parseFloat(fields)))))
       g = GuiStmt(line: line, kind: kind, a: name, b: win, extra: extra)
     return g
-  if p.matchKeyword("a", "menu", "item", "saying") or
-      p.matchKeyword("a", "menu", "item", "called"):
-    if p.matchKeyword("a", "menu", "item", "called"):
-      p.consumeKeyword("a", "menu", "item", "called")
-      let name = p.expectName().text
-      p.consumeKeyword("to")
-      let target = p.expectName().text
-      let body = p.parseBlock()
-      let g = GuiStmt(line: line, kind: "menuitem", a: name, b: target)
-      g.body = body
-      return g
-    p.consumeKeyword("a", "menu", "item", "saying")
-    var label = ""
-    if p.peek().kind == tkString:
-      label = p.advance().text
+  if p.matchKeyword("a", "checkable", "menu", "item") or
+      p.matchKeyword("a", "menu", "item"):
+    var checkable = false
+    if p.matchKeyword("a", "checkable", "menu", "item"):
+      p.consumeKeyword("a", "checkable", "menu", "item")
+      checkable = true
     else:
-      label = p.parseExpression().repr
+      p.consumeKeyword("a", "menu", "item")
+    var name = ""
+    if p.matchKeyword("called"):
+      p.consumeKeyword("called")
+      name = p.expectName().text
+    var label = ""
+    var hasLabel = false
+    if p.matchKeyword("saying"):
+      p.consumeKeyword("saying")
+      if p.peek().kind == tkString:
+        label = p.advance().text
+      else:
+        label = p.parseExpression().repr
+      hasLabel = true
+    if not hasLabel:
+      if name.len > 0:
+        # legacy short form: add a menu item called X to M
+        p.consumeKeyword("to")
+        let target = p.expectName().text
+        let body = p.parseBlock()
+        let g = GuiStmt(line: line, kind: "menuitem", a: name, b: target)
+        g.body = body
+        g.extra.add(litNode(line, vkStr("")))
+        g.extra.add(litNode(line, vkStr(if checkable: "checkable" else: "")))
+        return g
+      raise newParseError("Expected 'saying' after 'menu item'", line,
+                          "add a menu item saying \"Open\" to fileMenu")
     var sc = ""
     if p.matchKeyword("with", "shortcut"):
       p.consumeKeyword("with", "shortcut")
@@ -962,6 +979,8 @@ proc parseAdd(p: var Parser): Node =
     let body = p.parseBlock()
     let g = GuiStmt(line: line, kind: "menuitem", a: label, b: target, c: sc)
     g.body = body
+    g.extra.add(litNode(line, vkStr(name)))
+    g.extra.add(litNode(line, vkStr(if checkable: "checkable" else: "")))
     return g
   if p.matchKeyword("a", "submenu", "called"):
     p.consumeKeyword("a", "submenu", "called")
@@ -1302,6 +1321,16 @@ proc parseSet*(p: var Parser): Node =
       p.consumeKeyword("value", "to")
       let v = p.parseExpression()
       return SetControlPropStmt(line: line, control: name, prop: "value",
+                                value: v)
+    if p.matchKeyword("checked", "to"):
+      p.consumeKeyword("checked", "to")
+      let v = p.parseExpression()
+      return SetControlPropStmt(line: line, control: name, prop: "checked",
+                                value: v)
+    if p.matchKeyword("enabled", "to"):
+      p.consumeKeyword("enabled", "to")
+      let v = p.parseExpression()
+      return SetControlPropStmt(line: line, control: name, prop: "enabled",
                                 value: v)
     if p.matchKeyword("items", "to"):
       p.consumeKeyword("items", "to")

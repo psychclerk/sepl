@@ -1,7 +1,7 @@
 ## SEPL GUI engine: a Win32 backend mirroring the Python (wx) semantics.
 import winapi
 import sepl/ast
-import std/[tables, strutils, os, unicode]
+import std/[tables, strutils, os, unicode, sequtils]
 
 type NodeBody* = seq[Node]
 
@@ -1872,6 +1872,10 @@ proc setStatusText*(name, text: string, field: int): bool =
 # ---------------------------------------------------------------- menus
 var gMenus: Table[string, HMENU]     # menu name -> popup handle
 var gWinMenuOf: Table[string, HMENU] # window name -> menubar
+var gMenuItemIds: Table[string, int]   # menu item name -> command id
+var gMenuItemMenu: Table[string, HMENU] # menu item name -> its menu
+var gMenuItemCheckable: Table[int, bool] # command id -> checkable
+var gMenuItemMenuById: Table[int, HMENU] # command id -> its menu
 var gAccels: seq[ACCEL] = @[]        # menu shortcuts for the accelerator table
 var gAccelTable: HANDLE = 0
 
@@ -1959,9 +1963,48 @@ proc addMenuItem*(menuName, label, shortcut: string): bool =
     addAccel(shortcut, id)
   true
 
+proc addMenuItemEx*(menuName, name, label, shortcut: string,
+                    checkable: bool, body: NodeBody): bool =
+  ## add a menu item with an optional SEPL name and check mark; the name
+  ## makes it addressable for `set X checked/enabled to` and `value in X`
+  if not gMenus.hasKey(menuName): return false
+  if not addMenuItem(menuName, label, shortcut): return false
+  let id = gIdCounter  # the id just assigned by addMenuItem
+  if name.len > 0:
+    gMenuItemIds[name] = id
+    gMenuItemMenu[name] = gMenus[menuName]
+  gMenuItemCheckable[id] = checkable
+  gMenuItemMenuById[id] = gMenus[menuName]
+  if body.len > 0:
+    gMenuHandlers[id] = body
+  true
+
 proc addMenuSeparator*(menuName: string): bool =
   if not gMenus.hasKey(menuName): return false
   discard AppendMenuW(gMenus[menuName], UINT(MF_SEPARATOR), 0, nil)
+  true
+
+proc clearMenuItems*(menuName: string): bool =
+  ## remove every item from a menu (`clear the menu M`) and forget the
+  ## named menu items that lived in it, as the Python runtime does
+  if not gMenus.hasKey(menuName): return false
+  let h = gMenus[menuName]
+  while GetMenuItemCount(h) > 0:
+    let cmd = GetMenuItemID(h, 0)
+    if cmd != high(UINT):
+      gAccels = gAccels.filterIt(it.cmd != uint16(cmd))
+      gMenuHandlers.del(int(cmd))
+      gMenuIdToText.del(int(cmd))
+      gMenuItemCheckable.del(int(cmd))
+      gMenuItemMenuById.del(int(cmd))
+    discard DeleteMenu(h, UINT(0), UINT(MF_BYPOSITION))
+  var dead: seq[string] = @[]
+  for nm, m in gMenuItemMenu:
+    if m == h: dead.add(nm)
+  for nm in dead:
+    gMenuItemIds.del(nm)
+    gMenuItemMenu.del(nm)
+  rebuildAccelTable()
   true
 
 proc addSubmenu*(menuName, subName, label: string): bool =
@@ -1981,7 +2024,41 @@ proc addMenuItemHandler*(menuName, label, shortcut: string,
   gMenuHandlers[id] = body
   true
 
+proc isMenuItem*(name: string): bool = gMenuItemIds.hasKey(name)
+
+proc setMenuItemProp*(name, prop: string, on: bool): bool =
+  ## check/uncheck or enable/disable a named menu item
+  if not gMenuItemIds.hasKey(name): return false
+  let id = UINT(gMenuItemIds[name])
+  let menu = gMenuItemMenu[name]
+  if prop == "checked":
+    discard CheckMenuItem(menu, id,
+                          UINT(MF_BYCOMMAND or (if on: MF_CHECKED
+                                                else: MF_UNCHECKED)))
+  elif prop == "enabled":
+    discard EnableMenuItem(menu, id,
+                           UINT(MF_BYCOMMAND or (if on: MF_ENABLED
+                                                 else: MF_GRAYED)))
+  else:
+    return false
+  true
+
+proc menuItemChecked*(name: string): bool =
+  if not gMenuItemIds.hasKey(name): return false
+  let id = UINT(gMenuItemIds[name])
+  let state = GetMenuState(gMenuItemMenu[name], id, UINT(MF_BYCOMMAND))
+  (state and UINT(MF_CHECKED)) != 0
+
 proc dispatchMenuCommand*(id: int): bool =
+  if gMenuItemCheckable.getOrDefault(id, false):
+    # wx toggles a checkable item before its handler runs; match that
+    let menu = gMenuItemMenuById.getOrDefault(id)
+    if menu != 0:
+      let now = (GetMenuState(menu, UINT(id), UINT(MF_BYCOMMAND)) and
+                 UINT(MF_CHECKED)) != 0
+      discard CheckMenuItem(menu, UINT(id),
+                            UINT(MF_BYCOMMAND or (if now: MF_UNCHECKED
+                                                  else: MF_CHECKED)))
   if gMenuHandlers.hasKey(id) and gMenuHandlers[id].len > 0:
     if gMenuIdToText.hasKey(id):
       gLastMenuText = gMenuIdToText[id]

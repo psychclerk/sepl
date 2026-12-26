@@ -451,6 +451,55 @@ else:
 fails('create a window called w\nclear the menu nosuchmenu',
       "clear unknown menu fails cleanly", "not found")
 
+ok('create a window called w\n'
+   'add a menu called viewMenu saying "View"\n'
+   'add a checkable menu item saying "Wrap text" to viewMenu:\n    pass',
+   "checkable menu item (unnamed)")
+
+interp, _, err = run_sepl(
+    'create a window called w\n'
+    'add a menu called viewMenu saying "View"\n'
+    'add a checkable menu item called wrapItem saying "Wrap text" to viewMenu:\n'
+    '    pass\n'
+    'add a menu item called saveItem saying "Save" to viewMenu:\n'
+    '    pass\n'
+    'set wrapItem checked to true\n'
+    'set saveItem enabled to false')
+if err is None:
+    check(interp.menu_items["wrapItem"].IsCheckable(),
+          "checkable menu item is checkable")
+    check(interp.menu_items["wrapItem"].IsChecked(),
+          "set menu item checked to true")
+    check(not interp.menu_items["saveItem"].IsEnabled(),
+          "set menu item enabled to false")
+else:
+    check(False, "checkable menu item state", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\n'
+    'add a menu called viewMenu saying "View"\n'
+    'add a checkable menu item called wrapItem saying "Wrap" to viewMenu:\n'
+    '    pass\n'
+    'set wrapItem checked to true\n'
+    'set wrapItem checked to false\n'
+    'flag = value in wrapItem\n'
+    'add a menu item called saveItem saying "Save" to viewMenu:\n'
+    '    pass\n'
+    'set saveItem enabled to true')
+if err is None:
+    check(interp.globals.get("flag") is False,
+          "value in checkable menu item reads the check state")
+    check(interp.menu_items["saveItem"].IsEnabled(),
+          "set menu item enabled to true")
+else:
+    check(False, "value in checkable menu item", err_text(err))
+
+fails('create a window called w\n'
+      'add a menu called viewMenu saying "View"\n'
+      'add a menu item saying "Plain" to viewMenu:\n    pass\n'
+      'set plainItem checked to true',
+      "set checked on a plain widget fails cleanly", "not found")
+
 # --------------------------------------------------------------------------
 # 6. Toolbar
 # --------------------------------------------------------------------------
