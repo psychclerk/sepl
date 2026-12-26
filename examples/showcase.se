@@ -1,17 +1,21 @@
 Note that ============================================================
 Note that SEPL GUI Showcase
 Note that A complete tour of the SEPL GUI API
-Note that Every widget is demonstrated, organized in tabs
+Note that Every widget, property, read, event, dialog and timer
 Note that Run with: python3 sepl.py examples/showcase.se
 Note that ============================================================
 
 create a window called mainWindow
 set its title to "SEPL GUI Showcase"
-set its size to 940 by 660
+set its size to 1000 by 720
+set its min size to 700 by 500
+set its icon to "images/icon.png"
 center the window mainWindow
 
-add a statusbar called statusBar on mainWindow with 2 fields
+add a statusbar called statusBar on mainWindow with 3 fields
+set statusBar field widths to [-1, 260, 200]
 set statusBar text to "Welcome! Click around - every event is shown here."
+set statusBar text to currentTime() in field 3
 
 create a vertical layout called mainCol in mainWindow
 create a tab layout called mainTabs in mainCol
@@ -21,7 +25,7 @@ Note that TAB 1: Input controls
 Note that ============================================================
 
 add a tab called controlsTab saying "Controls" to mainTabs
-create a vertical layout called controlsCol in controlsTab
+create a scrollable layout called controlsCol in controlsTab
 add a heading saying "Input controls" to controlsCol
 create a grid layout called controlsGrid in controlsCol
 
@@ -29,19 +33,42 @@ add a label called nameLabel to controlsGrid
 set nameLabel caption to "Your name (text box):"
 add a text box called nameBox to controlsGrid
 set nameBox text to "type here and press Enter"
+set nameBox tooltip to "Type and press Enter"
 
 add a label called notesLabel to controlsGrid
-set notesLabel caption to "Notes (text area):"
+set notesLabel caption to "Notes (read-only text area):"
 add a text area called notesBox to controlsGrid
+set notesBox text to "Read-only: set editable to false blocks typing,"
+set notesBox editable to false
+
+add a label called totalLabel to controlsGrid
+set totalLabel caption to "Total (right-aligned text box):"
+add a text box called totalBox to controlsGrid
+set totalBox text to "1234.50"
+set totalBox text to aligned right
+set totalBox editable to false
 
 add a label called agreeLabel to controlsGrid
 set agreeLabel caption to "I agree (check box):"
 add a checkbox called agreeBox to controlsGrid
+set agreeBox tooltip to "A normal check box"
+
+add a label called maybeLabel to controlsGrid
+set maybeLabel caption to "Maybe agree (three state check box):"
+add a three state checkbox called maybeBox to controlsGrid
+set maybeBox value to "unknown"
+
+add a label called sizeLabel to controlsGrid
+set sizeLabel caption to "Icon size (radio buttons):"
+add a radio button called smallRadio saying "Small" to controlsGrid
+add a radio button called bigRadio saying "Big" to controlsGrid
+set bigRadio value to true
 
 add a label called fruitLabel to controlsGrid
 set fruitLabel caption to "Favorite fruit (drop down):"
 add a dropdown called fruitChoice to controlsGrid
 set fruitChoice items to ["Apple", "Banana", "Cherry", "Date"]
+set fruitChoice value to "Banana"
 
 add a label called volumeLabel to controlsGrid
 set volumeLabel caption to "Volume (slider):"
@@ -51,6 +78,7 @@ set volumeSlider value to 40
 add a label called countLabel to controlsGrid
 set countLabel caption to "Count (spinner):"
 add a spinner called countSpinner to controlsGrid
+set countSpinner value to 7
 
 add a label called barLabel to controlsGrid
 set barLabel caption to "Progress (progress bar):"
@@ -75,14 +103,29 @@ add a label called styledLabel to controlsCol
 set styledLabel caption to "Fonts and colors work too"
 set styledLabel font to "Arial" size 14 bold italic
 set styledLabel background to "yellow"
+set styledLabel color to "dark blue"
+set styledLabel tooltip to "A styled label"
+
+add a label called tempLabel to controlsCol
+set tempLabel caption to "This label can be destroyed or hidden"
+
+create a horizontal layout called controlsBtnRow2 in controlsCol
+add a button called hideBtn to controlsBtnRow2
+set hideBtn caption to "Hide / show the label"
+add a button called destroyBtn to controlsBtnRow2
+set destroyBtn caption to "Destroy the label"
+add a button called editBtn to controlsBtnRow2
+set editBtn caption to "Unlock the notes area"
+
+labelGone = false
 
 Note that ============================================================
-Note that TAB 2: Lists and tree
+Note that TAB 2: Lists, tree and list view operations
 Note that ============================================================
 
-add a tab called listsTab saying "Lists and Tree" to mainTabs
-create a vertical layout called listsCol in listsTab
-add a heading saying "List view - a report table" to listsCol
+add a tab called listsTab saying "Lists" to mainTabs
+create a scrollable layout called listsCol in listsTab
+add a heading saying "List view - a report table with row operations" to listsCol
 
 add a list view called priceList to listsCol
 add a column saying "Item" to priceList with width 170
@@ -92,6 +135,21 @@ add a row with ["Bananas", "0.90"] to priceList
 add a row with ["Cherries", "3.50"] to priceList
 set priceList "Price" column width to 100
 set priceList grid lines to on
+set priceList value to 2
+set priceList tooltip to "Right-click me for a popup menu"
+
+create a horizontal layout called rowOpRow in listsCol
+add a button called addRowBtn to rowOpRow
+set addRowBtn caption to "Add row"
+add a button called setRowBtn to rowOpRow
+set setRowBtn caption to "Change row 1"
+add a button called sortBtn to rowOpRow
+set sortBtn caption to "Sort by price"
+add a button called removeRowBtn to rowOpRow
+set removeRowBtn caption to "Remove selected row"
+
+add a label called rowInfoLabel to listsCol
+set rowInfoLabel caption to "Row reads appear here"
 
 add a heading saying "Tree view - branches and leaves" to listsCol
 add a tree called categoryTree to listsCol
@@ -100,13 +158,14 @@ add a leaf saying "Apple" to fruitsBranch
 add a leaf saying "Banana" to fruitsBranch
 add a branch called vegBranch saying "Vegetables" to categoryTree
 add a leaf saying "Carrot" to vegBranch
+set categoryTree tooltip to "Expand and collapse the branches"
 
 Note that ============================================================
 Note that TAB 3: Editors and viewers
 Note that ============================================================
 
 add a tab called editorsTab saying "Editors" to mainTabs
-create a vertical layout called editorsCol in editorsTab
+create a scrollable layout called editorsCol in editorsTab
 add a heading saying "Code editor (Scintilla)" to editorsCol
 
 add a code editor called codeDemo to editorsCol
@@ -115,16 +174,124 @@ set codeDemo language to "python"
 set codeDemo font to "Courier New" size 12
 set codeDemo text to "def greet(name):" + newline() + "    return \"Hello \" + name" + newline() + "" + newline() + "print(greet(\"SEPL\"))"
 
+create a horizontal layout called editorBtnRow in editorsCol
+add a button called gotoBtn to editorBtnRow
+set gotoBtn caption to "Go to line 3"
+add a button called selectBtn to editorBtnRow
+set selectBtn caption to "Select line 1"
+add a button called copyBtn to editorBtnRow
+set copyBtn caption to "Copy all"
+add a button called pasteBtn to editorBtnRow
+set pasteBtn caption to "Paste"
+add a button called undoBtn to editorBtnRow
+set undoBtn caption to "Undo"
+
 add a heading saying "Markdown viewer" to editorsCol
 add a markdown viewer called docView to editorsCol
-set docView text to "## Markdown works" + newline() + "" + newline() + "This **renders** _markdown_ in a " + newline() + "built-in viewer." + newline() + "" + newline() + "- lists" + newline() + "- work" + newline() + "- too" + newline() + "" + newline() + "    x = 1 + 2"
+set docView text to "## Markdown works" + newline() + "" + newline() + "This **renders** _markdown_ in a " + newline() + "built-in viewer." + newline() + "" + newline() + "- lists" + newline() + "- work" + newline() + "- too"
 
 add a heading saying "Web view (embedded browser)" to editorsCol
 add a web view called webView to editorsCol
 set webView text to "<html><body style='font-family:sans-serif'><h2>Embedded HTML</h2><p>The web view renders local HTML or loads a URL with <code>set webView text to</code>.</p></body></html>"
 
 Note that ============================================================
-Note that TAB 4: About SEPL
+Note that TAB 4: Pictures
+Note that ============================================================
+
+add a tab called picsTab saying "Pictures" to mainTabs
+create a vertical layout called picsCol in picsTab
+add a heading saying "The image widget" to picsCol
+add an image called demoPic to picsCol
+set demoPic image to "images/logo.png"
+set demoPic tooltip to "An image widget"
+create a horizontal layout called picBtnRow in picsCol
+add a button called scaleBtn to picBtnRow
+set scaleBtn caption to "Scale to 120 by 60"
+add a button called swapBtn to picBtnRow
+set swapBtn caption to "Swap picture"
+add a button called resetPicBtn to picBtnRow
+set resetPicBtn caption to "Reload logo"
+
+Note that ============================================================
+Note that TAB 5: Pickers
+Note that ============================================================
+
+add a tab called pickersTab saying "Pickers" to mainTabs
+create a vertical layout called pickersCol in pickersTab
+add a heading saying "Date, font and color pickers" to pickersCol
+create a grid layout called pickersGrid in pickersCol
+
+add a label called dateLabel to pickersGrid
+set dateLabel caption to "Date picker:"
+add a date picker called dueDate to pickersGrid
+set dueDate value to "2026-01-15"
+
+add a label called fontLabel to pickersGrid
+set fontLabel caption to "Font picker:"
+add a font picker called fontPick to pickersGrid
+
+add a label called colorLabel to pickersGrid
+set colorLabel caption to "Color picker:"
+add a color picker called colorPick to pickersGrid
+
+add a button called readPickersBtn to pickersCol
+set readPickersBtn caption to "Read all three pickers"
+add a label called pickerInfoLabel to pickersCol
+set pickerInfoLabel caption to "Picker values appear here"
+
+Note that ============================================================
+Note that TAB 6: System - clipboard, scroll, focus, timers
+Note that ============================================================
+
+add a tab called sysTab saying "System" to mainTabs
+create a vertical layout called sysCol in sysTab
+add a heading saying "Clipboard, mouse and cursor" to sysCol
+
+create a horizontal layout called clipRow in sysCol
+add a button called clipCopyBtn to clipRow
+set clipCopyBtn caption to "Copy to clipboard"
+add a button called clipReadBtn to clipRow
+set clipReadBtn caption to "Read clipboard"
+add a button called mouseBtn to clipRow
+set mouseBtn caption to "Where is the mouse?"
+add a button called busyBtn to clipRow
+set busyBtn caption to "Busy cursor for a moment"
+
+add a label called sysInfoLabel to sysCol
+set sysInfoLabel caption to "Results appear here"
+
+add a heading saying "A scrollable layout" to sysCol
+create a scrollable layout called scrollArea in sysCol
+add a label called scrollFiller1 to scrollArea
+set scrollFiller1 caption to "Scroll down - there is more below."
+add a label called scrollFiller2 to scrollArea
+set scrollFiller2 caption to "Line two of many."
+add a label called scrollFiller3 to scrollArea
+set scrollFiller3 caption to "Line three."
+add a label called scrollFiller4 to scrollArea
+set scrollFiller4 caption to "Line four."
+add a label called scrollFiller5 to scrollArea
+set scrollFiller5 caption to "The bottom."
+
+create a horizontal layout called scrollBtnRow in sysCol
+add a button called scrollDownBtn to scrollBtnRow
+set scrollDownBtn caption to "Scroll down"
+add a button called scrollReadBtn to scrollBtnRow
+set scrollReadBtn caption to "Read scroll position"
+
+add a heading saying "Focus navigation and window state" to sysCol
+create a horizontal layout called sysBtnRow2 in sysCol
+add a button called nextBtn to sysBtnRow2
+set nextBtn caption to "Next control"
+add a button called prevBtn to sysBtnRow2
+set prevBtn caption to "Previous control"
+add a button called winStateBtn to sysBtnRow2
+set winStateBtn caption to "Window state"
+add a button called focusBtn to sysBtnRow2
+set focusBtn caption to "Focus the name box"
+
+Note that ============================================================
+Note that TAB 7: About
 Note that ============================================================
 
 add a tab called aboutTab saying "About" to mainTabs
@@ -148,34 +315,26 @@ add a menu item saying "&Quit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
 add a menu item saying "New &preview window" with shortcut "Ctrl+P" to fileMenu:
     call openPreviewWindow()
-
-define a task called openPreviewWindow:
-    create a window called previewWin
-    set its title to "Preview window - a sub window with tabs"
-    set its size to 520 by 460
-    set previewWin position to 560 by 200
-    create a vertical layout called previewCol in previewWin
-    add a heading saying "A sub window with its own tabs" to previewCol
-    create a tab layout called previewTabs in previewCol
-    add a tab called previewWidgetsTab saying "Widgets" to previewTabs
-    add a label called previewInfoLabel to previewWidgetsTab
-    set previewInfoLabel caption to "This second window has its own tab layout."
-    add a text box called previewBox to previewWidgetsTab
-    set previewBox text to "Type here and press Enter"
-    add a button called previewCloseBtn to previewWidgetsTab
-    set previewCloseBtn caption to "Close this window"
-    add a separator to previewWidgetsTab
-    add a tab called previewListsTab saying "Lists" to previewTabs
-    add a list called previewList to previewListsTab
-    set previewList items to ["one", "two", "three"]
-    when previewBox is entered:
-        say "Preview box: " + text in previewBox
-    when previewCloseBtn is clicked:
-        close the window previewWin
-    when previewWin is closed:
-        say "Preview window closed."
-    show previewWin
-    run the event loop
+add a menu item saying "&Modal dialog demo..." to fileMenu:
+    call openModalDialog()
+add a menu separator to fileMenu
+add a checkable menu item called wrapItem saying "&Wrap text" to fileMenu:
+    if value in wrapItem:
+        set statusBar text to "Wrapping on"
+    otherwise:
+        set statusBar text to "Wrapping off"
+add a radio menu item called smallIconsItem saying "&Small icons" to fileMenu:
+    set statusBar text to "Small icons selected"
+add a radio menu item called bigIconsItem saying "&Big icons" to fileMenu:
+    set statusBar text to "Big icons selected"
+set bigIconsItem value to true
+add a menu separator to fileMenu
+add a menu item called renameMeItem saying "R&ename me" to fileMenu:
+    set renameMeItem text to "I was renamed"
+    set statusBar text to "Menu item renamed"
+add a menu item saying "&Disable the item above" to fileMenu:
+    set renameMeItem enabled to false
+    set statusBar text to "renameMeItem is now disabled"
 
 add a menu called dialogsMenu saying "&Dialogs"
 add a menu item saying "Ask a &question" to dialogsMenu:
@@ -206,6 +365,9 @@ add a menu item saying "Ask for &long text" to dialogsMenu:
 add a menu item saying "Pick from &choices" to dialogsMenu:
     result = ask from choices ["Red", "Green", "Blue"] saying "Pick one:"
     set statusBar text to "You picked: " + result
+add a menu item saying "Ask yes or &no (true/false)" to dialogsMenu:
+    ask for a boolean called boolAnswer
+    set statusBar text to "Answer: " + boolAnswer
 add a menu separator to dialogsMenu
 add a menu item saying "Open a &file..." with shortcut "Ctrl+O" to dialogsMenu:
     pickedFile = the file to open
@@ -220,6 +382,17 @@ add a menu item saying "Show &warning" to dialogsMenu:
     show a warning saying "Be careful out there."
 add a menu item saying "Show &error" to dialogsMenu:
     show an error saying "Something went wrong (not really)."
+
+add a menu called viewMenu saying "&View"
+add a menu item saying "&Controls tab" to viewMenu:
+    set mainTabs value to 1
+add a menu item saying "&Lists tab" to viewMenu:
+    set mainTabs value to 2
+add a menu item saying "&Reset the wrap check box" to viewMenu:
+    set wrapItem checked to false
+    set wrapItem tooltip to "Toggles wrapping"
+add a menu item saying "Stop the &clock timer" to viewMenu:
+    call stopTheClock()
 
 add a menu called helpMenu saying "&Help"
 add a menu item saying "&About" to helpMenu:
@@ -239,7 +412,84 @@ add a tool called quitTool saying "Quit" with icon "quit" to mainToolbar:
     close the window mainWindow
 add a tool called windowTool saying "Window" with icon "copy" to mainToolbar:
     call openPreviewWindow()
+set infoTool tooltip to "Shows an info box"
+set quitTool tooltip to "Closes the showcase"
 
+Note that ============================================================
+Note that Tasks
+Note that ============================================================
+
+define a task called openPreviewWindow:
+    create a window called previewWin
+    set its title to "Preview window - a sub window with tabs"
+    set its size to 520 by 460
+    set previewWin position to 560 by 200
+    create a vertical layout called previewCol in previewWin
+    add a heading saying "A sub window with its own tabs" to previewCol
+    create a tab layout called previewTabs in previewCol
+    add a tab called previewWidgetsTab saying "Widgets" to previewTabs
+    add a label called previewInfoLabel to previewWidgetsTab
+    set previewInfoLabel caption to "Uncheck 'locked' to let this window close."
+    add a checkbox called previewLockBox to previewWidgetsTab
+    set previewLockBox caption to "Locked (cancel the close demo)"
+    add a text box called previewBox to previewWidgetsTab
+    set previewBox text to "Type here and press Enter"
+    add a button called previewCloseBtn to previewWidgetsTab
+    set previewCloseBtn caption to "Close this window"
+    add a separator to previewWidgetsTab
+    add a tab called previewListsTab saying "Lists" to previewTabs
+    add a list called previewList to previewListsTab
+    set previewList items to ["one", "two", "three"]
+    when previewBox is entered:
+        say "Preview box: " + text in previewBox
+    when previewCloseBtn is clicked:
+        close the window previewWin
+    when previewWin is closed:
+        if value in previewLockBox:
+            cancel the close
+            set previewBox text to "Close was cancelled - uncheck Locked first"
+        otherwise:
+            say "Preview window closed."
+    show previewWin
+    run the event loop
+
+define a task called openModalDialog:
+    create a dialog called modalDlg
+    set its title to "A modal dialog"
+    set its size to 360 by 180
+    center the window modalDlg
+    create a vertical layout called modalCol in modalDlg
+    add a label called modalMsg to modalCol
+    set modalMsg caption to "Press OK or Cancel - the dialog waits."
+    add a button called modalOkBtn to modalCol
+    set modalOkBtn caption to "OK"
+    add a button called modalCancelBtn to modalCol aligned right
+    set modalCancelBtn caption to "Cancel"
+    when modalOkBtn is clicked:
+        close the window modalDlg
+    when modalCancelBtn is clicked:
+        close the window modalDlg
+    show modalDlg as a dialog
+    dlgResult = the dialog result
+    set statusBar text to "Dialog result: " + dlgResult
+
+define a task called stopTheClock:
+    stop the timer clockTick
+    set statusBar text to "Clock timer stopped" in field 3
+
+Note that ============================================================
+Note that Timers
+Note that ============================================================
+
+after 3 seconds:
+    set statusBar text to "The after timer fired" in field 2
+
+every 2 seconds called clockTick:
+    set statusBar text to currentTime() in field 3
+
+idleTicks = 0
+when the app is idle:
+    idleTicks = idleTicks + 1
 
 Note that ============================================================
 Note that Events - every one updates the status bar
@@ -247,8 +497,20 @@ Note that ============================================================
 
 when nameBox is entered:
     set statusBar text to "You typed: " + text in nameBox
+when nameBox is focused:
+    set statusBar text to "Name box focused" in field 2
+when nameBox is unfocused:
+    set statusBar text to "Name box unfocused" in field 2
+when nameBox is keypressed:
+    set statusBar text to "Key pressed in the text box" in field 2
 when agreeBox is changed:
     set statusBar text to "Check box: " + value in agreeBox
+when maybeBox is changed:
+    set statusBar text to "Three state: " + value in maybeBox
+when smallRadio is changed:
+    set statusBar text to "Radio: small"
+when bigRadio is changed:
+    set statusBar text to "Radio: big"
 when fruitChoice is changed:
     set statusBar text to "Drop down: " + value in fruitChoice
 when volumeSlider is changed:
@@ -258,9 +520,15 @@ when countSpinner is changed:
 when colorList is changed:
     set statusBar text to "List selected: " + selection in colorList
 when priceList is changed:
-    set statusBar text to "Row selected in the list view"
+    set statusBar text to "Row " + selected number in priceList + " selected"
 when categoryTree is changed:
     set statusBar text to "Tree selected: " + selection in categoryTree
+when categoryTree is expanded:
+    set statusBar text to "A branch expanded" in field 2
+when categoryTree is collapsed:
+    set statusBar text to "A branch collapsed" in field 2
+when priceList is rightclicked:
+    show the menu viewMenu at the mouse
 when okBtn is clicked:
     set demoBar value to 100
     set statusBar text to "OK clicked - progress set to 100"
@@ -270,18 +538,109 @@ when applyBtn is clicked:
 when cancelBtn is clicked:
     set demoBar value to 0
     set statusBar text to "Cancel clicked - progress set to 0"
+when hideBtn is clicked:
+    if labelGone:
+        set statusBar text to "The label is gone - destroy is forever"
+    otherwise:
+        show tempLabel
+        set statusBar text to "Label shown again"
+when destroyBtn is clicked:
+    destroy tempLabel
+    labelGone = true
+    set statusBar text to "Label destroyed"
+when editBtn is clicked:
+    set notesBox editable to true
+    set statusBar text to "Notes area is now editable"
+when addRowBtn is clicked:
+    add a row with ["Kiwi", "2.75"] to priceList
+    set statusBar text to "Row added - now " + item count in priceList + " rows"
+when setRowBtn is clicked:
+    set priceList row 1 to ["Avocado", "5.00"]
+    set statusBar text to "Row 1 changed"
+when sortBtn is clicked:
+    sort priceList by column 2
+    set statusBar text to "Sorted by the Price column"
+when removeRowBtn is clicked:
+    remove row 1 from priceList
+    set statusBar text to "Row 1 removed - now " + item count in priceList + " rows"
+when gotoBtn is clicked:
+    go to line 3 in codeDemo
+when selectBtn is clicked:
+    select from 0 to 16 in codeDemo
+when copyBtn is clicked:
+    select all in codeDemo
+    copy in codeDemo
+    set statusBar text to "Editor text copied"
+when pasteBtn is clicked:
+    paste in codeDemo
+when undoBtn is clicked:
+    undo in codeDemo
+when scaleBtn is clicked:
+    scale the image demoPic to 120 by 60
+    set statusBar text to "Image scaled to 120 by 60"
+when swapBtn is clicked:
+    set demoPic image to "images/banner.png"
+when resetPicBtn is clicked:
+    set demoPic image to "images/logo.png"
+when readPickersBtn is clicked:
+    set pickerInfoLabel caption to "Date: " + value in dueDate + "   Font: " + value in fontPick + "   Color: " + value in colorPick
+when clipCopyBtn is clicked:
+    copy "Hello from SEPL" to the clipboard
+    set sysInfoLabel caption to "Copied to the clipboard"
+when clipReadBtn is clicked:
+    set sysInfoLabel caption to "Clipboard: " + the clipboard
+when mouseBtn is clicked:
+    set sysInfoLabel caption to "Mouse at: " + the mouse position
+when busyBtn is clicked:
+    show the busy cursor
+    set sysInfoLabel caption to "Busy cursor - back to normal shortly"
+    after 800 milliseconds:
+        show the normal cursor
+        set sysInfoLabel caption to "Busy cursor on and off"
+when scrollDownBtn is clicked:
+    set the scroll of scrollArea to 0 by 80
+when scrollReadBtn is clicked:
+    set sysInfoLabel caption to "Scroll position: " + scroll in scrollArea
+when nextBtn is clicked:
+    move to the next control in mainWindow
+when prevBtn is clicked:
+    move to the previous control in mainWindow
+when winStateBtn is clicked:
+    set sysInfoLabel caption to "Position: " + position in mainWindow + "  Size: " + size in mainWindow + "  Max: " + maximized in mainWindow + "  Min: " + minimized in mainWindow
+when focusBtn is clicked:
+    focus nameBox
 when aboutBtn is clicked:
     show an info saying "Built with SEPL - the Simple English Programming Language."
 when codeDemo is caretmoved:
     set statusBar text to "Ln " + caret line in codeDemo + ", Col " + caret column in codeDemo in field 2
 when codeDemo is textchanged:
     set statusBar text to "Code changed" in field 2
-when nameBox is keypressed:
-    set statusBar text to "Key pressed in the text box" in field 2
 when mainWindow is resized:
     set statusBar text to "Window resized" in field 2
+when mainWindow is activated:
+    set statusBar text to "Window activated" in field 2
+when mainWindow is deactivated:
+    set statusBar text to "Window deactivated" in field 2
+when mainWindow is minimized:
+    set statusBar text to "Window minimized" in field 2
+when mainWindow is restored:
+    set statusBar text to "Window restored" in field 2
+when files are dropped on mainWindow:
+    for each f in the dropped files:
+        say "Dropped: " + f
+    set statusBar text to "Files were dropped on the window"
+when colorList is doubleclicked:
+    set statusBar text to "List double-clicked!" in field 2
+when styledLabel is hovered:
+    set statusBar text to "Hovering the styled label" in field 2
+when styledLabel is unhovered:
+    set statusBar text to "Left the styled label" in field 2
+add a button called bindDemoBtn to sysBtnRow2
+set bindDemoBtn caption to "bind demo"
+bind bindDemoBtn to clicked:
+    set statusBar text to "Bound with the bind shorthand" in field 2
 when mainWindow is closed:
-    set statusBar text to "Goodbye!"
+    say "Goodbye! Idle ticks counted: " + idleTicks
 
 show mainWindow
 run the event loop

@@ -1091,6 +1091,29 @@ ok('create a window called w\n'
 fails('create a window called w\nadd a picture called pic to w\n'
       'scale the image pic to 32 by 32', "scale the image", "image")
 
+interp, _, err = run_sepl(
+    'create a window called w\n'
+    'add a radio button called rb saying "Small" to w\n'
+    'add a radio button called rb2 saying "Big" to w\n'
+    'set rb2 value to true')
+check(err is None, "radio button with saying label", err_text(err) if err else "")
+if err is None:
+    check(interp.widgets["rb"].GetLabel() == "Small", "radio label set", "")
+
+ok('create a window called w\nadd a three state checkbox called cb to w\n'
+   'when cb is changed:\n    x = 1\n'
+   'add a radio button called rb to w\n'
+   'when rb is changed:\n    x = 1',
+   "changed events on tristate and radio buttons")
+
+ok('create a window called w\nadd a date picker called dp to w\n'
+   'set dp value to "2026-01-15"\nv = value in dp',
+   "date picker set/read (text fallback on this build)")
+
+ok('create a window called w\nadd a button called b to w\n'
+   'when b is hovered:\n    x = 1\nwhen b is unhovered:\n    x = 1',
+   "hovered/unhovered events")
+
 # --------------------------------------------------------------------------
 # Summary
 # --------------------------------------------------------------------------
