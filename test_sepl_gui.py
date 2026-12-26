@@ -77,6 +77,11 @@ def _patch_real_wx():
     if hasattr(wx, "NumberEntryDialog"):
         wx.NumberEntryDialog.GetValue = lambda self: (
             DIALOG["number"] if DIALOG["number"] is not None else 0)
+    if hasattr(wx, "Dialog") and isinstance(getattr(wx, "Dialog"), type):
+        def dialog_modal(self):
+            dialogs_shown.append(("Dialog", ""))
+            return id_ok
+        wx.Dialog.ShowModal = dialog_modal
 
 
 def _patch_mock_wx():
@@ -107,6 +112,11 @@ def _patch_mock_wx():
         DIALOG["text"] if DIALOG["text"] is not None else "")
     wx.NumberEntryDialog.GetValue = lambda self: (
         DIALOG["number"] if DIALOG["number"] is not None else 0)
+    if hasattr(wx, "Dialog") and isinstance(getattr(wx, "Dialog"), type):
+        def dialog_modal_mock(self):
+            dialogs_shown.append(("Dialog", ""))
+            return wx.ID_OK
+        wx.Dialog.ShowModal = dialog_modal_mock
 
 
 if MOCK:
@@ -795,6 +805,110 @@ interp, _, err = run_sepl(
     'create a window called w\nadd a button called b to w\n'
     'close the window w\nadd a button called b2 to w')
 check(err is not None, "adding to a closed window fails", "")
+
+# --------------------------------------------------------------------------
+# 13. Widget and window lifecycle
+# --------------------------------------------------------------------------
+section("13. Widget and window lifecycle")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a text box called tb to w\n'
+    'hide tb')
+check(err is None and not interp.widgets["tb"].IsShown(),
+      "hide widget", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a text box called tb to w\n'
+    'hide tb\nshow tb')
+check(err is None and interp.widgets["tb"].IsShown(),
+      "show widget again", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\ncreate a vertical layout called v in w\n'
+    'hide v')
+if err is None:
+    check(not interp.layouts["v"]["container"].IsShown(),
+          "hide layout")
+else:
+    check(False, "hide layout", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\ncreate a vertical layout called v in w\n'
+    'hide v\nshow v')
+if err is None:
+    check(interp.layouts["v"]["container"].IsShown(), "show layout")
+else:
+    check(False, "show layout", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\nshow w\nhide the window w')
+check(err is None and not interp.windows["w"].IsShown(),
+      "hide the window", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nhide the window w\nshow w')
+check(err is None and interp.windows["w"].IsShown(),
+      "show the window again", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a text box called tb to w\n'
+    'set tb enabled to false')
+check(err is None and not interp.widgets["tb"].IsEnabled(),
+      "set widget enabled to false", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a text box called tb to w\n'
+    'set tb enabled to false\nset tb enabled to true')
+check(err is None and interp.widgets["tb"].IsEnabled(),
+      "set widget enabled to true", err_text(err) if err else "")
+
+ok('create a window called w\nadd a text box called tb to w\nfocus tb',
+   "focus widget")
+
+ok('create a window called w\nmaximize the window w\n'
+   'minimize the window w\nrestore the window w',
+   "window maximize/minimize/restore")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a button called b to w\n'
+    'destroy b')
+check(err is None and "b" not in interp.widgets,
+      "destroy widget unregisters it", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\ncreate a vertical layout called v in w\n'
+    'destroy v')
+check(err is None and "v" not in interp.layouts,
+      "destroy layout unregisters it", err_text(err) if err else "")
+
+fails('create a window called w\nadd a button called b to w\n'
+      'destroy b\nx = text in b',
+      "using a destroyed widget fails cleanly")
+
+fails('create a window called w\ndestroy w',
+      "destroy on a window suggests close the window", "close the window")
+
+interp, _, err = run_sepl(
+    'create a window called w\ncreate a dialog called d\n'
+    'add a label called dl to d\nshow d as a dialog')
+if err is None:
+    check(("Dialog", "") in dialogs_shown, "show as a dialog is modal")
+    check("d" not in interp.windows, "closed dialog is unregistered")
+else:
+    check(False, "show as a dialog", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\n'
+    'create a window called d2 as a dialog\n'
+    'add a label called dl to d2\nshow d2 as a dialog')
+check(err is None and ("Dialog", "") in dialogs_shown,
+      "create a window ... as a dialog", err_text(err) if err else "")
+
+fails('create a window called w\nshow w as a dialog',
+      "modal show on a plain window fails cleanly", "not a dialog")
+
+fails('create a window called w\nhide nosuchthing',
+      "hide unknown name fails cleanly", "hide")
 
 # --------------------------------------------------------------------------
 # Summary

@@ -599,8 +599,21 @@ set its size to 800 by 600
 center the window mainWin
 set mainWin position to 100 by 50      # move it (left, top)
 autofit the window mainWin             # resize to fit the contents
+maximize the window mainWin            # also: minimize the window, restore the window
+hide the window mainWin                # show it again with: show mainWin
 show mainWin                            # windows start hidden
 run the event loop                      # keeps the app open
+```
+
+### Dialog windows (subwindows)
+
+```
+create a dialog called aboutDlg         # or: create a window called aboutDlg as a dialog
+add a label called aboutLbl to aboutDlg
+set aboutLbl caption to "My App v1.0"
+show aboutDlg as a dialog               # waits until the dialog is closed
+                                        # (works inside a `when` handler too)
+close the window aboutDlg               # inside the dialog: closes it and returns
 ```
 
 ### Layouts (arranging things)
@@ -679,6 +692,11 @@ set greeting font to "Arial" size 14 bold italic
 set greeting background to "yellow"
 set greeting color to "red"        # the text color
 show greeting
+hide greeting                      # also works on layouts and windows
+set okBtn enabled to false         # grey it out; enable again with `true`
+focus nameBox                      # give it the keyboard focus
+destroy oldPanel                   # remove a widget or layout for good
+                                   # (windows use `close the window` instead)
 ```
 
 ### Menus, toolbar, statusbar
@@ -1140,9 +1158,17 @@ set its size to ___ by ___
 set ___ position to ___ by ___          # left, top
 center the window ___
 autofit the window ___
+maximize the window ___                 # also: minimize the window ___
+restore the window ___
+hide the window ___                     # show it again with: show ___
 show ___                                # windows start hidden
 close the window ___
 run the event loop                      # keep the app open
+run the event loop for ___              # or name the window to run
+
+create a dialog called ___              # a subwindow shown modally
+set its title to "___"
+show ___ as a dialog                    # waits until it is closed
 
 create a vertical layout called ___ in ___
 create a horizontal layout called ___ in ___
@@ -1178,6 +1204,11 @@ add a markdown viewer called ___ to ___
 add a web view called ___ to ___
 add a separator to ___
 add ___ to ___ aligned left | right | center | top | bottom  # pick one
+
+hide ___                                # widgets and layouts; windows too
+show ___                                # make it visible again
+focus ___                               # keyboard focus
+destroy ___                             # remove a widget or layout for good
 ```
 
 ### Reading and changing widgets
@@ -1196,6 +1227,7 @@ set ___ title to "___"                  # the current tab's caption
 set ___ font to "___" size ___ bold italic   # bold and italic are optional
 set ___ background to "___"
 set ___ color to "___"                  # the text color
+set ___ enabled to ___                  # grey out / re-enable any widget
 set ___ theme to "light" | "dark" | "monokai" | "qbasic"
 set ___ language to "sepl" | "python" | "plaintext" | "markdown"
 go to line ___ in ___
@@ -1275,6 +1307,9 @@ the file to save
 show an info saying "___"
 show a warning saying "___"
 show an error saying "___"
+
+show ___ as a dialog                    # your own dialog window, made with
+                                        # `create a dialog called ___`
 ```
 
 Happy coding!

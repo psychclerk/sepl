@@ -728,6 +728,7 @@ class AttributeAssign(Node):
 @dataclass
 class CreateWindow(Node):
     name: str
+    is_dialog: bool = False
 
 
 @dataclass
@@ -740,6 +741,28 @@ class SetWindowProperty(Node):
 @dataclass
 class ShowWindow(Node):
     name: str
+    modal: bool = False
+
+
+@dataclass
+class HideControl(Node):
+    name: str
+
+
+@dataclass
+class FocusControl(Node):
+    name: str
+
+
+@dataclass
+class DestroyControl(Node):
+    name: str
+
+
+@dataclass
+class WindowState(Node):
+    name: str
+    action: str  # maximize | minimize | restore
 
 
 @dataclass
@@ -1458,7 +1481,10 @@ class Parser:
                     self.consume_keyword("an", "error", "saying")
                     msg = self.parse_expression()
                     return MsgBox(line, "error", msg)
-                name = self.expect("IDENT").value
+                name = self.expect_name().value
+                if self.match_keyword("as", "a", "dialog"):
+                    self.consume_keyword("as", "a", "dialog")
+                    return ShowWindow(line, name, modal=True)
                 return ShowWindow(line, name)
             if kw == "run":
                 self.advance()
@@ -1492,6 +1518,32 @@ class Parser:
                     self.consume_keyword("the", "window")
                 name = self.expect_name().value
                 return AutofitWindow(line, name)
+            if (tok.value == "hide"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                name = self.expect_name().value
+                return HideControl(line, name)
+            if (tok.value == "focus"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                name = self.expect_name().value
+                return FocusControl(line, name)
+            if (tok.value == "destroy"
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                name = self.expect_name().value
+                return DestroyControl(line, name)
+            if (tok.value in ("maximize", "minimize", "restore")
+                    and self.peek(1).type in ("KEYWORD", "IDENT")):
+                self.advance()
+                if self.match_keyword("the", "window"):
+                    self.consume_keyword("the", "window")
+                name = self.expect_name().value
+                return WindowState(line, name, tok.value)
             if (tok.value == "go" and self.peek(1).type == "KEYWORD"
                     and self.peek(1).value == "to"):
                 self.advance()
@@ -1758,9 +1810,16 @@ class Parser:
             self.consume_keyword("a", "dictionary", "called")
             name = self.expect("IDENT").value
             return DictCreate(line, name)
+        if self.match_keyword("a", "dialog", "called"):
+            self.consume_keyword("a", "dialog", "called")
+            name = self.expect("IDENT").value
+            return CreateWindow(line, name, is_dialog=True)
         if self.match_keyword("a", "window", "called"):
             self.consume_keyword("a", "window", "called")
             name = self.expect("IDENT").value
+            if self.match_keyword("as", "a", "dialog"):
+                self.consume_keyword("as", "a", "dialog")
+                return CreateWindow(line, name, is_dialog=True)
             return CreateWindow(line, name)
         if self.match_keyword("a", "menu", "called"):
             self.consume_keyword("a", "menu", "called")
@@ -3646,8 +3705,15 @@ class Interpreter:
         # GUI (wxPython backend, DPI aware)
         elif isinstance(node, CreateWindow):
             self._ensure_app(node.line)
-            frame = wx.Frame(None, title="SEPL",
-                             style=wx.DEFAULT_FRAME_STYLE | wx.TAB_TRAVERSAL)
+            if node.is_dialog:
+                frame = wx.Dialog(
+                    None, title="SEPL",
+                    style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER
+                    | wx.TAB_TRAVERSAL
+                )
+            else:
+                frame = wx.Frame(None, title="SEPL",
+                                 style=wx.DEFAULT_FRAME_STYLE | wx.TAB_TRAVERSAL)
             frame.SetBackgroundColour(wx.Colour(240, 240, 240))
             frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
             frame.Show(False)
@@ -3719,7 +3785,114 @@ class Interpreter:
         elif isinstance(node, CenterWindow):
             self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
-            self._find_window(node.name).Show(True)
+            wname = self._resolve_widget_name(node.name, env)
+            if wname in self.windows and self._window_alive(self.windows[wname]):
+                win = self.windows[wname]
+                if node.modal:
+                    if not isinstance(win, wx.Dialog):
+                        raise SEPLRuntimeError(
+                            f"'{wname}' is not a dialog; create it with "
+                            "'create a dialog called ...' to show it modally",
+                            node.line
+                        )
+                    win.ShowModal()
+                    if self._window_alive(win) \
+                            and not win.IsBeingDeleted() \
+                            and not getattr(self, "_close_was_vetoed", False):
+                        if wname in self.windows:
+                            del self.windows[wname]
+                        if self.current_window_name == wname:
+                            self.current_window_name = None
+                        win.Destroy()
+                else:
+                    win.Show(True)
+            elif wname in self.widgets:
+                self._check_widget_window_alive(self.widgets[wname], wname,
+                                                node.line)
+                self.widgets[wname].Show(True)
+                parent = self.widgets[wname].GetParent()
+                if parent is not None:
+                    parent.Layout()
+            else:
+                lay = self.layouts.get(wname)
+                if lay is None:
+                    self._find_window(node.name).Show(True)
+                else:
+                    lay["container"].Show(True)
+                    parent = lay["container"].GetParent()
+                    if parent is not None:
+                        parent.Layout()
+        elif isinstance(node, HideControl):
+            wname = self._resolve_widget_name(node.name, env)
+            if wname in self.windows and self._window_alive(self.windows[wname]):
+                self.windows[wname].Hide()
+            elif wname in self.widgets:
+                self._check_widget_window_alive(self.widgets[wname], wname,
+                                                node.line)
+                self.widgets[wname].Hide()
+                parent = self.widgets[wname].GetParent()
+                if parent is not None:
+                    parent.Layout()
+            else:
+                lay = self.layouts.get(wname)
+                if lay is None:
+                    raise SEPLRuntimeError(
+                        f"Nothing called '{node.name}' to hide", node.line
+                    )
+                lay["container"].Hide()
+                parent = lay["container"].GetParent()
+                if parent is not None:
+                    parent.Layout()
+        elif isinstance(node, FocusControl):
+            wname = self._resolve_widget_name(node.name, env)
+            if wname in self.windows and self._window_alive(self.windows[wname]):
+                win = self.windows[wname]
+                win.Raise()
+                win.SetFocus()
+            elif wname in self.widgets:
+                self._check_widget_window_alive(self.widgets[wname], wname,
+                                                node.line)
+                self.widgets[wname].SetFocus()
+            else:
+                raise SEPLRuntimeError(
+                    f"Nothing called '{node.name}' to focus", node.line
+                )
+        elif isinstance(node, DestroyControl):
+            wname = self._resolve_widget_name(node.name, env)
+            if wname in self.windows:
+                raise SEPLRuntimeError(
+                    f"'{wname}' is a window; use 'close the window {wname}'",
+                    node.line
+                )
+            widget = self.widgets.get(wname)
+            if widget is None:
+                lay = self.layouts.get(wname)
+                if lay is not None:
+                    widget = lay.get("container")
+                    self.layouts.pop(wname, None)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Nothing called '{node.name}' to destroy", node.line
+                )
+            self._check_widget_window_alive(widget, wname, node.line)
+            self.widget_types.pop(wname, None)
+            self.widgets.pop(wname, None)
+            if isinstance(getattr(self, "editor_state", None), dict):
+                self.editor_state.pop(wname, None)
+            parent = widget.GetParent()
+            widget.Destroy()
+            if parent is not None:
+                parent.Layout()
+        elif isinstance(node, WindowState):
+            win = self._find_window(node.name)
+            if node.action == "maximize":
+                win.Maximize(True)
+            elif node.action == "minimize":
+                win.Iconize(True)
+            else:
+                win.Maximize(False)
+                win.Iconize(False)
+                win.Show(True)
         elif isinstance(node, RemoveTab):
             tab_name = self._resolve_new_name(node.name, env)
             nb_name = self._resolve_target_name(node.notebook, env)
@@ -4196,6 +4369,8 @@ class Interpreter:
                     raise SEPLRuntimeError(
                         f"Cannot set a value on '{node.control}'", node.line
                     )
+            elif node.prop == "enabled":
+                widget.Enable(bool(val))
             elif node.prop == "theme":
                 tname = self._resolve_widget_name(node.control, env)
                 name_l = str(val).lower()
