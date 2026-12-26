@@ -1,5 +1,5 @@
 ## SEPL tree-walking interpreter — mirrors sepl.py's semantics.
-import std/[strutils, tables, sequtils, math, os, unicode, json,
+import std/[strutils, tables, sequtils, math, os, osproc, unicode, json,
             algorithm, times, sets, options, random]
 import value, ast
 when defined(windows):
@@ -1171,11 +1171,41 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
     var parts: seq[string] = @[]
     for a in args: parts.add(toText(a))
     return vkStr(joinPath(parts))
+  of "baseName":
+    return vkStr(extractFilename(toText(arg(0))))
   of "commandArgs":
     var items: seq[SeplValue] = @[]
     for a in commandLineParams():
       items.add(vkStr(a))
     return newList(items)
+  of "runProgramNewCli", "runJITNewCli":
+    let target = absolutePath(toText(arg(0)))
+    if not fileExists(target):
+      raise seplError("Cannot run '" & toText(arg(0)) &
+                      "': the file does not exist", line)
+    let dir = splitFile(target).dir
+    when defined(windows):
+      # open a new console running the script (cmd /k keeps it open)
+      discard startProcess("cmd.exe", dir,
+                           ["/c", "start \"\" cmd /k \"" &
+                            getAppFilename() & "\" \"" & target & "\""])
+    else:
+      discard startProcess(getAppFilename(), dir, [target])
+    return vkStr("")
+  of "runProgramSilent":
+    let target = absolutePath(toText(arg(0)))
+    if not fileExists(target):
+      raise seplError("Cannot run '" & toText(arg(0)) &
+                      "': the file does not exist", line)
+    let dir = splitFile(target).dir
+    when defined(windows):
+      discard startProcess("cmd.exe", dir,
+                           ["/c", "\"" & getAppFilename() & "\" \"" &
+                            target & "\" > NUL 2>&1"])
+    else:
+      discard startProcess(getAppFilename(), dir, [target],
+                           options = {poDaemon})
+    return vkStr("")
   of "randomInteger":
     let lo = int(arg(0).asFloat())
     let hi = int(arg(1).asFloat())

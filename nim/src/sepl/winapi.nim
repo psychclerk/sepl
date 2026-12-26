@@ -297,6 +297,7 @@ const
 # Tab control messages
 const
   TCM_INSERTITEMW* = 0x133E
+  TCM_SETITEMW* = 0x133D
   TCM_GETCURSEL* = 0x130B
   TCM_SETCURSEL* = 0x130C
   TCM_ADJUSTRECT* = 0x132C
@@ -533,6 +534,11 @@ type
     iImage*: int32
     lParam*: LPARAM
 
+  ACCEL* = object
+    fVirt*: uint8
+    key*: uint16
+    cmd*: uint16
+
   PAINTSTRUCT* = object
     hdc*: HDC
     fErase*: WINBOOL
@@ -558,6 +564,9 @@ proc InvalidateRect*(h: HWND, r: ptr RECT, erase: WINBOOL): WINBOOL {.importc, d
 proc GetMessageW*(m: ptr MSG, h: HWND, lo, hi: UINT): int32 {.importc, dynlib: "user32", stdcall.}
 proc TranslateMessage*(m: ptr MSG): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc DispatchMessageW*(m: ptr MSG): LRESULT {.importc, dynlib: "user32", stdcall.}
+proc CreateAcceleratorTableW*(a: ptr ACCEL, n: int32): HANDLE {.importc, dynlib: "user32", stdcall.}
+proc DestroyAcceleratorTable*(a: HANDLE): WINBOOL {.importc, dynlib: "user32", stdcall.}
+proc TranslateAcceleratorW*(h: HWND, t: HANDLE, m: ptr MSG): int32 {.importc, dynlib: "user32", stdcall.}
 proc PostQuitMessage*(code: int32) {.importc, dynlib: "user32", stdcall.}
 proc PostMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc SendMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, dynlib: "user32", stdcall.}

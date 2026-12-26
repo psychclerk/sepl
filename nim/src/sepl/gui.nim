@@ -335,6 +335,22 @@ proc effW(w: Widget): int32 =
 proc effH(w: Widget): int32 =
   if w.setH > 0: int32(S(w.setH)) else: bestSize(w)[1]
 
+proc layExpandsVertically(lay: Layout): bool =
+  ## true when the layout wants to grow vertically (holds an expanding
+  ## control, a tab layout, or a nested layout that itself expands)
+  if lay == nil: return false
+  for k in lay.kids:
+    if k.kind == ckControl:
+      let w = gByHwnd.getOrDefault(int(k.hwnd))
+      if w != nil and w.expand and w.kind in
+          ["textarea", "listbox", "listview", "tree", "codeeditor",
+           "markdownviewer", "webview"]:
+        return true
+    else:
+      if k.lay.kind == "tab": return true
+      if layExpandsVertically(k.lay): return true
+  false
+
 proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
   ## lay out children of `lay` inside the given rect (client coords of panel)
   if lay == nil:
@@ -356,7 +372,8 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
         inc expandCount
       elif k.kind == ckLayout and k.lay.fixedH > 0:
         fixedTotal += int(k.lay.fixedH) + 2 * k.border
-      elif k.kind == ckLayout and k.lay.kind != "horizontal":
+      elif k.kind == ckLayout and (k.lay.kind != "horizontal" or
+                                   layExpandsVertically(k.lay)):
         inc expandCount
       else:
         fixedTotal += int(h) + 2 * k.border
@@ -376,7 +393,8 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
         cy += h + int32(k.border)
       else:
         let kl = k.lay
-        if kl.kind == "horizontal":
+        if kl.kind == "horizontal" and not (kl.fixedH == 0 and
+                                            layExpandsVertically(kl)):
           var need = S(30)
           for kk in kl.kids:
             if kk.kind == ckControl:
@@ -391,6 +409,8 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
                                    bottom: cy + int32(hh)))
           cy += int32(hh)
         else:
+          # expanding layout (vertical, tab, or a horizontal row holding
+          # expanding content): take the remaining height
           let hh = if kl.fixedH > 0: int32(S(kl.fixedH))
                    else: max(expandH, int32(S(40)))
           layoutPanelRect(kl, RECT(left: int32(x) + int32(k.border), top: cy,
@@ -667,6 +687,10 @@ proc reflowWindow*(win: WinInfo) =
     discard MoveWindow(win.statusBar, 0, cr.bottom - sbH, cr.right, sbH, 1)
   let topOff = toolbarHeight(win)
   let botOff = statusbarHeight(win)
+  if win.toolbar != 0 and topOff > 0:
+    # the toolbar is created 0-width; stretch it across the client
+    discard MoveWindow(win.toolbar, 0, 0, cr.right, topOff, 1)
+    discard SendMessageW(win.toolbar, TB_AUTOSIZE, 0, 0)
   discard MoveWindow(win.panel, 0, int32(topOff), cr.right,
                      cr.bottom - topOff - botOff, 1)
   if win.statusBar != 0 and win.sbFields > 1:
@@ -1149,11 +1173,17 @@ proc createLayout*(kind, name, parent: string): bool =
     ch.prop = if parentLay.kind == "horizontal": 0 else: 1
     ch.border = SEPL_PADDING
     parentLay.kids.add(ch)
-  # if created directly in a window, that layout is the window root content
+  # if created directly in a window, join the window's root layout so
+  # sibling layouts stack; the root is only replaced when there is none
   if parentLay == nil and gWindows.hasKey(parent):
     let win = gWindows[parent]
-    if not win.rootSet:
+    if win.root == nil:
       win.root = lay
+    elif lay != win.root:
+      var ch = Child(kind: ckLayout, lay: lay)
+      ch.prop = if win.root.kind == "horizontal": 0 else: 1
+      ch.border = SEPL_PADDING
+      win.root.kids.add(ch)
   reflowAll()
   true
 
@@ -1426,6 +1456,10 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
       setHwndText(w.hwnd, s)
       if w.kind in ["label", "heading", "button", "checkbox"]:
         reflowAll()
+      elif w.kind in ["textbox", "passwordbox", "textarea", "codeeditor"]:
+        # wx fires EVT_TEXT on SetValue; Win32 does not send EN_CHANGE for
+        # WM_SETTEXT, so raise textchanged ourselves for parity
+        fireHandlers(handlerKey(w.name, "textchanged"))
   of "value":
     case w.kind
     of "checkbox":
@@ -1448,6 +1482,23 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
       for i, item in w.items:
         if item == s:
           discard SendMessageW(w.hwnd, LB_SETCURSEL, WPARAM(i), 0)
+    of "notebook":
+      # select page N (1-based), like wx SetSelection
+      let idx0 = max(0, num - 1)
+      discard SendMessageW(w.hwnd, TCM_SETCURSEL, WPARAM(idx0), 0)
+      selectTabPage(w, idx0)
+    else:
+      setHwndText(w.hwnd, s)
+  of "title":
+    # notebook: set the selected page's tab caption (wx SetPageText)
+    if w.kind == "notebook" and w.pages.len > 0:
+      let idx0 = max(0, int(SendMessageW(w.hwnd, TCM_GETCURSEL, 0, 0)))
+      var item: TCITEMW
+      item.mask = UINT(TCIF_TEXT)
+      item.pszText = newWideCString(s)
+      item.cchTextMax = int32(s.len + 1)
+      discard SendMessageW(w.hwnd, TCM_SETITEMW, WPARAM(idx0),
+                           LPARAM(cast[int](addr item)))
     else:
       setHwndText(w.hwnd, s)
   of "items":
@@ -1482,8 +1533,20 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
     else:
       w.bg = parseHexColor(s)
       discard InvalidateRect(w.hwnd, nil, 1)
-  of "theme", "language":
-    discard  # accepted, no-op (plain editor in the Nim GUI)
+  of "theme":
+    # editor colour themes (bg/fg), matching the Python EDITOR_THEMES
+    case s.toLowerAscii()
+    of "dark":
+      w.bg = parseHexColor("#2e2e2e"); w.fg = parseHexColor("#f0f0f0")
+    of "monokai":
+      w.bg = parseHexColor("#272822"); w.fg = parseHexColor("#f8f8f2")
+    of "qbasic":
+      w.bg = parseHexColor("#0000a8"); w.fg = parseHexColor("#ffff55")
+    else:
+      w.bg = parseHexColor("#ffffff"); w.fg = parseHexColor("#000000")
+    discard InvalidateRect(w.hwnd, nil, 1)
+  of "language":
+    discard  # no-op (plain editor, no Scintilla syntax highlighting)
   of "gridlines":
     discard
   of "alignment", "textalign":
@@ -1809,6 +1872,59 @@ proc setStatusText*(name, text: string, field: int): bool =
 # ---------------------------------------------------------------- menus
 var gMenus: Table[string, HMENU]     # menu name -> popup handle
 var gWinMenuOf: Table[string, HMENU] # window name -> menubar
+var gAccels: seq[ACCEL] = @[]        # menu shortcuts for the accelerator table
+var gAccelTable: HANDLE = 0
+
+proc rebuildAccelTable() =
+  ## (re)build the accelerator table from the collected menu shortcuts
+  if gAccelTable != 0:
+    discard DestroyAcceleratorTable(gAccelTable)
+    gAccelTable = 0
+  if gAccels.len > 0:
+    gAccelTable = CreateAcceleratorTableW(addr gAccels[0],
+                                          int32(gAccels.len))
+
+proc addAccel(shortcut: string, id: int) =
+  ## parse a "Ctrl+Shift+S" style shortcut into an ACCEL entry
+  var virt: uint8 = 0x01  # FVIRTKEY
+  var key: uint16 = 0
+  var parts = shortcut.split('+')
+  if parts.len == 1:
+    parts = shortcut.split('-')
+  for i, p in parts:
+    let t = p.strip()
+    case t.toLowerAscii()
+    of "ctrl", "control": virt = virt or 0x08  # FCONTROL
+    of "shift": virt = virt or 0x04       # FSHIFT
+    of "alt": virt = virt or 0x10         # FALT
+    else:
+      if i == parts.len - 1:
+        let up = t.toUpperAscii()
+        if up.len == 1 and up[0] >= '0' and up[0] <= 'Z':
+          key = uint16(up[0])
+        elif up.startsWith("F") and up.len in {2, 3}:
+          try:
+            let fn = parseInt(up[1 .. ^1])
+            if fn >= 1 and fn <= 12: key = uint16(0x70 + fn - 1)  # VK_F1..
+          except CatchableError: discard
+        elif up == "DELETE" or up == "DEL": key = 0x2E
+        elif up == "INSERT" or up == "INS": key = 0x2D
+        elif up == "ENTER" or up == "RETURN": key = 0x0D
+        elif up == "TAB": key = 0x09
+        elif up == "ESC" or up == "ESCAPE": key = 0x1B
+        elif up == "SPACE": key = 0x20
+        elif up == "UP": key = 0x26
+        elif up == "DOWN": key = 0x28
+        elif up == "LEFT": key = 0x25
+        elif up == "RIGHT": key = 0x27
+        elif up == "HOME": key = 0x24
+        elif up == "END": key = 0x23
+        elif up == "BACK" or up == "BACKSPACE": key = 0x08
+        elif up == "PAGEUP": key = 0x21
+        elif up == "PAGEDOWN": key = 0x22
+  if key != 0:
+    gAccels.add(ACCEL(fVirt: virt, key: key, cmd: uint16(id)))
+    rebuildAccelTable()
 
 proc ensureMenuBar(win: WinInfo): HMENU =
   if win.menuBar == 0:
@@ -1839,6 +1955,8 @@ proc addMenuItem*(menuName, label, shortcut: string): bool =
                       newWideCString(full))
   gMenuIdToText[id] = label
   gMenuHandlers[id] = @[]
+  if shortcut.len > 0:
+    addAccel(shortcut, id)
   true
 
 proc addMenuSeparator*(menuName: string): bool =
@@ -2176,6 +2294,13 @@ proc pump*(): bool =
   let r = GetMessageW(addr msg, HWND(0), UINT(0), UINT(0))
   if r <= 0:
     return false
+  if gAccelTable != 0:
+    let target = gWinByHwnd.getOrDefault(int(msg.hwnd))
+    let fw = if target != nil: target.hwnd
+             else: msg.hwnd
+    let tr = TranslateAcceleratorW(fw, gAccelTable, addr msg)
+    if tr != 0:
+      return true
   discard TranslateMessage(addr msg)
   discard DispatchMessageW(addr msg)
   true

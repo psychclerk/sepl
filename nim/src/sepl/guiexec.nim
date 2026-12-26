@@ -18,10 +18,9 @@ var gGuiInterpRef: SeplInterpreter = nil
 
 proc guiRunBody(body: gui.NodeBody) =
   if gGuiInterpRef != nil:
-    var env = gGuiInterpRef.globals
     for n in body:
       try:
-        gGuiInterpRef.execute(n, env)
+        gGuiInterpRef.execute(n, gGuiInterpRef.globals)
       except SeplError:
         when defined(SEPLDBG):
           echo "handler error: ",
@@ -29,7 +28,6 @@ proc guiRunBody(body: gui.NodeBody) =
         break
       except CatchableError:
         break
-    gGuiInterpRef.globals = env
 
 proc guiEnsureBound(interp: SeplInterpreter,
                     env: var OrderedTable[string, SeplValue]) =
@@ -40,6 +38,53 @@ proc guiEnsureBound(interp: SeplInterpreter,
 proc evalStr(interp: SeplInterpreter, n: Node,
              env: var OrderedTable[string, SeplValue]): string =
   toText(interp.eval(n, env))
+
+proc lookupVarStr(interp: SeplInterpreter,
+                  env: var OrderedTable[string, SeplValue],
+                  name: string): string =
+  ## the value of variable `name` as a string, or "" when not a string var
+  if env.hasKey(name):
+    let v = env[name]
+    if v.kind == vkStr: return v.s
+  if interp.globals.hasKey(name):
+    let v = interp.globals[name]
+    if v.kind == vkStr: return v.s
+  return ""
+
+proc nameExists(name: string): bool =
+  gui.gWidgets.hasKey(name) or gui.gWindows.hasKey(name) or
+  gui.gLayouts.hasKey(name)
+
+proc resolveCtl(interp: SeplInterpreter,
+                env: var OrderedTable[string, SeplValue],
+                name: string): string =
+  ## a control/window reference: the literal name when it exists, else the
+  ## variable's value when that names an existing control/window
+  if gui.gWidgets.hasKey(name) or gui.gWindows.hasKey(name): return name
+  let v = lookupVarStr(interp, env, name)
+  if v.len > 0 and (gui.gWidgets.hasKey(v) or gui.gWindows.hasKey(v)):
+    return v
+  name
+
+proc resolveNewName(interp: SeplInterpreter,
+                    env: var OrderedTable[string, SeplValue],
+                    name: string): string =
+  ## the name for something being created: literal if taken, else the
+  ## variable's value when the name is a variable
+  if nameExists(name): return name
+  let v = lookupVarStr(interp, env, name)
+  if v.len > 0: return v
+  name
+
+proc resolveTargetName(interp: SeplInterpreter,
+                       env: var OrderedTable[string, SeplValue],
+                       name: string): string =
+  ## a container reference (layout/window/toolbar/control): literal when it
+  ## exists, else the variable's value
+  if nameExists(name) or gui.toolbars().hasKey(name): return name
+  let v = lookupVarStr(interp, env, name)
+  if v.len > 0: return v
+  name
 
 proc execGuiStmt(interp: SeplInterpreter, node: Node,
                  env: var OrderedTable[string, SeplValue]): bool =
@@ -112,54 +157,60 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
 
   if node of RemoveTabStmt:
     let s = RemoveTabStmt(node)
-    if not gui.removeTab(s.notebook, s.tabName):
-      raise seplError("No tab called '" & s.tabName & "' in '" & s.notebook & "'",
+    let nb = resolveCtl(interp, env, s.notebook)
+    let tabName = resolveNewName(interp, env, s.tabName)
+    if not gui.removeTab(nb, tabName):
+      raise seplError("No tab called '" & tabName & "' in '" & nb & "'",
                       node.line)
     return true
 
   if node of SetStatusFieldStmt:
     let s = SetStatusFieldStmt(node)
-    if not gui.setStatusText(s.control, evalStr(interp, s.value, env), s.field):
-      raise seplError("Control '" & s.control & "' is not a statusbar", node.line)
+    let ctl = resolveCtl(interp, env, s.control)
+    if not gui.setStatusText(ctl, evalStr(interp, s.value, env), s.field):
+      raise seplError("Control '" & ctl & "' is not a statusbar", node.line)
     return true
 
   if node of SetWidgetFontStmt:
     let s = SetWidgetFontStmt(node)
+    let ctl = resolveCtl(interp, env, s.control)
     let size = if s.size != nil: valToInt(interp.eval(s.size, env)) else: 0
-    if not gui.setWidgetFont(s.control, s.fontName, size, s.bold, s.italic):
-      raise seplError("Control '" & s.control & "' not found", node.line)
+    if not gui.setWidgetFont(ctl, s.fontName, size, s.bold, s.italic):
+      raise seplError("Control '" & ctl & "' not found", node.line)
     return true
 
   if node of SetWidgetColourStmt:
     let s = SetWidgetColourStmt(node)
+    let ctl = resolveCtl(interp, env, s.control)
     let col = evalStr(interp, s.value, env)
-    if gui.setWindowProp(s.control, s.ckind, col, 0, 0):
+    if gui.setWindowProp(ctl, s.ckind, col, 0, 0):
       return true
-    if not gui.setControlProp(s.control, s.ckind, col, 0):
-      raise seplError("Control '" & s.control & "' not found", node.line)
+    if not gui.setControlProp(ctl, s.ckind, col, 0):
+      raise seplError("Control '" & ctl & "' not found", node.line)
     return true
 
   if node of SetControlPropStmt:
     let s = SetControlPropStmt(node)
+    let ctl = resolveCtl(interp, env, s.control)
     when defined(SEPLDBG):
-      echo "guiexec SetControlPropStmt control=", s.control, " prop=", s.prop
+      echo "guiexec SetControlPropStmt control=", ctl, " prop=", s.prop
     let v = interp.eval(s.value, env)
     case s.prop
     of "width", "height":
-      if not gui.setControlProp(s.control, s.prop, "", valToInt(v)):
-        if not gui.setLayoutProp(s.control, s.prop, valToInt(v)):
-          raise seplError("Control '" & s.control & "' not found", node.line)
+      if not gui.setControlProp(ctl, s.prop, "", valToInt(v)):
+        if not gui.setLayoutProp(ctl, s.prop, valToInt(v)):
+          raise seplError("Control '" & ctl & "' not found", node.line)
     of "items":
       if v.kind != vkList:
         raise seplError("'items' needs a list", node.line)
       var parts: seq[string] = @[]
       for item in v.l[]:
         parts.add(toText(item))
-      if not gui.addControlItems(s.control, parts):
-        raise seplError("Control '" & s.control & "' cannot take items", node.line)
+      if not gui.addControlItems(ctl, parts):
+        raise seplError("Control '" & ctl & "' cannot take items", node.line)
     else:
-      if not gui.setControlProp(s.control, s.prop, toText(v), valToInt(v)):
-        raise seplError("Control '" & s.control & "' not found", node.line)
+      if not gui.setControlProp(ctl, s.prop, toText(v), valToInt(v)):
+        raise seplError("Control '" & ctl & "' not found", node.line)
     return true
 
   if node of GuiStmt:
@@ -170,11 +221,14 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       if parent.len == 0:
         parent = gui.gCurrentWindowName()
         if parent.len == 0: parent = "mainWindow"
-      if not gui.createLayout(g.a, g.b, parent):
+      else:
+        parent = resolveTargetName(interp, env, parent)
+      if not gui.createLayout(g.a, resolveNewName(interp, env, g.b), parent):
         raise seplError("Cannot create the " & g.a & " layout '" & g.b & "' in '" &
                         g.c & "'", node.line)
     of "tab":
-      if not gui.addTab(g.c, g.a, g.b):
+      if not gui.addTab(resolveCtl(interp, env, g.c),
+                        resolveNewName(interp, env, g.a), g.b):
         raise seplError("Cannot add the tab '" & g.a & "' to '" & g.c & "'",
                         node.line)
     of "menu":
@@ -200,19 +254,21 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       let parts = g.a.split('|')
       let toolName = parts[0]
       let label = if parts.len > 1: parts[1] else: toolName
-      if not gui.addTool(g.b, toolName, label, "", g.body):
+      if not gui.addTool(resolveTargetName(interp, env, g.b), toolName, label,
+                         "", g.body):
         raise seplError("No toolbar called '" & g.b & "'", node.line)
     of "column":
       var width = 0
       if g.extra.len > 0:
         width = valToInt(interp.eval(g.extra[0], env))
-      if not gui.addListColumn(g.b, g.a, width):
+      if not gui.addListColumn(resolveCtl(interp, env, g.b), g.a, width):
         raise seplError("Control '" & g.b & "' is not a list view", node.line)
     of "colwidth":
       let lbl = g.b
       let lblFixed = if lbl.len >= 2 and lbl[0] == '"' and lbl[^1] == '"':
                        lbl[1 ..< ^1] else: lbl
-      if not gui.setListColumnWidth(g.a, lblFixed, valToInt(interp.eval(g.extra[0], env))):
+      if not gui.setListColumnWidth(resolveCtl(interp, env, g.a), lblFixed,
+                                    valToInt(interp.eval(g.extra[0], env))):
         raise seplError("No column '" & g.b & "' in '" & g.a & "'", node.line)
     of "listrow":
       let v = interp.eval(g.extra[0], env)
@@ -221,14 +277,14 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       var vals: seq[string] = @[]
       for item in v.l[]:
         vals.add(toText(item))
-      if not gui.addListRow(g.a, vals):
+      if not gui.addListRow(resolveCtl(interp, env, g.a), vals):
         raise seplError("Control '" & g.a & "' is not a list view", node.line)
     of "treebranch":
-      if not gui.addTreeBranch(g.c, g.a, g.b):
+      if not gui.addTreeBranch(resolveCtl(interp, env, g.c), g.a, g.b):
         raise seplError("Control '" & g.c & "' is not a tree", node.line)
     of "treeleaf":
       let label = evalStr(interp, g.extra[0], env)
-      if not gui.addTreeLeafAt(g.b, label):
+      if not gui.addTreeLeafAt(resolveCtl(interp, env, g.b), label):
         raise seplError("Control '" & g.b & "' is not a tree or branch",
                         node.line)
     of "separator":
@@ -242,7 +298,8 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
        "listview", "tree", "codeeditor", "markdownviewer", "webview", "image",
        "statusbar", "toolbar":
       # control add: a=name, b=target, c=align, extra=[caption, icon...]
-      var name = g.a
+      # names and targets may be variables holding the actual name
+      var name = resolveNewName(interp, env, g.a)
       var caption = ""
       var icon = ""
       var fields = 0
@@ -255,7 +312,8 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       if g.extra.len > textIdx + 1:
         icon = toText(interp.eval(g.extra[textIdx + 1], env))
       if g.kind == "statusbar" or g.kind == "toolbar":
-        let winName = if g.b.len > 0: g.b else: "mainWindow"
+        let winName = if g.b.len > 0: resolveTargetName(interp, env, g.b)
+                      else: "mainWindow"
         if g.kind == "statusbar":
           if not gui.addStatusbar(winName, name, fields):
             raise seplError("No window called '" & winName & "'", node.line)
@@ -263,9 +321,10 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
           if not gui.addToolbar(winName, name):
             raise seplError("No window called '" & winName & "'", node.line)
         return true
-      if not gui.createControl(g.kind, name, g.b, caption, fields):
+      let target = resolveTargetName(interp, env, g.b)
+      if not gui.createControl(g.kind, name, target, caption, fields):
         raise seplError("Cannot add the " & g.kind & " '" & name & "' to '" &
-                        g.b & "'", node.line)
+                        target & "'", node.line)
       if g.c.len > 0:
         discard gui.setControlProp(name, "alignment", g.c, 0)
     else:
@@ -277,12 +336,12 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
     when defined(SEPLDBG):
       echo "guiexec WhenStmt widget=", s.widget, " event=", s.event,
            " bodyLen=", s.body.len
-    gui.addHandler(s.widget, s.event, s.body)
+    gui.addHandler(resolveCtl(interp, env, s.widget), s.event, s.body)
     return true
 
   if node of BindStmt:
     let s = BindStmt(node)
-    gui.addHandler(s.widget, s.event, s.body)
+    gui.addHandler(resolveCtl(interp, env, s.widget), s.event, s.body)
     return true
 
   if node of RunEventLoopStmt:
@@ -291,20 +350,22 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
 
   if node of EditorEditOpStmt:
     let s = EditorEditOpStmt(node)
-    if not gui.editorOp(s.widget, s.op):
+    if not gui.editorOp(resolveCtl(interp, env, s.widget), s.op):
       raise seplError("Control '" & s.widget & "' does not support '" & s.op & "'",
                       node.line)
     return true
 
   if node of EditorSelectRangeStmt:
     let s = EditorSelectRangeStmt(node)
-    gui.selectRange(s.widget, valToInt(interp.eval(s.start, env)),
+    gui.selectRange(resolveCtl(interp, env, s.widget),
+                    valToInt(interp.eval(s.start, env)),
                     valToInt(interp.eval(s.endPos, env)))
     return true
 
   if node of GoToLineStmt:
     let s = GoToLineStmt(node)
-    gui.gotoLine(s.widget, valToInt(interp.eval(s.lineNo, env)))
+    gui.gotoLine(resolveCtl(interp, env, s.widget),
+                 valToInt(interp.eval(s.lineNo, env)))
     return true
 
   false
