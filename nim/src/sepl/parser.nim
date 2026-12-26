@@ -1,5 +1,5 @@
 ## SEPL recursive-descent parser — mirrors sepl.py's Parser.
-import std/[strutils, tables]
+import std/strutils
 import lexer, ast, value
 
 type
@@ -341,7 +341,6 @@ proc parsePrimary(p: var Parser): Node =
     return MenuLabelText(line: line)
   if t.kind == tkKeyword and t.text == "the" and
       p.peek(1).kind in {tkKeyword, tkIdent} and p.peek(1).text == "file":
-    let w2 = p.peek(2)
     let w3 = p.peek(3)
     if w3.kind in {tkKeyword, tkIdent} and w3.text in ["open", "save", "choose"]:
       # the file to open / save — file dialogs

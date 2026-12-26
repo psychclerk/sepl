@@ -1,7 +1,6 @@
 ## Included after interp.nim: they are mutually recursive.
 include interp
 import sepl/parser
-import std/random
 when defined(windows):
   include sepl/guiexec
 

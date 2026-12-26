@@ -1,7 +1,7 @@
 ## SEPL GUI engine: a Win32 backend mirroring the Python (wx) semantics.
 import winapi
 import sepl/ast
-import std/[tables, strutils, sequtils, math, os, strscans, unicode]
+import std/[tables, strutils, os, unicode]
 
 type NodeBody* = seq[Node]
 
@@ -15,7 +15,7 @@ var gDpiInitDone = false
 
 proc S*(v: int): int =
   ## scale a 96-dpi pixel value to the current DPI
-  int(v.toFloat * gScale + 0.5)
+  int(v.float * gScale + 0.5)
 
 proc ensureDpi*() =
   ## make the process DPI aware and read the system DPI (once)
@@ -118,7 +118,6 @@ var
   gFonts*: seq[HFONT]
   gDefaultFont*: HFONT
   gClassesDone = false
-  gQuitOnEmpty = true
   gCancelCloseFlag* = false
   gLastMenuText* = ""
   gCurrentWindow* = ""
@@ -311,10 +310,6 @@ proc bestSize(w: Widget): (int32, int32) =
     (int32(S(120)), int32(S(24)))
   else:
     (int32(S(100)), int32(S(26)))
-
-proc isExpandKind(kind: string): bool =
-  kind in ["textarea", "listbox", "listview", "tree", "codeeditor",
-           "markdownviewer", "webview", "image", "separator"]
 
 proc layoutPanelRect(lay: Layout, pr: RECT) =
   ## position lay.panel inside parent rect then reflow inside
@@ -920,6 +915,9 @@ proc ensureClasses() =
   let a2 = RegisterClassW(wc)
   when defined(SEPLDBG):
     echo "register atoms: ", a1, " ", a2
+  else:
+    discard a1
+    discard a2
   gClassesDone = true
 
 # ---------------------------------------------------------------- window creation
@@ -1754,9 +1752,9 @@ proc addTab*(tabLayoutName, pageName, label: string): bool =
   tie.mask = UINT(TCIF_TEXT)
   var lab = newWideCString(label)
   tie.pszText = lab
-  let idx = int(SendMessageW(tc, TCM_INSERTITEMW,
-                             WPARAM(SendMessageW(tc, TCM_GETITEMCOUNT, 0, 0)),
-                             LPARAM(cast[int](addr tie))))
+  discard SendMessageW(tc, TCM_INSERTITEMW,
+                       WPARAM(SendMessageW(tc, TCM_GETITEMCOUNT, 0, 0)),
+                       LPARAM(cast[int](addr tie)))
   let nb = gWidgets.getOrDefault(tabLayoutName)
   if nb != nil:
     nb.pages.add(page)
@@ -1950,21 +1948,45 @@ type ModalResult* = object
 
 var gModalDone = false
 var gModalResult = 0
+var gOrigDlgProc: LPARAM = 0
+var gOrigDlgEditProc: LPARAM = 0
 
 proc modalDlgProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
   of WM_COMMAND:
     let id = int(LOWORD(wp))
+    let code = int(HIWORD(wp))
     if id == 1 or id == 2:  # OK / Cancel buttons
       gModalDone = true
       gModalResult = id
+      return 0
+    if id == 100 and code == 2:  # double-click on the choices list = OK
+      gModalDone = true
+      gModalResult = 1
       return 0
   of WM_CLOSE:
     gModalDone = true
     gModalResult = 2
     return 0
   else:
+    if gOrigDlgProc != 0:
+      return CallWindowProcW(gOrigDlgProc, h, msg, wp, lp)
     return DefWindowProcW(h, msg, wp, lp)
+
+proc dlgEditSubProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
+  ## Enter = OK, Esc = Cancel inside the modal input dialog
+  when defined(SEPLDBG):
+    if msg == WM_KEYDOWN: echo "dlgEdit KEYDOWN wp=", int(wp)
+  if msg == WM_KEYDOWN:
+    if int(wp) == 0x0D:
+      gModalDone = true
+      gModalResult = 1
+      return 0
+    if int(wp) == 0x1B:
+      gModalDone = true
+      gModalResult = 2
+      return 0
+  return CallWindowProcW(gOrigDlgEditProc, h, msg, wp, lp)
 
 proc runModal(h: HWND): int =
   gModalDone = false
@@ -1972,13 +1994,13 @@ proc runModal(h: HWND): int =
   discard EnableWindow(GetParent(h), 0)
   discard ShowWindow(h, SW_SHOW)
   discard UpdateWindow(h)
-  discard SetFocus(h)
+  discard SetActiveWindow(h)
+  discard SetForegroundWindow(h)
   var msg: MSG
   while not gModalDone and GetMessageW(addr msg, HWND(0), UINT(0), UINT(0)) > 0:
     discard TranslateMessage(addr msg)
     discard DispatchMessageW(addr msg)
   discard EnableWindow(GetParent(h), 1)
-  discard DestroyWindow(h)
   gModalResult
 
 proc inputDialog*(prompt, title: string, kind: string,
@@ -2002,6 +2024,8 @@ proc inputDialog*(prompt, title: string, kind: string,
   gByHwnd[int(dlg)] = Widget(hwnd: dlg, kind: "panel", name: "__dlg__",
                              fg: -1, bg: BG_DEFAULT)
   gPanelLayout[int(dlg)] = nil
+  gOrigDlgProc = GetWindowLongPtrW(dlg, GWLP_WNDPROC)
+  discard SetWindowLongPtrW(dlg, GWLP_WNDPROC, cast[LPARAM](modalDlgProc))
   if ownerH != 0:
     var orr: RECT
     discard GetWindowRect2(ownerH, addr orr)
@@ -2051,6 +2075,8 @@ proc inputDialog*(prompt, title: string, kind: string,
                              dlg, HMENU(100), inst, nil)
   if inputH != 0:
     discard SendMessageW(inputH, WM_SETFONT, WPARAM(int(ensureFont())), 1)
+    gOrigDlgEditProc = GetWindowLongPtrW(inputH, GWLP_WNDPROC)
+    discard SetWindowLongPtrW(inputH, GWLP_WNDPROC, cast[LPARAM](dlgEditSubProc))
   let by = int32(dlgH) - int32(S(40))
   let okB = CreateWindowExW(0, newWideCString("BUTTON"), newWideCString("OK"),
                             DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP or
@@ -2068,10 +2094,15 @@ proc inputDialog*(prompt, title: string, kind: string,
   if inputH != 0:
     discard SetFocus(inputH)
   let res = runModal(dlg)
+  when defined(SEPLDBG):
+    echo "runModal res=", res
+  # read the text while the dialog (and its edit) still exists
+  let txt = if inputH != 0: hwndText(inputH) else: ""
+  discard DestroyWindow(dlg)
   gByHwnd.del(int(dlg))
   gPanelLayout.del(int(dlg))
-  if res == 1 and inputH != 0:
-    ModalResult(ok: true, text: hwndText(inputH))
+  if res == 1:
+    ModalResult(ok: true, text: txt)
   else:
     ModalResult(ok: false, text: "")
 
