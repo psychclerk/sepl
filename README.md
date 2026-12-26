@@ -682,6 +682,11 @@ say value in agreeBox              # true/false for a checkbox
 say value in volumeSlider          # number for slider/spinner/progressbar
 say value in fruitChoice           # the chosen item
 say selection in colorList         # the selected item in a list
+say text in sections               # the selected tab's title (tab layout)
+say value in sections              # the selected tab's number (from 1)
+say text in fileTable              # the selected row's first column
+say text in dirTree                # the selected tree item's text
+say value in wrapItem              # a checkable menu item's check state
 
 set nameBox text to "type here"
 set okBtn caption to "Go"
@@ -1217,9 +1222,17 @@ destroy ___                             # remove a widget or layout for good
 ### Reading and changing widgets
 
 ```
-text in ___                             # what a box holds
-value in ___                            # checkbox/slider/spinner/progressbar/dropdown
-selection in ___                        # the chosen item in a list
+text in ___                             # what a box holds — also: the caption of
+                                        # a label/button/heading, the statusbar's
+                                        # first field, a tab layout's selected tab
+                                        # title, a list view/tree's selected row,
+                                        # a code editor's full text
+value in ___                            # checkbox true/false, slider/spinner/
+                                        # progressbar number, dropdown text,
+                                        # tab layout's page number (from 1),
+                                        # list/list view/tree's chosen item,
+                                        # a checkable menu item's check state
+selection in ___                        # same as `value in` — the chosen item
 caret line in ___
 caret column in ___
 set ___ text to ___
