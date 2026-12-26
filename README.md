@@ -66,7 +66,7 @@ python sepl.py hello.se
 
 A hello world looks like this:
 
-```
+```sepl
 say "Hello, world!"
 ```
 
@@ -81,7 +81,7 @@ python sepl.py examples/editor.se         # opens the built-in code editor (GUI)
 
 Want a window with a button?
 
-```
+```sepl
 create a window called mainWin
 add a button called helloBtn to mainWin
 set helloBtn caption to "Say hello"
@@ -116,7 +116,7 @@ These few rules explain almost everything:
 
 ## 3. Showing output and asking input
 
-```
+```sepl
 say "Hello"                        # print a line
 say "Important!" in red            # print in color (also: green, blue, yellow,
                                    # cyan, magenta, white, black, gray, and
@@ -138,7 +138,7 @@ prompt is printed without a newline, so the user types on the same line.
 The answer lands in the variable `answer` — or assign it straight to your
 own variable:
 
-```
+```sepl
 ask "What is your name? "
 say "Nice to meet you, " + answer    # What is your name? Sam
                                      # Nice to meet you, Sam
@@ -160,7 +160,7 @@ and falls back to the console otherwise).
 
 ## 4. Making decisions
 
-```
+```sepl
 if age >= 18:
     say "You are an adult"
 otherwise:
@@ -169,7 +169,7 @@ otherwise:
 
 You can chain conditions:
 
-```
+```sepl
 if score > 90:
     say "Grade A"
 otherwise if score > 50:
@@ -185,7 +185,7 @@ Logic words: `and`, `or`, `not`.
 
 ## 5. Repeating things
 
-```
+```sepl
 repeat 5 times:
     say "Hello"
 
@@ -200,7 +200,7 @@ repeat until count == 10:
 
 Loop through a list or dictionary:
 
-```
+```sepl
 for each fruit in fruitList:
     say fruit
 
@@ -217,7 +217,7 @@ Inside any loop:
 
 ## 6. Tasks (functions)
 
-```
+```sepl
 define a task called addNumbers:
     receive firstNumber
     receive secondNumber with default value 0
@@ -229,7 +229,7 @@ total = addNumbers(3, secondNumber = 4)   # named arguments work too
 
 Call a task without using its result:
 
-```
+```sepl
 call addNumbers(3, 4)
 ```
 
@@ -239,7 +239,7 @@ call addNumbers(3, 4)
 
 Lists:
 
-```
+```sepl
 fruitList = ["apple", "banana", "cherry"]
 add "orange" to fruitList
 remove "banana" from fruitList
@@ -256,7 +256,7 @@ clear fruitList                    # remove every item
 
 Dictionaries (key → value pairs):
 
-```
+```sepl
 ageByName = {"Anika": 10, "Rahul": 12}
 add key "Meera" with value 11 to ageByName
 remove key "Anika" from ageByName
@@ -344,10 +344,10 @@ say clock() - startTime + " seconds"    # measure time
 
 Conversions:
 
-```
-convert "42" to number      # 42
-convert 99 to text          # "99"
-convert "true" to boolean   # true
+```sepl
+n = convert "42" to number      # 42
+t = convert 99 to text          # "99"
+b = convert "true" to boolean   # true
 ```
 
 `wait(2)` pauses the program for 2 seconds. `exit` stops the program.
@@ -356,7 +356,7 @@ convert "true" to boolean   # true
 
 ## 10. Files and folders
 
-```
+```sepl
 write "hello" to the file "note.txt"
 append "more" to the file "note.txt"
 noteText = read the file "note.txt"
@@ -395,7 +395,7 @@ Databases follow one consistent pattern: every operation names exactly what
 it acts on — the database, the table, or a record — and every operation that
 returns records can be assigned with `=`.
 
-```
+```sepl
 # Open — either assign the result, or use "as" to name it
 schoolDatabase = open the database "school.db"
 open the database "school.db" as schoolDatabase
@@ -455,7 +455,7 @@ Rules the interpreter enforces:
 
 ## 12. Classes and objects
 
-```
+```sepl
 define a class called Student:
     give it a property called studentName
     give it a property called studentAge
@@ -467,7 +467,7 @@ define a class called Student:
 
 Use it:
 
-```
+```sepl
 create a Student called studentOne
 studentOne.studentName = "Anika"
 say studentOne.greet()               # Hi Anika
@@ -475,7 +475,7 @@ say studentOne.greet()               # Hi Anika
 
 Constructors and inheritance:
 
-```
+```sepl
 define a class called Person:
     give it a property called personName
 
@@ -498,7 +498,7 @@ Split your program into files, or use Python modules:
 
 SEPL module files (a file called `mathematics.se` in the same folder):
 
-```
+```sepl
 define a task called square:
     receive value
     return value * value
@@ -506,14 +506,14 @@ define a task called square:
 
 Use it:
 
-```
+```sepl
 use the mathematics module
 say mathematics.square(6)      # 36
 ```
 
 Python modules:
 
-```
+```sepl
 import math
 say math.sqrt(144)
 
@@ -527,7 +527,7 @@ from math import *             # import everything
 
 ## 14. Errors: try, raise, and error codes
 
-```
+```sepl
 try:
     result = 10 / 0
 if an error occurs:
@@ -592,7 +592,7 @@ way: `python sepl.py myapp.se`. A window opens when you call
 
 ### Windows
 
-```
+```sepl
 create a window called mainWin
 set its title to "My App"
 set its size to 800 by 600
@@ -620,7 +620,7 @@ say minimized in mainWin                # true/false
 
 ### Dialog windows (subwindows)
 
-```
+```sepl
 create a dialog called aboutDlg         # or: create a window called aboutDlg as a dialog
 add a label called aboutLbl to aboutDlg
 set aboutLbl caption to "My App v1.0"
@@ -636,7 +636,7 @@ r = the dialog result                   # after it closes: "ok", "cancel",
 Layouts stack things vertically, lay them out horizontally, use a grid,
 scroll, or make notebook tabs:
 
-```
+```sepl
 create a vertical layout called mainCol in mainWin
 create a horizontal layout called buttonRow in mainCol
 create a grid layout called formGrid in mainCol
@@ -649,7 +649,7 @@ remove a tab called tab1 from sections     # remove one again
 Everything added to a vertical layout stacks top to bottom; a horizontal
 layout places things side by side. Elements can be aligned:
 
-```
+```sepl
 add a button called okBtn to buttonRow aligned right
 ```
 
@@ -658,7 +658,7 @@ add a button called okBtn to buttonRow aligned right
 
 ### Widgets
 
-```
+```sepl
 add a label called greeting to mainCol
 set greeting caption to "Welcome!"
 add a heading saying "Big title" to mainCol
@@ -705,7 +705,7 @@ add a color picker called colorPick to mainCol
 
 Reading and changing widgets:
 
-```
+```sepl
 say text in nameBox                # what the user typed
 say value in agreeBox              # true/false for a checkbox
 say value in volumeSlider          # number for slider/spinner/progressbar
@@ -767,7 +767,7 @@ destroy oldPanel                   # remove a widget or layout for good
 
 ### Menus, toolbar, statusbar
 
-```
+```sepl
 add a menu called fileMenu saying "&File"
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
     say "Open clicked!"
@@ -793,11 +793,11 @@ set statusBar field widths to [-1, 120]
 Naming a menu item (`called saveItem`) lets you change it later. Menu
 items can be **checkable** and can be **enabled/disabled**:
 
-```
+```sepl
 add a checkable menu item called wrapItem saying "Wrap text" to viewMenu:
     if value in wrapItem:
         set statusBar text to "Wrapping on"
-    else:
+    otherwise:
         set statusBar text to "Wrapping off"
 
 set wrapItem checked to true         # put a check mark on it
@@ -811,7 +811,7 @@ set saveItem enabled to true         # back to normal
 Menu items can also be **radio items** — checking one unchecks the others
 in the same menu — and can be removed or renamed while the program runs:
 
-```
+```sepl
 add a radio menu item called smallItem saying "&Small" to viewMenu:
     call setZoom(1)
 add a radio menu item called bigItem saying "&Big" to viewMenu:
@@ -827,7 +827,7 @@ remove the menu item smallItem       # take it out of the menu
 A menu can be shown **as a popup** wherever the mouse is (a context
 menu, typically from a right-click):
 
-```
+```sepl
 when priceList is rightclicked:
     show the menu viewMenu at the mouse
 ```
@@ -842,7 +842,7 @@ Toolbar icons are built in: `"file"`, `"open"`, `"save"`, `"save-as"`,
 Menu items built in a loop (a Recent-files list, for example) can read
 which item was clicked with `the menu item text`:
 
-```
+```sepl
 for each r in recents:
     add a menu item saying r to recentsMenu:
         openTheFile(the menu item text)
@@ -852,7 +852,7 @@ for each r in recents:
 
 Use `when ... is ...:` with any event word:
 
-```
+```sepl
 when okBtn is clicked:
     say "Clicked!"
 
@@ -863,21 +863,37 @@ when agreeBox is changed:
     say value in agreeBox
 
 when nameBox is focused:
+    pass
 when nameBox is unfocused:
+    pass
 when okBtn is doubleclicked:
+    pass
 when nameBox is keypressed:
+    pass
 when okBtn is hovered:              # the mouse enters the control
+    pass
 when okBtn is unhovered:            # the mouse leaves it
+    pass
 when mainWin is resized:
+    pass
 when mainWin is closed:             # runs before the window closes
+    pass
 when mainWin is rightclicked:       # right button; widgets too
+    pass
 when mainWin is activated:          # window became the active one
+    pass
 when mainWin is deactivated:        # window lost the active state
+    pass
 when mainWin is minimized:          # window was minimized
+    pass
 when mainWin is restored:           # window came back
+    pass
 when categoryTree is expanded:      # a tree branch was opened
+    pass
 when categoryTree is collapsed:     # a tree branch was closed
+    pass
 when the app is idle:               # runs whenever nothing else happens
+    pass
 when files are dropped on mainWin:  # user dragged files onto the window
     for each f in the dropped files:
         say f
@@ -886,7 +902,7 @@ when files are dropped on mainWin:  # user dragged files onto the window
 `bind X to event:` is a shorthand for `when X is event:` — both do the
 same thing:
 
-```
+```sepl
 bind okBtn to clicked:
     say "Clicked via bind!"
 ```
@@ -894,7 +910,7 @@ bind okBtn to clicked:
 For code editors there are also `textchanged` (fires after the user stops
 typing) and `caretmoved` (fires when the cursor moves):
 
-```
+```sepl
 when myEditor is caretmoved:
     say caret line in myEditor
     say caret column in myEditor
@@ -908,7 +924,7 @@ like in any professional application.
 
 ### Timers
 
-```
+```sepl
 after 500 milliseconds:               # run once, half a second from now
     say "time is up"                  # (also: seconds, minutes)
 
@@ -920,7 +936,7 @@ stop the timer ticker                 # stop it (name is required for `every`)
 
 ### Dialogs and message boxes
 
-```
+```sepl
 name = ask a question saying "What is your name?"
 answer = ask ok cancel saying "Continue?"
 answer = ask yes no cancel saying "Save changes?"
@@ -948,7 +964,7 @@ The `ask yes no cancel` dialogs return `"yes"`, `"no"` or `"cancel"`.
 A full programming editor (Scintilla) with line numbers, code folding,
 and syntax highlighting:
 
-```
+```sepl
 add a code editor called codeBox to mainCol
 set codeBox theme to "monokai"        # light, dark, monokai, qbasic
 set codeBox language to "python"      # sepl, python, plaintext, markdown
@@ -967,7 +983,7 @@ select all in codeBox
 
 ### The markdown viewer and web view
 
-```
+```sepl
 add a markdown viewer called docView to mainCol
 set docView text to "# Hello — this **renders**."
 add a web view called webView to mainCol
@@ -993,7 +1009,7 @@ interpreter, so everything works the same.
 
 You can also run other programs from your code:
 
-```
+```sepl
 call runProgram("tools/helper.se")    # run another SEPL file
 call runJIT("examples/bench.se")      # run another file with the JIT
 call runProgramNewCli("tools/helper.se")   # run in a new terminal window (Windows)
@@ -1065,6 +1081,22 @@ Notes:
 | `examples/images.se` | Demonstrates the image widget: loading, swapping, aligning |
 | `examples/example.se` | A complete feature demo — every language and GUI feature in one program |
 | `examples/bench.se` | A speed benchmark; prints the total time |
+
+### Running the tests
+
+```
+pip install pytest
+python -m pytest tests -v          # the pytest suite (language, stdlib,
+                                   # GUI, events, widgets, calculator,
+                                   # examples, README blocks, CLI and JIT)
+python tools/test_harness.py       # everything above plus a per-example
+                                   # parse check, in one copy-pasteable
+                                   # report between BEGIN/END REPORT marks
+```
+
+The GUI tests need a display (wxPython); on a headless Linux box run
+`xvfb-run python -m pytest tests`. They skip themselves when no display
+is available.
 
 Try the editor — it is a real application built with SEPL:
 

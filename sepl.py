@@ -598,6 +598,12 @@ class DictGet(Node):
 
 
 @dataclass
+class IndexGet(Node):
+    target: Node
+    index: Node
+
+
+@dataclass
 class DictRemove(Node):
     key: Node
     dict_var: str
@@ -3282,14 +3288,23 @@ class Parser:
 
     def parse_postfix(self) -> Node:
         expr = self.parse_primary()
-        while self.peek().type == "PUNCT" and self.peek().value == ".":
-            self.advance()
-            attr = self.expect_name().value
-            if self.peek().type == "OP" and self.peek().value == "(":
-                args, kwargs = self._parse_call_arguments()
-                expr = MethodCall(expr.line, expr, attr, args, kwargs=kwargs)
+        while True:
+            if self.peek().type == "PUNCT" and self.peek().value == ".":
+                self.advance()
+                attr = self.expect_name().value
+                if self.peek().type == "OP" and self.peek().value == "(":
+                    args, kwargs = self._parse_call_arguments()
+                    expr = MethodCall(expr.line, expr, attr, args,
+                                      kwargs=kwargs)
+                else:
+                    expr = AttributeAccess(expr.line, expr, attr)
+            elif self.peek().type == "PUNCT" and self.peek().value == "[":
+                self.advance()
+                index = self.parse_expression()
+                self.expect("PUNCT", "]")
+                expr = IndexGet(expr.line, expr, index)
             else:
-                expr = AttributeAccess(expr.line, expr, attr)
+                break
         return expr
 
     def parse_primary(self) -> Node:
@@ -3568,6 +3583,8 @@ class Parser:
             return OpenDatabase(line, path, var)
         if tok.type == "KEYWORD" and tok.value == "find":
             return self.parse_find()
+        if tok.type == "KEYWORD" and tok.value == "query":
+            return self.parse_query_statement()
         if (tok.type == "KEYWORD" and tok.value == "keys"
                 and self.peek(1).type == "KEYWORD" and self.peek(1).value == "of"):
             self.advance()
@@ -4291,9 +4308,13 @@ class Interpreter:
                 wv = int(self.eval(w, env))
                 hv = int(self.eval(h, env))
                 if node.prop == "minsize":
-                    win.SetSizeHints(wv, hv)
+                    cur_max = win.GetMaxSize()
+                    win.SetSizeHints(wx.Size(wv, hv),
+                                     wx.Size(cur_max.x, cur_max.y))
                 else:
-                    win.SetSizeHints(wx.DefaultSize, wx.Size(wv, hv))
+                    cur_min = win.GetMinSize()
+                    win.SetSizeHints(wx.Size(cur_min.x, cur_min.y),
+                                     wx.Size(wv, hv))
         elif isinstance(node, CenterWindow):
             self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
@@ -5955,19 +5976,8 @@ class Interpreter:
             )
             conn.commit()
         elif isinstance(node, ParameterisedQuery):
-            conn = self._get_db(node.database, env)
-            sql = self._to_text(self.eval(node.sql, env))
-            params = [self.eval(p, env) for p in node.params]
-            try:
-                cur = conn.execute(sql, params)
-                conn.commit()
-                if cur.description:
-                    cols = [d[0] for d in cur.description]
-                    env["queryResult"] = [dict(zip(cols, r)) for r in cur.fetchall()]
-                else:
-                    env["queryResult"] = []
-            except sqlite3.Error as e:
-                raise SEPLRuntimeError(f"Database error: {e}", node.line)
+            rows = self._run_parameterised_query(node, env)
+            env["queryResult"] = rows
         elif isinstance(node, FindAll):
             conn = self._get_db(node.database, env)
             cur = conn.execute(f"SELECT * FROM {_safe_ident(node.table, node.line)}")
@@ -6042,6 +6052,21 @@ class Interpreter:
         if name in env and isinstance(env[name], sqlite3.Connection):
             return env[name]
         raise SEPLRuntimeError(f"Database '{name}' is not open")
+
+    def _run_parameterised_query(self, node: ParameterisedQuery,
+                                 env: Dict[str, Any]) -> List[Dict[str, Any]]:
+        conn = self._get_db(node.database, env)
+        sql = self._to_text(self.eval(node.sql, env))
+        params = [self.eval(p, env) for p in node.params]
+        try:
+            cur = conn.execute(sql, params)
+            conn.commit()
+            if cur.description:
+                cols = [d[0] for d in cur.description]
+                return [dict(zip(cols, r)) for r in cur.fetchall()]
+            return []
+        except sqlite3.Error as e:
+            raise SEPLRuntimeError(f"Database error: {e}", node.line)
 
     def _find_records(self, node: FindRecords, env: Dict[str, Any]) -> List[Dict[str, Any]]:
         conn = self._get_db(node.database, env)
@@ -7053,6 +7078,23 @@ class Interpreter:
         if isinstance(node, ListCount):
             lst = self.eval(node.target, env)
             return len(lst)
+        if isinstance(node, IndexGet):
+            base = self.eval(node.target, env)
+            idx = self.eval(node.index, env)
+            if isinstance(base, dict):
+                if idx not in base:
+                    raise SEPLRuntimeError(
+                        f"Key '{idx}' not found in dictionary", node.line)
+                return base[idx]
+            if isinstance(base, list):
+                i = int(idx)
+                if i < 0 or i >= len(base):
+                    raise SEPLRuntimeError(
+                        f"Index {i + 1} is out of range "
+                        f"({len(base)} items)", node.line)
+                return base[i]
+            raise SEPLRuntimeError(
+                "Only lists and dictionaries support [index]", node.line)
         if isinstance(node, DictGet):
             key = self.eval(node.key, env)
             d = env[node.dict_var]
@@ -7528,6 +7570,10 @@ class Interpreter:
             return [dict(zip(cols, r)) for r in rows]
         if isinstance(node, FindRecords):
             return self._find_records(node, env)
+        if isinstance(node, ParameterisedQuery):
+            rows = self._run_parameterised_query(node, env)
+            env["queryResult"] = rows
+            return rows
         if isinstance(node, Ask):
             return self._perform_ask(node, env)
         raise SEPLRuntimeError(
