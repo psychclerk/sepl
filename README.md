@@ -350,7 +350,7 @@ convert 99 to text          # "99"
 convert "true" to boolean   # true
 ```
 
-`wait 2` pauses the program for 2 seconds. `exit` stops the program.
+`wait(2)` pauses the program for 2 seconds. `exit` stops the program.
 
 ---
 
@@ -688,9 +688,9 @@ set logoPic image to "logo.png"
 add an image saying "banner.png" to mainCol
 scale the image logoPic to 64 by 32     # resize the shown picture
 add a separator to mainCol
-add a radio button called sizeOption to mainCol
+add a radio button called sizeOption saying "Small" to mainCol
                                         # radio buttons in the same window
-add a radio button called sizeOption2 to mainCol
+add a radio button called sizeOption2 saying "Big" to mainCol
                                         # form a group: picking one deselects
                                         # the others; `value in` is true/false
 add a three state checkbox called maybeBox to mainCol
@@ -1333,7 +1333,8 @@ add a code editor called ___ to ___
 add a markdown viewer called ___ to ___
 add a web view called ___ to ___
 add a separator to ___
-add a radio button called ___ to ___    # same-window radios form a group
+add a radio button called ___ saying "___" to ___   # same-window radios
+                                                    # form a group
 add a three state checkbox called ___ to ___   # value can be "unknown"
 add a date picker called ___ to ___     # value in: "YYYY-MM-DD"
 add a font picker called ___ to ___     # value in: the font's name

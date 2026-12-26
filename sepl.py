@@ -2339,10 +2339,14 @@ class Parser:
             if self.match_keyword("a", "radio", "button", "called"):
                 self.consume_keyword("a", "radio", "button", "called")
                 name = self.expect_name().value
+                label = None
+                if self.match_keyword("saying"):
+                    self.consume_keyword("saying")
+                    label = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "radiobutton", name,
-                                                   target))
+                                                   target, label))
             if self.match_keyword("a", "three", "state", "checkbox", "called"):
                 self.consume_keyword("a", "three", "state", "checkbox",
                                      "called")
@@ -4303,7 +4307,12 @@ class Interpreter:
                             "'create a dialog called ...' to show it modally",
                             node.line
                         )
-                    self.modal_result = win.ShowModal()
+                    code = win.ShowModal()
+                    codes = {int(wx.ID_OK): "ok",
+                             int(wx.ID_CANCEL): "cancel",
+                             int(wx.ID_YES): "yes",
+                             int(wx.ID_NO): "no"}
+                    self.modal_result = codes.get(int(code), "cancel")
                     if self._window_alive(win) \
                             and not win.IsBeingDeleted() \
                             and not getattr(self, "_close_was_vetoed", False):
@@ -4673,7 +4682,22 @@ class Interpreter:
                         pass
                 self.widgets[new_name] = w
             elif node.control_type == "button":
-                w = wx.Button(container, label=new_name)
+                btn_id = wx.ID_ANY
+                try:
+                    top = container.GetTopLevelParent()
+                    nl = (new_name or "").lower()
+                    if isinstance(top, wx.Dialog):
+                        if "cancel" in nl:
+                            btn_id = wx.ID_CANCEL
+                        elif "yes" in nl:
+                            btn_id = wx.ID_YES
+                        elif nl in ("no", "nobtn") or nl.endswith("nobtn"):
+                            btn_id = wx.ID_NO
+                        elif "ok" in nl or "apply" in nl:
+                            btn_id = wx.ID_OK
+                except Exception:
+                    btn_id = wx.ID_ANY
+                w = wx.Button(container, btn_id, label=new_name)
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "label":
@@ -5091,8 +5115,9 @@ class Interpreter:
                     widget.SetValue(bool(val))
                 elif wtype == "datepicker":
                     txt = str(val)
-                    parts = txt.split("-")
-                    if len(parts) == 3:
+                    if isinstance(widget, wx.TextCtrl):
+                        widget.SetValue(txt)
+                    elif len(txt.split("-")) == 3:
                         d = wx.DateTime()
                         d.ParseFormat(txt, "%Y-%m-%d")
                         widget.SetValue(d)
@@ -6414,8 +6439,10 @@ class Interpreter:
             if wtype == "spinner":
                 widget.Bind(wx.EVT_SPINCTRL, handler)
                 widget.Bind(wx.EVT_TEXT, handler)
-            elif wtype == "checkbox":
+            elif wtype in ("checkbox", "tristate"):
                 widget.Bind(wx.EVT_CHECKBOX, handler)
+            elif wtype == "radiobutton":
+                widget.Bind(wx.EVT_RADIOBUTTON, handler)
             elif wtype == "dropdown":
                 widget.Bind(wx.EVT_COMBOBOX, handler)
             elif wtype == "listbox":
@@ -6479,6 +6506,7 @@ class Interpreter:
                 "keypressed": wx.EVT_KEY_DOWN,
                 "textchanged": wx.EVT_TEXT,
                 "hover": wx.EVT_ENTER_WINDOW,
+                "hovered": wx.EVT_ENTER_WINDOW,
                 "unhovered": wx.EVT_LEAVE_WINDOW,
                 "resized": wx.EVT_SIZE,
                 "rightclicked": wx.EVT_CONTEXT_MENU,
