@@ -687,6 +687,8 @@ show greeting
 add a menu called fileMenu saying "&File"
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
     say "Open clicked!"
+add a menu item called saveItem saying "&Save" to fileMenu:
+    call doSave()
 add a submenu called recentsMenu saying "&Recent files" to fileMenu
 add a menu separator to fileMenu
 clear the menu recentsMenu          # remove the items (e.g. before rebuilding)
@@ -700,6 +702,27 @@ add a statusbar called statusBar on mainWin with 2 fields
 set statusBar text to "Ready"
 set statusBar text to "Saved!" in field 2
 ```
+
+Naming a menu item (`called saveItem`) lets you change it later. Menu
+items can be **checkable** and can be **enabled/disabled**:
+
+```
+add a checkable menu item called wrapItem saying "Wrap text" to viewMenu:
+    if value in wrapItem:
+        set statusBar text to "Wrapping on"
+    else:
+        set statusBar text to "Wrapping off"
+
+set wrapItem checked to true         # put a check mark on it
+set wrapItem checked to false        # remove it
+say value in wrapItem                # true/false — the check state
+
+set saveItem enabled to false        # grey it out (clicks do nothing)
+set saveItem enabled to true         # back to normal
+```
+
+A checkable item's check mark is toggled **before** its handler runs, so
+inside the handler `value in wrapItem` is already the new state.
 
 The `&` marks the Alt-shortcut letter (`&File` shows as "File" with Alt+F).
 Toolbar icons are built in: `"file"`, `"open"`, `"save"`, `"save-as"`,
@@ -1210,10 +1233,17 @@ add a menu item saying "___" to ___:      # what to do goes on the next line
       ___
 add a menu item saying "___" with shortcut "___" to ___:
       ___
+add a menu item called ___ saying "___" to ___:   # named: change it later
+      ___
+add a checkable menu item called ___ saying "___" to ___:
+      ___                               # the check mark is already toggled
 add a submenu called ___ saying "___" to ___
 add a menu separator to ___
 clear the menu ___
 the menu item text                      # inside a menu handler: what was clicked
+set ___ checked to ___                  # check/uncheck a named checkable item
+set ___ enabled to ___                  # enable/disable a named menu item
+value in ___                            # the check state of a checkable item
 
 add a toolbar called ___ on ___
 add a tool called ___ saying "___" with icon "___" to ___:

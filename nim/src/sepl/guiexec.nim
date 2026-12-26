@@ -196,6 +196,21 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       echo "guiexec SetControlPropStmt control=", ctl, " prop=", s.prop
     let v = interp.eval(s.value, env)
     case s.prop
+    of "checked", "enabled":
+      # named menu items (no widget with that name)
+      var miName = ctl
+      if not gui.isMenuItem(miName):
+        try:
+          let rv = interp.lookupVar(s.control, env, node.line)
+          if rv.kind == vkStr and gui.isMenuItem(rv.s): miName = rv.s
+        except CatchableError: discard
+      if gui.isMenuItem(miName):
+        if not gui.setMenuItemProp(miName, s.prop, truthy(v)):
+          raise seplError("Menu item '" & miName & "' not found", node.line)
+        return true
+      raise seplError("Control '" & s.control &
+                      "' is not a menu item (checked/enabled only work on " &
+                      "named menu items)", node.line)
     of "width", "height":
       if not gui.setControlProp(ctl, s.prop, "", valToInt(v)):
         if not gui.setLayoutProp(ctl, s.prop, valToInt(v)):
@@ -240,13 +255,26 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       if not gui.addSubmenu(g.c, g.a, g.b):
         raise seplError("No menu called '" & g.c & "'", node.line)
     of "menuitem":
-      if not gui.addMenuItemHandler(g.b, g.a, g.c, g.body):
+      # a=label, b=menu, c=shortcut, extra=[name, "checkable"?]
+      var miName = ""
+      var checkable = false
+      if g.extra.len > 0 and g.extra[0] != nil:
+        try:
+          miName = toText(interp.eval(g.extra[0], env))
+        except CatchableError: discard
+      if g.extra.len > 1 and g.extra[1] != nil:
+        try:
+          checkable = toText(interp.eval(g.extra[1], env)) == "checkable"
+        except CatchableError: discard
+      if not gui.addMenuItemEx(resolveTargetName(interp, env, g.b), miName,
+                               g.a, g.c, checkable, g.body):
         raise seplError("No menu called '" & g.b & "'", node.line)
     of "menuseparator":
       if not gui.addMenuSeparator(g.a):
         raise seplError("No menu called '" & g.a & "'", node.line)
     of "menuclear":
-      discard
+      if not gui.clearMenuItems(resolveTargetName(interp, env, g.a)):
+        raise seplError("No menu called '" & g.a & "'", node.line)
     of "msgbox":
       let msg = evalStr(interp, g.extra[0], env)
       discard gui.msgBox(msg, g.a)
