@@ -603,6 +603,19 @@ maximize the window mainWin            # also: minimize the window, restore the 
 hide the window mainWin                # show it again with: show mainWin
 show mainWin                            # windows start hidden
 run the event loop                      # keeps the app open
+
+set its icon to "app.ico"               # window/taskbar icon
+set its opacity to 200                  # 0 (invisible) to 255 (solid)
+set its resizable to false              # lock the window size
+set its on top to true                  # keep it above other windows
+set its fullscreen to true              # full screen (and back with false)
+set its min size to 300 by 300          # smallest allowed size
+set its max size to 600 by 600          # largest allowed size
+
+say position in mainWin                 # left, top (a list of 2 numbers)
+say size in mainWin                     # width, height (a list of 2 numbers)
+say maximized in mainWin                # true/false
+say minimized in mainWin                # true/false
 ```
 
 ### Dialog windows (subwindows)
@@ -614,6 +627,8 @@ set aboutLbl caption to "My App v1.0"
 show aboutDlg as a dialog               # waits until the dialog is closed
                                         # (works inside a `when` handler too)
 close the window aboutDlg               # inside the dialog: closes it and returns
+r = the dialog result                   # after it closes: "ok", "cancel",
+                                        # "yes" or "no" (from any buttons used)
 ```
 
 ### Layouts (arranging things)
@@ -671,7 +686,21 @@ add a leaf saying "Apple" to fruitsBranch
 add an image called logoPic to mainCol
 set logoPic image to "logo.png"
 add an image saying "banner.png" to mainCol
+scale the image logoPic to 64 by 32     # resize the shown picture
 add a separator to mainCol
+add a radio button called sizeOption to mainCol
+                                        # radio buttons in the same window
+add a radio button called sizeOption2 to mainCol
+                                        # form a group: picking one deselects
+                                        # the others; `value in` is true/false
+add a three state checkbox called maybeBox to mainCol
+                                        # value can also be "unknown"
+add a date picker called dueDate to mainCol
+                                        # value in: "YYYY-MM-DD"
+add a font picker called fontPick to mainCol
+                                        # value in: the chosen font's name
+add a color picker called colorPick to mainCol
+                                        # value in: "#RRGGBB"
 ```
 
 Reading and changing widgets:
@@ -687,6 +716,16 @@ say value in sections              # the selected tab's number (from 1)
 say text in fileTable              # the selected row's first column
 say text in dirTree                # the selected tree item's text
 say value in wrapItem              # a checkable menu item's check state
+say item count in colorList        # how many items a list/dropdown/list view has
+say selected row in fileTable      # the whole selected row as a list of columns
+say selected number in fileTable   # the selected row's number (from 1)
+say field 2 of statusBar           # a statusbar field's text
+say scroll in scrollArea           # a scrollable layout's scroll position
+say the clipboard                  # text another program copied
+copy "hello" to the clipboard      # put text on the clipboard
+say the mouse position             # left, top of the mouse (a list of 2 numbers)
+say position in okBtn              # a widget's left, top
+say size in okBtn                  # a widget's width, height
 
 set nameBox text to "type here"
 set okBtn caption to "Go"
@@ -704,6 +743,23 @@ hide greeting                      # also works on layouts and windows
 set okBtn enabled to false         # grey it out; enable again with `true`
 set totalBox editable to false     # read-only: user cannot type in it, but
                                    # `set totalBox text to` still works
+set okBtn tooltip to "Saves the file"
+                                   # hover text; menu items and toolbar
+                                   # tools take tooltips too
+set colorList value to 2           # select row 2 of a list view (from 1)
+set fileTable row 1 to ["Milk", "2.50"]
+                                   # replace a list view row's columns
+remove row 2 from colorList        # remove one row/item from a list,
+                                   # dropdown or list view
+insert "Cyan" into colorList at 1  # insert an item at a position
+sort fileTable by column 2         # sort a list view by a column
+set the scroll of scrollArea to 0 by 100
+                                   # scroll a scrollable layout (x by y)
+move to the next control in mainWin
+move to the previous control in mainWin
+                                   # keyboard focus navigation (like Tab)
+show the busy cursor               # hourglass while working
+show the normal cursor             # back to normal
 focus nameBox                      # give it the keyboard focus
 destroy oldPanel                   # remove a widget or layout for good
                                    # (windows use `close the window` instead)
@@ -729,6 +785,9 @@ add a separator to mainToolbar
 add a statusbar called statusBar on mainWin with 2 fields
 set statusBar text to "Ready"
 set statusBar text to "Saved!" in field 2
+say field 2 of statusBar             # read one field back
+set statusBar field widths to [-1, 120]
+                                     # pixel widths; -1 fills the rest
 ```
 
 Naming a menu item (`called saveItem`) lets you change it later. Menu
@@ -747,6 +806,30 @@ say value in wrapItem                # true/false — the check state
 
 set saveItem enabled to false        # grey it out (clicks do nothing)
 set saveItem enabled to true         # back to normal
+```
+
+Menu items can also be **radio items** — checking one unchecks the others
+in the same menu — and can be removed or renamed while the program runs:
+
+```
+add a radio menu item called smallItem saying "&Small" to viewMenu:
+    call setZoom(1)
+add a radio menu item called bigItem saying "&Big" to viewMenu:
+    call setZoom(2)
+
+set smallItem value to true          # select it (the others deselect)
+say value in smallItem               # true/false
+set smallItem text to "S&mall icons" # rename it
+set smallItem tooltip to "Use small icons"
+remove the menu item smallItem       # take it out of the menu
+```
+
+A menu can be shown **as a popup** wherever the mouse is (a context
+menu, typically from a right-click):
+
+```
+when priceList is rightclicked:
+    show the menu viewMenu at the mouse
 ```
 
 A checkable item's check mark is toggled **before** its handler runs, so
@@ -787,6 +870,17 @@ when okBtn is hovered:              # the mouse enters the control
 when okBtn is unhovered:            # the mouse leaves it
 when mainWin is resized:
 when mainWin is closed:             # runs before the window closes
+when mainWin is rightclicked:       # right button; widgets too
+when mainWin is activated:          # window became the active one
+when mainWin is deactivated:        # window lost the active state
+when mainWin is minimized:          # window was minimized
+when mainWin is restored:           # window came back
+when categoryTree is expanded:      # a tree branch was opened
+when categoryTree is collapsed:     # a tree branch was closed
+when the app is idle:               # runs whenever nothing else happens
+when files are dropped on mainWin:  # user dragged files onto the window
+    for each f in the dropped files:
+        say f
 ```
 
 `bind X to event:` is a shorthand for `when X is event:` — both do the
@@ -811,6 +905,18 @@ like in any professional application.
 
 `run the event loop` can name the window to show:
 `run the event loop for mainWin`.
+
+### Timers
+
+```
+after 500 milliseconds:               # run once, half a second from now
+    say "time is up"                  # (also: seconds, minutes)
+
+every 2 seconds called ticker:        # run again and again until stopped
+    say "tick"
+
+stop the timer ticker                 # stop it (name is required for `every`)
+```
 
 ### Dialogs and message boxes
 
@@ -1175,10 +1281,22 @@ show ___                                # windows start hidden
 close the window ___
 run the event loop                      # keep the app open
 run the event loop for ___              # or name the window to run
+set its icon to "___"                   # window/taskbar icon
+set its opacity to ___                  # 0 (invisible) to 255 (solid)
+set its resizable to ___                # lock the window size with false
+set its on top to ___                   # keep it above other windows
+set its fullscreen to ___               # full screen and back
+set its min size to ___ by ___
+set its max size to ___ by ___
+position in ___                         # left, top (a list of 2 numbers)
+size in ___                             # width, height (a list of 2 numbers)
+maximized in ___                        # true/false
+minimized in ___                        # true/false
 
 create a dialog called ___              # a subwindow shown modally
 set its title to "___"
 show ___ as a dialog                    # waits until it is closed
+the dialog result                       # "ok", "cancel", "yes" or "no"
 
 create a vertical layout called ___ in ___
 create a horizontal layout called ___ in ___
@@ -1187,6 +1305,8 @@ create a scrollable layout called ___ in ___
 create a tab layout called ___ in ___
 add a tab called ___ saying "___" to ___
 remove a tab called ___ from ___
+set the scroll of ___ to ___ by ___     # scroll a scrollable layout
+scroll in ___                           # its scroll position (x, y)
 ```
 
 ### Widgets
@@ -1213,11 +1333,24 @@ add a code editor called ___ to ___
 add a markdown viewer called ___ to ___
 add a web view called ___ to ___
 add a separator to ___
+add a radio button called ___ to ___    # same-window radios form a group
+add a three state checkbox called ___ to ___   # value can be "unknown"
+add a date picker called ___ to ___     # value in: "YYYY-MM-DD"
+add a font picker called ___ to ___     # value in: the font's name
+add a color picker called ___ to ___    # value in: "#RRGGBB"
 add ___ to ___ aligned left | right | center | top | bottom  # pick one
 
 hide ___                                # widgets and layouts; windows too
 show ___                                # make it visible again
 focus ___                               # keyboard focus
+set ___ tooltip to "___"                # hover text
+move to the next control in ___         # keyboard focus navigation
+move to the previous control in ___
+show the busy cursor                    # hourglass; back with:
+show the normal cursor
+scale the image ___ to ___ by ___       # resize a picture widget
+copy "___" to the clipboard             # and read it back with `the clipboard`
+the mouse position                      # left, top of the mouse
 destroy ___                             # remove a widget or layout for good
 ```
 
@@ -1233,8 +1366,19 @@ value in ___                            # checkbox true/false, slider/spinner/
                                         # progressbar number, dropdown text,
                                         # tab layout's page number (from 1),
                                         # list/list view/tree's chosen item,
-                                        # a checkable menu item's check state
+                                        # a checkable or radio menu item's state,
+                                        # radio button true/false, three state
+                                        # checkbox true/false/"unknown",
+                                        # date picker "YYYY-MM-DD", font picker
+                                        # font name, color picker "#RRGGBB"
 selection in ___                        # same as `value in` — the chosen item
+item count in ___                       # list/dropdown/list view item count
+selected row in ___                     # list view's whole row as a list
+selected number in ___                  # the selected row's number (from 1)
+field ___ of ___                        # a statusbar field's text
+position in ___                         # a widget's left, top
+size in ___                             # a widget's width, height
+the clipboard                           # text on the clipboard
 caret line in ___
 caret column in ___
 set ___ text to ___
@@ -1244,14 +1388,21 @@ set ___ text to ___ aligned right               # set it and align in one go
 set ___ caption to "___"
 set ___ value to ___
 set ___ items to [ ___, ___ ]
+set ___ value to ___                    # on a list view: selects that row
+set ___ row ___ to [ ___, ___ ]         # replace a list view row's columns
+remove row ___ from ___                 # remove one row/item
+insert "___" into ___ at ___            # insert an item at a position
+sort ___ by column ___                  # sort a list view by a column
 set ___ title to "___"                  # the current tab's caption
 set ___ font to "___" size ___ bold italic   # bold and italic are optional
 set ___ background to "___"
 set ___ color to "___"                  # the text color
 set ___ enabled to ___                  # grey out / re-enable any widget
 set ___ editable to ___                 # read-only text box/area (false = no typing)
+set ___ tooltip to "___"
 set ___ theme to "light" | "dark" | "monokai" | "qbasic"
 set ___ language to "sepl" | "python" | "plaintext" | "markdown"
+set the scroll of ___ to ___ by ___
 go to line ___ in ___
 select from ___ to ___ in ___           # highlight a character range
 undo in ___ | redo in ___ | cut in ___ | copy in ___ | paste in ___ | select all in ___
@@ -1271,12 +1422,26 @@ when ___ is doubleclicked:
 when ___ is keypressed:
 when ___ is hovered:                    | when ___ is unhovered:
 when ___ is resized:
+when ___ is rightclicked:               # right button; windows and widgets
+when ___ is activated:                  | when ___ is deactivated:
+when ___ is minimized:                  | when ___ is restored:
+when ___ is expanded:                   | when ___ is collapsed:   # trees
+when the app is idle:
+when files are dropped on ___:          # drag & drop; read `the dropped files`
+      for each f in the dropped files:
+            ___
 when ___ is closed:                     # windows; use `cancel the close` to stay open
 when ___ is textchanged:                # code editors, after typing pauses
 when ___ is caretmoved:                 # code editors, when the cursor moves
 bind ___ to clicked:                    # shorthand for `when ___ is clicked:`
       ___
 cancel the close
+
+after ___ milliseconds:                 # also: seconds, minutes; runs once
+      ___
+every ___ seconds called ___:           # also: milliseconds, minutes; repeats
+      ___
+stop the timer ___                      # stop a named `every` timer
 ```
 
 ### Menus, toolbar and statusbar
@@ -1291,22 +1456,32 @@ add a menu item called ___ saying "___" to ___:   # named: change it later
       ___
 add a checkable menu item called ___ saying "___" to ___:
       ___                               # the check mark is already toggled
+add a radio menu item called ___ saying "___" to ___:
+      ___                               # checking one unchecks the others
 add a submenu called ___ saying "___" to ___
 add a menu separator to ___
 clear the menu ___
+remove the menu item ___                # take one item out
+show the menu ___ at the mouse          # popup (context) menu
 the menu item text                      # inside a menu handler: what was clicked
 set ___ checked to ___                  # check/uncheck a named checkable item
+set ___ value to ___                    # same as `checked` for menu items
 set ___ enabled to ___                  # enable/disable a named menu item
+set ___ text to "___"                   # rename a named menu item
+set ___ tooltip to "___"                # hover text for a menu item
 value in ___                            # the check state of a checkable item
 
 add a toolbar called ___ on ___
 add a tool called ___ saying "___" with icon "___" to ___:
       ___
 add a separator to ___
+set ___ tooltip to "___"                # hover text for a toolbar tool
 
 add a statusbar called ___ on ___ with ___ fields
 set ___ text to "___"
 set ___ text to "___" in field ___
+field ___ of ___                       # read one field back
+set ___ field widths to [ ___, ___ ]   # pixel widths; -1 fills the rest
 ```
 
 ### Dialogs and message boxes
@@ -1332,6 +1507,8 @@ show an error saying "___"
 
 show ___ as a dialog                    # your own dialog window, made with
                                         # `create a dialog called ___`
+the dialog result                       # after it closes: "ok", "cancel",
+                                        # "yes" or "no"
 ```
 
 Happy coding!
