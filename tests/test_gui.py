@@ -191,11 +191,13 @@ def test_date_picker_value():
 
 def test_images_and_scaling():
     import os
-    images = os.path.join(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))), "examples", "images")
+    from pathlib import Path
+    images = Path(os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "examples", "images"))
+    logo = (images / "logo.png").as_posix()
     interp, _ = run_ok(
         'create a window called w\nadd an image called pic to w\n'
-        f'set pic image to "{images}/logo.png"\n'
+        f'set pic image to "{logo}"\n'
         "scale the image pic to 32 by 32\nshow w\nrun the event loop")
     bmp = interp.widgets["pic"].GetBitmap()
     assert bmp.IsOk()

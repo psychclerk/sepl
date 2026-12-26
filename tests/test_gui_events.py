@@ -64,14 +64,17 @@ def test_changed_handlers():
 def test_list_selection_handler():
     interp, _ = run_ok(
         'create a window called w\nadd a list called lb to w\n'
-        'set lb items to ["a", "b", "c"]\npicked = ""\n'
+        'set lb items to ["a", "b", "c"]\nset lb value to "b"\n'
+        'picked = ""\n'
         "when lb is changed:\n    picked = selection in lb\n"
         "show w\nrun the event loop")
     lb = interp.widgets["lb"]
     event = wx.CommandEvent(wx.EVT_LISTBOX.typeId, lb.GetId())
     event.SetEventObject(lb)
+    event.SetString("b")
+    event.SetInt(1)
     lb.ProcessEvent(event)
-    assert interp.globals.get("picked") in ("a", "b", "c")
+    assert interp.globals.get("picked") == "b"
 
 
 def test_window_events_bind_cleanly():
