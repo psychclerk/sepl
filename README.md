@@ -1561,8 +1561,9 @@ python sepl.py --ide
 
 - The **Components Browser** on the left lists every statement as a
   component, grouped by category (Program, Output, Input, Files,
-  Variables, Logic, Tasks, Controls, Layouts, Events, Menus). The
-  panes are separated by draggable splitter sashes.
+  Variables, Logic, Tasks, Controls, Layouts, Menus, Events, Timers,
+  Reads, Database). The panes are separated by draggable splitter
+  sashes.
 - Double-click a component (or use **Insert before** / **Insert after**
   on the toolbar) to add a step. The program appears in the middle as
   a **steps tree** — one row per statement, nested to
@@ -1594,3 +1595,18 @@ python sepl.py --ide
   is kept as a raw gray step and preserved verbatim.
 - **File > Save** writes the generated SEPL code back to a `.se` file
   that runs with the normal interpreter (and the JIT).
+
+The palette covers the whole GUI API: every widget (radio buttons with
+labels, three state check boxes, date/font/color pickers), window
+properties (icon, opacity, resizable, on top, fullscreen, min/max
+size), list operations (insert at, remove row, set row, sort by
+column), tooltips and the read-only state, scrollable layouts and
+their scroll position, timers (`after`, `every`, `stop the timer`),
+clipboard, mouse position, focus navigation, pop-up menus, radio menu
+items, and the database statements (open, create table, add records,
+find, parameterized queries, update, delete, close). Reading a window
+or widget (position, size, maximized, item count, selected row, field
+N, the clipboard, the dialog result) is under **Reads**. Opening an
+existing program keeps statements it doesn't know as raw steps, so
+importing and saving never loses code — every example program in
+`examples/` round-trips through the IDE and parses again.
