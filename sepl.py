@@ -3231,6 +3231,7 @@ class Interpreter:
         self.menu_item_menu: Dict[str, str] = {}
         self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
+        self.event_records: Dict[int, list] = {}
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
@@ -5517,6 +5518,12 @@ class Interpreter:
     def _bind_control_event(self, widget: Any, wtype: str, event_word: str,
                             node: Node, env: Dict[str, Any], line: int,
                             name: str):
+        try:
+            self.event_records.setdefault(id(widget), []).append(
+                (event_word, node, env, wtype, name, line)
+            )
+        except Exception:
+            pass
         def handler(event, node=node, env=env):
             try:
                 if widget.IsBeingDeleted():
@@ -5949,10 +5956,70 @@ class Interpreter:
             raise SEPLRuntimeError(
                 f"Unknown alignment '{align}'", line,
                 correction="Use aligned left, aligned right or aligned center")
-        attr = wx.TextAttr()
-        attr.SetAlignment(flag)
-        widget.SetDefaultStyle(attr)
-        widget.SetValue(widget.GetValue())
+        style = widget.GetWindowStyleFlag()
+        already = False
+        if flag == wx.TEXT_ALIGNMENT_RIGHT:
+            already = bool(style & wx.TE_RIGHT)
+        elif flag == wx.TEXT_ALIGNMENT_CENTRE:
+            already = bool(style & wx.TE_CENTER)
+        else:
+            already = not (style & (wx.TE_RIGHT | wx.TE_CENTER))
+        if already:
+            return
+        self._recreate_textctrl_aligned(widget, flag, line)
+
+    def _recreate_textctrl_aligned(self, widget, flag, line):
+        # wx can only set text alignment when the control is created
+        # (wx.TE_RIGHT / wx.TE_CENTER), so rebuild the control with the new
+        # style, keeping its value, font, colours, sizer slot and events
+        wname = None
+        for nm, w in self.widgets.items():
+            if w is widget:
+                wname = nm
+                break
+        style = widget.GetWindowStyleFlag()
+        style &= ~(wx.TE_RIGHT | wx.TE_CENTER)
+        if flag == wx.TEXT_ALIGNMENT_RIGHT:
+            style |= wx.TE_RIGHT
+        elif flag == wx.TEXT_ALIGNMENT_CENTRE:
+            style |= wx.TE_CENTER
+        parent = widget.GetParent()
+        if parent is None:
+            raise SEPLRuntimeError(
+                "Cannot align text on a control with no parent", line)
+        value = widget.GetValue()
+        size = widget.GetSize()
+        min_size = widget.GetMinSize()
+        max_size = widget.GetMaxSize()
+        font = widget.GetFont()
+        fg = widget.GetForegroundColour()
+        bg = widget.GetBackgroundColour()
+        old_records = self.event_records.pop(id(widget), [])
+        new = wx.TextCtrl(parent, value=value, size=size, style=style)
+        new.SetMinSize(min_size)
+        new.SetMaxSize(max_size)
+        new.SetFont(font)
+        new.SetForegroundColour(fg)
+        new.SetBackgroundColour(bg)
+        new.SetPosition(widget.GetPosition())
+        sizer = parent.GetSizer()
+        if sizer is not None:
+            item = sizer.GetItem(widget)
+            if item is not None:
+                prop = item.GetProportion()
+                flags = item.GetFlag()
+                border = item.GetBorder()
+                sizer.Detach(widget)
+                sizer.Add(new, prop, flags, border)
+        widget.Destroy()
+        if wname is not None:
+            self.widgets[wname] = new
+            self.widget_types[wname] = "textbox" \
+                if not (style & wx.TE_MULTILINE) else "textarea"
+        for rec in old_records:
+            self._bind_control_event(new, rec[3], rec[0], rec[1], rec[2],
+                                     rec[5], rec[4])
+        self._relayout_top(new)
 
     def _resolve_widget_name(self, name: str, env: Dict[str, Any]) -> str:
         if name in self.widgets or name in self.windows:
