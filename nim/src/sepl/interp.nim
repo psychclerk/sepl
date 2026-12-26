@@ -483,7 +483,8 @@ proc eval(interp: SeplInterpreter, node: Node,
         raise seplError("Control '" & cname &
                         "' not found", node.line)
       return vkStr(gui.readControlText(cname))
-    raise seplError("GUI elements need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadControlValue:
     when defined(windows):
       var cname = ReadControlValue(node).control
@@ -501,7 +502,8 @@ proc eval(interp: SeplInterpreter, node: Node,
       of guiValueInt: return vkInt(cv.i)
       of guiValueBool: return vkBool(cv.b)
       else: return vkStr(cv.s)
-    raise seplError("GUI elements need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadSelection:
     when defined(windows):
       var cname = ReadSelection(node).control
@@ -515,7 +517,8 @@ proc eval(interp: SeplInterpreter, node: Node,
       if gui.findWidget(cname) == nil:
         raise seplError("Control '" & cname & "' not found", node.line)
       return vkStr(gui.readControlSelection(cname))
-    raise seplError("GUI elements need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadCaret:
     when defined(windows):
       var cname = ReadCaret(node).control
@@ -529,12 +532,14 @@ proc eval(interp: SeplInterpreter, node: Node,
       if gui.findWidget(cname) == nil:
         raise seplError("Control '" & cname & "' not found", node.line)
       return vkInt(gui.readControlCaret(cname, ReadCaret(node).part))
-    raise seplError("GUI elements need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of QuestionDialog:
     when defined(windows):
       let prompt = toText(interp.eval(QuestionDialog(node).prompt, env))
       return vkStr(gui.controlMessageBox(prompt, "question"))
-    raise seplError("Dialogs need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("Dialogs need the graphical runtime (Python)", node.line)
   if node of InputDialog:
     let d = InputDialog(node)
     if d.target.len > 0:
@@ -569,7 +574,8 @@ proc eval(interp: SeplInterpreter, node: Node,
           raise seplError("Cannot convert '" & res.text & "' to number", node.line)
       else:
         return vkStr(res.text)
-    raise seplError("Dialogs need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("Dialogs need the graphical runtime (Python)", node.line)
   if node of FileDialogExpr:
     when defined(windows):
       case FileDialogExpr(node).dkind
@@ -578,11 +584,13 @@ proc eval(interp: SeplInterpreter, node: Node,
       of "folder": return vkStr(gui.controlFolderDialog())
       of "color": return vkStr(gui.controlColorDialog())
       else: return vkStr("")
-    raise seplError("File dialogs need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("File dialogs need the graphical runtime (Python)", node.line)
   if node of MenuLabelText:
     when defined(windows):
       return vkStr(gui.controlMenuLabelText())
-    raise seplError("Menu items need the graphical runtime (Python)", node.line)
+    else:
+          raise seplError("Menu items need the graphical runtime (Python)", node.line)
   if node of AttributeAccess:
     let a = AttributeAccess(node)
     let target = interp.eval(a.obj, env)
