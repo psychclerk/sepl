@@ -2,6 +2,8 @@
 import std/[strutils, tables, sequtils, math, os, unicode, json,
             algorithm, times, sets, options, random]
 import value, ast, lexer
+when defined(windows):
+  import sepl/gui
 
 type
   SeplError* = object of CatchableError
@@ -468,14 +470,70 @@ proc eval(interp: SeplInterpreter, node: Node,
     else:
       raise seplError("Unknown conversion type '" & c.ttype & "'", node.line)
   if node of ReadControlText:
+    when defined(windows):
+      var cname = ReadControlText(node).control
+      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+        try:
+          let rv = interp.lookupVar(cname, env, node.line)
+          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
+                                   gui.findWindowInfo(rv.s) != nil):
+            cname = rv.s
+        except CatchableError: discard
+      if gui.findWidget(cname) == nil:
+        raise seplError("Control '" & cname &
+                        "' not found", node.line)
+      return vkStr(gui.readControlText(cname))
     raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadControlValue:
+    when defined(windows):
+      var cname = ReadControlValue(node).control
+      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+        try:
+          let rv = interp.lookupVar(cname, env, node.line)
+          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
+                                   gui.findWindowInfo(rv.s) != nil):
+            cname = rv.s
+        except CatchableError: discard
+      if gui.findWidget(cname) == nil:
+        raise seplError("Control '" & cname & "' not found", node.line)
+      let cv = gui.readControlValueAny(cname)
+      case cv.kind
+      of guiValueInt: return vkInt(cv.i)
+      of guiValueBool: return vkBool(cv.b)
+      else: return vkStr(cv.s)
     raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadSelection:
+    when defined(windows):
+      var cname = ReadSelection(node).control
+      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+        try:
+          let rv = interp.lookupVar(cname, env, node.line)
+          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
+                                   gui.findWindowInfo(rv.s) != nil):
+            cname = rv.s
+        except CatchableError: discard
+      if gui.findWidget(cname) == nil:
+        raise seplError("Control '" & cname & "' not found", node.line)
+      return vkStr(gui.readControlSelection(cname))
     raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadCaret:
+    when defined(windows):
+      var cname = ReadCaret(node).control
+      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+        try:
+          let rv = interp.lookupVar(cname, env, node.line)
+          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
+                                   gui.findWindowInfo(rv.s) != nil):
+            cname = rv.s
+        except CatchableError: discard
+      if gui.findWidget(cname) == nil:
+        raise seplError("Control '" & cname & "' not found", node.line)
+      return vkInt(gui.readControlCaret(cname, ReadCaret(node).part))
     raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of QuestionDialog:
+    when defined(windows):
+      let prompt = toText(interp.eval(QuestionDialog(node).prompt, env))
+      return vkStr(gui.controlMessageBox(prompt, "question"))
     raise seplError("Dialogs need the graphical runtime (Python)", node.line)
   if node of InputDialog:
     let d = InputDialog(node)
@@ -496,10 +554,34 @@ proc eval(interp: SeplInterpreter, node: Node,
       else:
         interp.assignVar(d.target, vkStr(raw), env)
       return vkNullValue()
+    when defined(windows):
+      let prompt = toText(interp.eval(d.prompt, env))
+      let res = gui.controlInputDialog(prompt, d.ttype, @[])
+      if not res.ok:
+        return vkNullValue()
+      case d.ttype
+      of "number":
+        try:
+          if '.' in res.text:
+            return vkFloat(parseFloat(res.text))
+          return vkInt(parseInt(res.text))
+        except CatchableError:
+          raise seplError("Cannot convert '" & res.text & "' to number", node.line)
+      else:
+        return vkStr(res.text)
     raise seplError("Dialogs need the graphical runtime (Python)", node.line)
   if node of FileDialogExpr:
+    when defined(windows):
+      case FileDialogExpr(node).dkind
+      of "open": return vkStr(gui.controlFileDialog(false))
+      of "save": return vkStr(gui.controlFileDialog(true))
+      of "folder": return vkStr(gui.controlFolderDialog())
+      of "color": return vkStr(gui.controlColorDialog())
+      else: return vkStr("")
     raise seplError("File dialogs need the graphical runtime (Python)", node.line)
   if node of MenuLabelText:
+    when defined(windows):
+      return vkStr(gui.controlMenuLabelText())
     raise seplError("Menu items need the graphical runtime (Python)", node.line)
   if node of AttributeAccess:
     let a = AttributeAccess(node)
