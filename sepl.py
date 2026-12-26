@@ -2485,6 +2485,10 @@ class Parser:
                 self.consume_keyword("enabled", "to")
                 val = self.parse_expression()
                 return SetControlProperty(line, name, "enabled", val)
+            if self.match_keyword("editable", "to"):
+                self.consume_keyword("editable", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "editable", val)
             if self.match_keyword("items", "to"):
                 self.consume_keyword("items", "to")
                 val = self.parse_expression()
@@ -4366,6 +4370,8 @@ class Interpreter:
                     )
             elif node.prop == "enabled":
                 widget.Enable(bool(val))
+            elif node.prop == "editable":
+                widget.SetEditable(bool(val))
             elif node.prop == "theme":
                 tname = self._resolve_widget_name(node.control, env)
                 name_l = str(val).lower()
