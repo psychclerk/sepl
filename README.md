@@ -1063,6 +1063,57 @@ Notes:
   unpacks itself; later starts are faster.
 - The `--jit` compiler inside the compiled program works the same way.
 
+### Running in the browser (Nim `sepl --js`)
+
+The Nim implementation can translate a SEPL program into JavaScript that
+runs in any modern browser, with the whole GUI API implemented on top of
+the DOM:
+
+```
+sepl --js examples/calculator.se
+```
+
+This writes two files next to the program:
+
+- `calculator.html` — a self-contained page (runtime + styles + program).
+  Open it in a browser and the program runs.
+- `calculator.js` — the same runtime plus the translated program as one
+  file, so you can also run non-GUI programs with Node: `node calculator.js`.
+
+What works in the browser:
+
+- The whole language: variables, decisions, loops, tasks, lists,
+  dictionaries, classes, errors, try/raise — the full `examples/test.se`
+  suite passes (397 checks) under Node.
+- The GUI API: windows, dialog windows (`show X as a dialog` plus
+  `the dialog result`), vertical/horizontal/grid/scrollable/tab layouts,
+  every widget (buttons, labels, headings, text boxes with
+  `aligned left|right|center` and `editable`, check boxes, three-state
+  check boxes, radio buttons, drop downs, lists, list views with columns,
+  rows, sorting and column widths, trees, sliders, spinners, progress
+  bars, code editors with themes, markdown viewer, web view, images with
+  scaling, date/time/font/color pickers, separators), menus (including
+  checkable and radio items, submenus, separators, `value in`/`checked`/
+  `enabled`), toolbar, statusbar with fields and widths, and all the
+  events (`when`/`bind`, timers with `after`/`every`/`stop the timer`,
+  `when the app is idle`, file drop).
+- Reads: `text in`, `value in`, `selection in`, `caret line/column`,
+  `item count in`, `selected row/number in`, `position/size/scroll in`,
+  `the clipboard` (write with `copy X to the clipboard`),
+  `the mouse position`, `the dialog result`, `the dropped files`.
+
+Browser differences from the desktop runtimes:
+
+- Files live in the browser's `localStorage` (they persist between page
+  reloads, but are not real files on disk).
+- Databases are JSON tables stored in `localStorage`; only `SELECT`
+  queries are supported.
+- Subprocess functions (`runProgram` and friends) show a message instead
+  of starting a process.
+- `ask` dialogs use the browser's `prompt`/`confirm`; the markdown viewer
+  and web view are minimal (the web view is an `<iframe>`).
+- Date, time, font and color pickers use the browser's native inputs.
+
 ---
 
 ## 17. The programs in this repository
@@ -1071,7 +1122,7 @@ Notes:
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
 | `sepl_ide.py` | The visual IDE (see section 20) |
-| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine) |
+| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine); `sepl --js program.se` translates programs to JavaScript with the full GUI API on the DOM (see section 16) |
 | `examples/test.se` | The regression suite (400+ checks); run it after any change |
 | `test_sepl_gui.py` | GUI-layer test suite: windows, controls, layouts, events, dialogs, error paths — runs headless |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |

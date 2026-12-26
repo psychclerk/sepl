@@ -226,6 +226,8 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
     else:
       if not gui.setControlProp(ctl, s.prop, toText(v), valToInt(v)):
         raise seplError("Control '" & ctl & "' not found", node.line)
+      if s.prop in ["text", "caption", "label"] and s.align.len > 0:
+        discard gui.setControlProp(ctl, "alignment", s.align, 0)
     return true
 
   if node of GuiStmt:
@@ -264,7 +266,8 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
         except CatchableError: discard
       if g.extra.len > 1 and g.extra[1] != nil:
         try:
-          checkable = toText(interp.eval(g.extra[1], env)) == "checkable"
+          checkable = toText(interp.eval(g.extra[1], env)) in
+                      ["checkable", "radio"]
         except CatchableError: discard
       if not gui.addMenuItemEx(resolveTargetName(interp, env, g.b), miName,
                                g.a, g.c, checkable, g.body):

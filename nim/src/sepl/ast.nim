@@ -292,6 +292,10 @@ type
 
   ShowWindowStmt* = ref object of Node
     name*: string
+    modal*: bool
+
+  CopyToClipboardStmt* = ref object of Node
+    value*: Node
 
   CloseWindowStmt* = ref object of Node
     name*: string
@@ -305,6 +309,7 @@ type
     control*: string
     prop*: string
     value*: Node
+    align*: string
 
   SetWidgetFontStmt* = ref object of Node
     control*: string
@@ -421,3 +426,21 @@ type
     table*: string
     dbVar*: string
     col*: DbColumn
+
+type
+  # ---- browser backend (sepl --js) ----
+
+  TimerStmt* = ref object of Node
+    tkind*: string     # after / every / stop
+    name*: string
+    duration*: Node    # nil for stop
+    unit*: string      # milliseconds / seconds / minutes
+    body*: seq[Node]
+
+  GuiReadExpr* = ref object of Expr
+    which*: string     # position / size / maximized / minimized / scroll /
+                       # itemcount / selectedrow / selectednumber /
+                       # statusfield / clipboard / mouse / dialogresult /
+                       # droppedfiles
+    target*: string
+    extra*: Node       # field number for statusfield
