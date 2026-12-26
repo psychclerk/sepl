@@ -1,6 +1,6 @@
 ## GUI statement execution for the Nim runtime (Windows, Win32 backend).
-## Included from exec.nim when building on Windows.
-import sepl/gui
+## Included from exec.nim when building on Windows; `sepl/gui` is already
+## imported by interp.nim.
 
 proc valToInt(v: SeplValue): int =
   case v.kind
@@ -14,8 +14,6 @@ proc valToInt(v: SeplValue): int =
   of vkBool: ord(v.b)
   else: 0
 
-proc valToBool(v: SeplValue): bool = truthy(v)
-
 var gGuiInterpRef: SeplInterpreter = nil
 
 proc guiRunBody(body: gui.NodeBody) =
@@ -24,9 +22,10 @@ proc guiRunBody(body: gui.NodeBody) =
     for n in body:
       try:
         gGuiInterpRef.execute(n, env)
-      except SeplError as e:
+      except SeplError:
         when defined(SEPLDBG):
-          echo "handler error: ", e.msg
+          echo "handler error: ",
+              (ref SeplError)(getCurrentException()).msg
         break
       except CatchableError:
         break

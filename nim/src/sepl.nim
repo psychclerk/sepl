@@ -6,7 +6,6 @@ import sepl/lexer
 import sepl/parser
 import sepl/exec
 import sepl/ast
-import std/[tables, sets]
 
 proc showParseError(e: ref SeplParseError, path: string) =
   echo ""
@@ -35,12 +34,11 @@ proc main() =
     scriptDir = "."
   setCurrentDir(scriptDir)
 
-  let toks = tokenize(src)
   var program: seq[Node]
   try:
     program = parseProgram(src)
   except SeplParseError as e:
-    showParseError(cast[ref SeplParseError](e), path)
+    showParseError(e, path)
 
   var it = SeplInterpreter()
   it.scriptDir = scriptDir
@@ -58,12 +56,11 @@ proc main() =
     for node in program:
       it.execute(node, it.globals)
   except SeplError as e:
-    let err = (ref SeplError)(e)
     echo ""
-    echo "SEPL error" & (if err.lineNum > 0: " on line " & $err.lineNum else: "") &
-         ": " & err.msg
-    if err.correctionStr.len > 0:
-      echo "  Did you mean: " & err.correctionStr & "?"
+    echo "SEPL error" & (if e.lineNum > 0: " on line " & $e.lineNum else: "") &
+         ": " & e.msg
+    if e.correctionStr.len > 0:
+      echo "  Did you mean: " & e.correctionStr & "?"
     quit(1)
 
 when isMainModule:

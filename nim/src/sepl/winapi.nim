@@ -27,7 +27,6 @@ type
   HTREEITEM* = distinct int
   HANDLE* = int
 
-proc WIN32(x: int): WINBOOL = WINBOOL(x)
 
 const
   CW_USEDEFAULT* = 0x80000000'i32
@@ -604,6 +603,7 @@ proc GetDlgItem*(h: HWND, id: int32): HWND {.importc, dynlib: "user32", stdcall.
 proc EndDialog*(h: HWND, code: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc EnableWindow*(h: HWND, e: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
 proc SetForegroundWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+proc SetActiveWindow*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
 proc GetKeyState*(k: int32): int16 {.importc, dynlib: "user32", stdcall.}
 proc GetWindowRect2*(h: HWND, r: ptr RECT): WINBOOL {.importc: "GetWindowRect", dynlib: "user32", stdcall.}
 proc AdjustWindowRectEx*(r: ptr RECT, style: DWORD, menu: WINBOOL, ex: DWORD): WINBOOL

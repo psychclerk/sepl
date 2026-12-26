@@ -1,7 +1,7 @@
 ## SEPL tree-walking interpreter — mirrors sepl.py's semantics.
 import std/[strutils, tables, sequtils, math, os, unicode, json,
             algorithm, times, sets, options, random]
-import value, ast, lexer
+import value, ast
 when defined(windows):
   import sepl/gui
 
@@ -1078,7 +1078,7 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
     let dim = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     let monthEnum = cast[Month](m + 1)
     if day > dim[m]: day = dim[m]
-    let d = initDateTime(day, monthEnum, y, 0, 0, 0, utc())
+    let d = dateTime(y, monthEnum, day, 0, 0, 0, zone = utc())
     return vkStr(d.format("yyyy-MM-dd"))
   of "addYears":
     let d0 = parse(arg(0).s, "yyyy-MM-dd")
@@ -1089,22 +1089,22 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
     var maxDay = dim[d0.month.ord - 1]
     if d0.month.ord == 2 and isLeapYear(y): maxDay = 29
     if day > maxDay: day = maxDay
-    let d = initDateTime(day, d0.month, y, 0, 0, 0, utc())
+    let d = dateTime(y, d0.month, day, 0, 0, 0, zone = utc())
     return vkStr(d.format("yyyy-MM-dd"))
   of "startOfMonth":
     let d0 = parse(arg(0).s, "yyyy-MM-dd")
-    let d = initDateTime(1, d0.month, d0.year, 0, 0, 0, utc())
+    let d = dateTime(d0.year, d0.month, 1, 0, 0, 0, zone = utc())
     return vkStr(d.format("yyyy-MM-dd"))
   of "daysInMonth":
     let s = toText(arg(0))
     let y = parseInt(s[0..<4])
     let m = parseInt(s[5..<7])
     if m == 12:
-      let nxt = initDateTime(1, mJan, y + 1, 0, 0, 0, utc())
-      let cur = initDateTime(1, mJan, y, 0, 0, 0, utc())
+      let nxt = dateTime(y + 1, mJan, 1, 0, 0, 0, zone = utc())
+      let cur = dateTime(y, mJan, 1, 0, 0, 0, zone = utc())
       return vkInt((nxt - cur).inDays)
-    let cur = initDateTime(1, cast[Month](m), y, 0, 0, 0, utc())
-    let nxt = initDateTime(1, cast[Month](m + 1), y, 0, 0, 0, utc())
+    let cur = dateTime(y, cast[Month](m), 1, 0, 0, 0, zone = utc())
+    let nxt = dateTime(y, cast[Month](m + 1), 1, 0, 0, 0, zone = utc())
     return vkInt((nxt - cur).inDays)
   of "readFile":
     let p = arg(0).s
