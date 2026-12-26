@@ -11,6 +11,7 @@ create a vertical layout called calcCol in calcWindow
 add a text box called displayBox to calcCol
 set displayBox font to "Consolas" size 16
 set displayBox height to 44
+set displayBox editable to false       # display only: the user cannot type in it
 set displayBox text to "0" aligned right
 
 create a horizontal layout called rowClear in calcCol

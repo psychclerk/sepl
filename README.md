@@ -702,6 +702,8 @@ set totalBox text to "Total:" aligned right   # set it and align in one go
 show greeting
 hide greeting                      # also works on layouts and windows
 set okBtn enabled to false         # grey it out; enable again with `true`
+set totalBox editable to false     # read-only: user cannot type in it, but
+                                   # `set totalBox text to` still works
 focus nameBox                      # give it the keyboard focus
 destroy oldPanel                   # remove a widget or layout for good
                                    # (windows use `close the window` instead)
@@ -1247,6 +1249,7 @@ set ___ font to "___" size ___ bold italic   # bold and italic are optional
 set ___ background to "___"
 set ___ color to "___"                  # the text color
 set ___ enabled to ___                  # grey out / re-enable any widget
+set ___ editable to ___                 # read-only text box/area (false = no typing)
 set ___ theme to "light" | "dark" | "monokai" | "qbasic"
 set ___ language to "sepl" | "python" | "plaintext" | "markdown"
 go to line ___ in ___
