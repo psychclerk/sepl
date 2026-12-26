@@ -127,8 +127,8 @@ define a task called pressDot:
 
 define a task called applyOperator:
     receive op
-    if currentEntry != "Error" and not startNewEntry:
-        if pendingOperator != "":
+    if currentEntry != "Error":
+        if pendingOperator != "" and not startNewEntry:
             calculateResult()
         if currentEntry != "Error":
             firstOperand = tofloat(currentEntry)
@@ -138,6 +138,8 @@ define a task called applyOperator:
 
 define a task called calculateResult:
     if pendingOperator == "":
+        return
+    if currentEntry == "Error":
         return
     b = tofloat(currentEntry)
     result = nothing
