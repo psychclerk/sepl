@@ -5,9 +5,37 @@ import std/[tables, strutils, sequtils, math, os, strscans, unicode]
 
 type NodeBody* = seq[Node]
 
-const
-  SEPL_PADDING = 4
-  BG_DEFAULT = rgb(240, 240, 240)
+var SEPL_PADDING*: int = 4
+const BG_DEFAULT = rgb(240, 240, 240)
+
+# ------------------------------------------------------------------ DPI
+var gDpi: int32 = 0            # 0 = not initialised yet
+var gScale: float = 1.0
+var gDpiInitDone = false
+
+proc S*(v: int): int =
+  ## scale a 96-dpi pixel value to the current DPI
+  int(v.toFloat * gScale + 0.5)
+
+proc ensureDpi*() =
+  ## make the process DPI aware and read the system DPI (once)
+  if gDpiInitDone: return
+  gDpiInitDone = true
+  let user32 = GetModuleHandleW(newWideCString("user32.dll"))
+  let setCtx = cast[proc(ctx: pointer): WINBOOL {.stdcall.}](
+    GetProcAddress(user32, "SetProcessDpiAwarenessContext"))
+  var ok = false
+  if setCtx != nil:
+    # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
+    ok = setCtx(cast[pointer](cast[int](pointer(nil)) - 4)) != 0
+  if not ok:
+    discard SetProcessDPIAware()
+  let dc = GetDC(HWND(0))
+  gDpi = GetDeviceCaps(dc, LOGPIXELSX)
+  discard ReleaseDC(HWND(0), dc)
+  if gDpi <= 0: gDpi = 96
+  gScale = gDpi.float / 96.0
+  SEPL_PADDING = S(4)
 
 type
   ChildKind* = enum ckControl, ckLayout
@@ -40,6 +68,10 @@ type
     fg*: COLORREF          # -1 = default
     bg*: COLORREF
     font*: HFONT
+    fontName*: string
+    fontSize*: int
+    fontBold*: bool
+    fontItalic*: bool
     setW*, setH*: int      # -1 = unset
     align*: string
     updown*: HWND          # spinner
@@ -108,14 +140,23 @@ proc getBrush(c: COLORREF): HBRUSH =
   gBrushes[key] = b
   b
 
+proc dpiY(): int32 =
+  ## vertical DPI for font metrics
+  if gDpi > 0: gDpi
+  else: 96
+
+proc makeFont*(name: string, sizePt: int, bold, italic: bool): HFONT
 proc ensureFont*(): HFONT =
   if gDefaultFont != 0:
     return gDefaultFont
-  gDefaultFont = HFONT(GetStockObject(DEFAULT_GUI_FONT))
+  ensureDpi()
+  gDefaultFont = makeFont("Segoe UI", 9, false, false)
   gDefaultFont
 
 proc makeFont*(name: string, sizePt: int, bold, italic: bool): HFONT =
-  let hh = if sizePt > 0: int32(-(sizePt + 4)) else: int32(-12)
+  ensureDpi()
+  let pts = if sizePt > 0: sizePt else: 9
+  let hh = -MulDiv(int32(pts), dpiY(), 72)
   let weight = if bold: int32(700) else: int32(400)
   CreateFontW(hh, int32(0), int32(0), int32(0), weight, DWORD(ord(italic)),
               DWORD(0), DWORD(0), DWORD(1), DWORD(0), DWORD(0), DWORD(0),
@@ -204,57 +245,66 @@ proc handlerKey*(widget, event: string): string = widget & "|" & event
 proc wkindIsLabel*(k: string): bool = k == "label" or k == "heading"
 
 # ---------------------------------------------------------------- layout engine
+proc textExtentW(w: Widget, t: string): int32 =
+  ## measured text width in device pixels using the widget's font
+  if t.len == 0: return 0
+  let dc = GetDC(w.hwnd)
+  var old: HGDIOBJ
+  if w.font != 0: old = SelectObject(dc, HGDIOBJ(w.font))
+  var sz: POINT
+  discard GetTextExtentPoint32W(dc, newWideCString(t),
+                                int32(t.toRunes().len), addr sz)
+  if w.font != 0: discard SelectObject(dc, old)
+  discard ReleaseDC(w.hwnd, dc)
+  sz.x
+
 proc bestSize(w: Widget): (int32, int32) =
-  ## (width, height) preferred size for a control kind
+  ## (width, height) preferred size for a control kind, at the current DPI
   case w.kind
   of "label":
-    let t = hwndText(w.hwnd)
-    let dc = GetDC(w.hwnd)
-    var sz: POINT
-    discard GetTextExtentPoint32W(dc, newWideCString(t), int32(t.toRunes().len), addr sz)
-    discard ReleaseDC(w.hwnd, dc)
-    (int32(sz.x) + 4, 20)
+    (textExtentW(w, hwndText(w.hwnd)) + int32(S(4)), int32(S(20)))
   of "heading":
-    let t = hwndText(w.hwnd)
-    let dc = GetDC(w.hwnd)
-    var sz: POINT
-    discard GetTextExtentPoint32W(dc, newWideCString(t), int32(t.toRunes().len), addr sz)
-    discard ReleaseDC(w.hwnd, dc)
-    (int32(sz.x) + 8, 26)
+    (textExtentW(w, hwndText(w.hwnd)) + int32(S(8)), int32(S(26)))
   of "button":
-    let t = hwndText(w.hwnd)
-    (int32(t.len * 7) + 40, 28)
+    (textExtentW(w, hwndText(w.hwnd)) + int32(S(40)), int32(S(28)))
   of "checkbox":
-    let t = hwndText(w.hwnd)
-    (int32(t.len * 7) + 30, 22)
+    (textExtentW(w, hwndText(w.hwnd)) + int32(S(34)), int32(S(22)))
   of "textbox":
-    (120, 26)
+    (int32(S(120)), int32(S(26)))
   of "passwordbox":
-    (120, 26)
+    (int32(S(120)), int32(S(26)))
   of "textarea", "codeeditor", "markdownviewer", "webview":
-    (120, 120)
+    (int32(S(120)), int32(S(120)))
   of "dropdown":
-    (160, 26)
+    (int32(S(160)), int32(S(26)))
   of "listbox":
-    (220, 110)
+    (int32(S(220)), int32(S(110)))
   of "slider":
-    (120, 34)
+    (int32(S(120)), int32(S(34)))
   of "spinner":
-    (100, 26)
+    (int32(S(100)), int32(S(26)))
   of "progressbar":
-    (120, 22)
+    (int32(S(120)), int32(S(22)))
   of "listview":
-    (200, 120)
+    (int32(S(200)), int32(S(120)))
   of "tree":
-    (180, 120)
+    (int32(S(180)), int32(S(120)))
   of "image":
-    (100, 80)
+    if w.bitmap != 0:
+      var bm: BITMAP
+      if GetObjectW(w.bitmap, int32(sizeof(BITMAP)), addr bm) != 0 and
+          bm.bmWidth > 0:
+        (int32(bm.bmWidth), int32(bm.bmHeight))
+      else:
+        (int32(S(100)), int32(S(80)))
+    else:
+      (int32(S(100)), int32(S(80)))
   of "separator":
-    (2, 2)
+    (int32(S(2)), int32(S(2)))
   of "date picker", "time picker", "radio button":
-    (120, 24)
+    (int32(S(120)), int32(S(24)))
   else:
-    (100, 26)
+    (int32(S(100)), int32(S(26)))
 
 proc isExpandKind(kind: string): bool =
   kind in ["textarea", "listbox", "listview", "tree", "codeeditor",
@@ -279,24 +329,25 @@ proc placeControl(w: Widget, x, y, cw, ch: int32) =
     discard SendMessageW(w.updown, UDM_SETBUDDY, WPARAM(int(w.hwnd)), 0)
 
 proc effW(w: Widget): int32 =
-  if w.setW > 0: int32(w.setW) else: bestSize(w)[0]
+  if w.setW > 0: int32(S(w.setW)) else: bestSize(w)[0]
 
 proc effH(w: Widget): int32 =
-  if w.setH > 0: int32(w.setH) else: bestSize(w)[1]
+  if w.setH > 0: int32(S(w.setH)) else: bestSize(w)[1]
 
 proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
   ## lay out children of `lay` inside the given rect (client coords of panel)
   if lay == nil:
     return
+  let pad = int32(SEPL_PADDING)
   case lay.kind
   of "vertical":
-    var cy = y + SEPL_PADDING
-    let innerW = cw - 2 * SEPL_PADDING
+    var cy = y + pad
+    let innerW = cw - 2 * pad
     # first measure fixed children
     var fixedTotal = 0
     var expandCount = 0
     for k in lay.kids:
-      let h = (if k.kind == ckControl: effH(gByHwnd[int(k.hwnd)]) else: int32(80))
+      let h = (if k.kind == ckControl: effH(gByHwnd[int(k.hwnd)]) else: int32(S(80)))
       if k.kind == ckControl and gByHwnd[int(k.hwnd)].expand and
           k.hwnd != 0 and gByHwnd[int(k.hwnd)].kind in
           ["textarea", "listbox", "listview", "tree", "codeeditor",
@@ -308,8 +359,9 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
         inc expandCount
       else:
         fixedTotal += int(h) + 2 * k.border
-    let avail = int(ch) - 2 * SEPL_PADDING - fixedTotal
-    let expandH = if expandCount > 0: max(20, avail div max(1, expandCount)) else: 0
+    let avail = int(ch) - 2 * int(pad) - fixedTotal
+    let expandH = if expandCount > 0: max(int32(S(20)),
+                   int32(avail div max(1, expandCount))) else: 0'i32
     for k in lay.kids:
       cy += int32(k.border)
       if k.kind == ckControl:
@@ -324,12 +376,12 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
       else:
         let kl = k.lay
         if kl.kind == "horizontal":
-          var need = 30
+          var need = S(30)
           for kk in kl.kids:
             if kk.kind == ckControl:
               need = max(need, int(effH(gByHwnd[int(kk.hwnd)])))
             else:
-              need = max(need, 40)
+              need = max(need, S(40))
           if kl.fixedH > 0:
             need = kl.fixedH
           let hh = int32(need)
@@ -338,16 +390,16 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
                                    bottom: cy + int32(hh)))
           cy += int32(hh)
         else:
-          let hh = if kl.fixedH > 0: int32(kl.fixedH)
-                   else: int32(max(expandH, 40))
+          let hh = if kl.fixedH > 0: int32(S(kl.fixedH))
+                   else: max(expandH, int32(S(40)))
           layoutPanelRect(kl, RECT(left: int32(x) + int32(k.border), top: cy,
                                    right: int32(x + innerW) - int32(k.border),
                                    bottom: cy + hh))
           cy += hh
       cy += int32(k.border)
   of "horizontal":
-    var cx = x + SEPL_PADDING
-    let innerH = ch - 2 * SEPL_PADDING
+    var cx = x + pad
+    let innerH = ch - 2 * pad
     # measure widths
     var fixedTotal = 0
     var expandCount = 0
@@ -361,9 +413,9 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
       elif k.lay.kind == "tab":
         inc expandCount
       else:
-        fixedTotal += (if k.lay.fixedW > 0: k.lay.fixedW else: 80) + 2 * k.border
-    let avail = int(cw) - 2 * SEPL_PADDING - fixedTotal
-    let expandW = if expandCount > 0: max(60, avail) else: 0
+        fixedTotal += (if k.lay.fixedW > 0: S(k.lay.fixedW) else: S(80)) + 2 * k.border
+    let avail = int(cw) - 2 * int(pad) - fixedTotal
+    let expandW = if expandCount > 0: max(int32(S(60)), avail) else: 0
     for k in lay.kids:
       cx += int32(k.border)
       if k.kind == ckControl:
@@ -379,7 +431,7 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
                                       bottom: y + int32(innerH)))
           cx += int32(expandW)
         else:
-          let ww = if k.lay.fixedW > 0: int32(k.lay.fixedW) else: int32(80)
+          let ww = if k.lay.fixedW > 0: int32(S(k.lay.fixedW)) else: int32(S(80))
           layoutPanelRect(k.lay, RECT(left: cx, top: y + int32(k.border),
                                       right: cx + ww, bottom: y + int32(innerH)))
           cx += ww
@@ -394,7 +446,7 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
       var tr: RECT
       discard SendMessageW(lay.panel, TCM_GETITEMRECT, WPARAM(0),
                            LPARAM(cast[int](addr tr)))
-      let tabH = if tr.bottom > 0: tr.bottom + 4 else: 28
+      let tabH = if tr.bottom > 0: tr.bottom + int32(S(4)) else: int32(S(28))
       let dr = RECT(left: int32(4), top: int32(tabH),
                     right: cr.right - 4, bottom: cr.bottom - 4)
       let pw = dr.right - dr.left
@@ -411,35 +463,35 @@ proc reflowLayout*(lay: Layout, x, y, cw, ch: int32) =
       if k.kind == ckControl and wkindIsLabel(gByHwnd[int(k.hwnd)].kind):
         col1 = max(col1, int(effW(gByHwnd[int(k.hwnd)])))
     if col1 == 0:
-      col1 = 100
+      col1 = S(100)
     col1 = min(col1, int(cw) div 2)
-    let col2 = int(cw) - 2 * SEPL_PADDING - col1
-    var cy = y + SEPL_PADDING
+    let col2 = int(cw) - 2 * int(pad) - col1
+    var cy = y + pad
     var i = 0
     while i < lay.kids.len:
       let kA = lay.kids[i]
       var rowH = 0
       if kA.kind == ckControl:
         rowH = int(effH(gByHwnd[int(kA.hwnd)]))
-        placeControl(gByHwnd[int(kA.hwnd)], int32(x + SEPL_PADDING),
+        placeControl(gByHwnd[int(kA.hwnd)], int32(x) + pad,
                      int32(cy), int32(col1), int32(rowH))
       else:
-        rowH = 30
-        layoutPanelRect(kA.lay, RECT(left: int32(x + SEPL_PADDING), top: int32(cy),
-                                     right: int32(x + SEPL_PADDING + col1),
+        rowH = S(30)
+        layoutPanelRect(kA.lay, RECT(left: int32(x) + pad, top: int32(cy),
+                                     right: int32(x) + pad + int32(col1),
                                      bottom: int32(cy + rowH)))
       if i + 1 < lay.kids.len:
         let kB = lay.kids[i + 1]
         if kB.kind == ckControl:
           let hB = int(effH(gByHwnd[int(kB.hwnd)]))
-          placeControl(gByHwnd[int(kB.hwnd)], int32(x + SEPL_PADDING + col1 + 4),
+          placeControl(gByHwnd[int(kB.hwnd)], int32(x) + pad + int32(col1 + 4),
                        int32(cy), int32(col2), int32(hB))
           rowH = max(rowH, hB)
         else:
-          layoutPanelRect(kB.lay, RECT(left: int32(x + SEPL_PADDING + col1 + 4),
+          layoutPanelRect(kB.lay, RECT(left: int32(x) + pad + int32(col1 + 4),
                                        top: int32(cy),
-                                       right: int32(x + SEPL_PADDING + col1 + 4 + col2),
-                                       bottom: int32(cy + 30)))
+                                       right: int32(x) + pad + int32(col1 + 4 + col2),
+                                       bottom: int32(cy + S(30))))
           rowH = max(rowH, 30)
         i += 1
       cy += int32(rowH + 4)
@@ -631,6 +683,7 @@ proc dispatchCommand*(id: int): bool
 proc dispatchMenuCommand*(id: int): bool
 proc selectTabPage*(w: Widget, idx: int)
 proc setImage*(name, path: string): bool
+proc refreshFontsForDpi*()
 
 proc selectTabPage*(w: Widget, idx: int) =
   if w.pages.len > 0:
@@ -644,6 +697,21 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
     if int(wp) == 7777:
       if win != nil: shotTimer(win)
       return 0
+  of WM_DPICHANGED:
+    let newDpi = int32(LOWORD(wp))
+    if newDpi > 0 and newDpi != gDpi:
+      gDpi = newDpi
+      gScale = gDpi.float / 96.0
+      SEPL_PADDING = S(4)
+      refreshFontsForDpi()
+      reflowAll()
+      let pr = cast[ptr RECT](lp)
+      if pr != nil:
+        discard SetWindowPos(h, HWND(0), pr.left, pr.top,
+                             pr.right - pr.left, pr.bottom - pr.top,
+                             SWP_NOZORDER or SWP_NOACTIVATE)
+        reflowAll()
+    return 0
   of WM_SIZE:
     if win != nil:
       reflowWindow(win)
@@ -769,6 +837,7 @@ proc panelProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
 
 proc ensureClasses() =
   if gClassesDone: return
+  ensureDpi()
   var icc = ICCSEX(dwSize: DWORD(sizeof(ICCSEX)),
                                  dwICC: DWORD(ICC_STANDARD_CLASSES or
                                               ICC_BAR_CLASSES or
@@ -797,7 +866,8 @@ proc createWindow*(name: string) =
   let inst = GetModuleHandleW(nil)
   let h = CreateWindowExW(DWORD(0), newWideCString("SEPLFRAME"),
                           newWideCString("SEPL"),
-                          DWORD(WS_OVERLAPPEDWINDOW), 60, 40, 800, 600,
+                          DWORD(WS_OVERLAPPEDWINDOW), 60, 40,
+                          int32(S(800)), int32(S(600)),
                           HWND(0), HMENU(0), inst, nil)
   when defined(SEPLDBG):
     echo "frame hwnd=", int(h), " gle=", int(GetLastError())
@@ -805,7 +875,7 @@ proc createWindow*(name: string) =
   let panel = CreateWindowExW(0, newWideCString("SEPLPANEL"), newWideCString(""),
                               DWORD(WS_CHILD or WS_VISIBLE or WS_CLIPCHILDREN or
                                     WS_EX_CONTROLPARENT),
-                              0, 0, 780, 550, h, HMENU(0), inst, nil)
+                              0, 0, int32(S(780)), int32(S(550)), h, HMENU(0), inst, nil)
   win.panel = panel
   gWindows[name] = win
   gWinByHwnd[int(h)] = win
@@ -832,8 +902,9 @@ proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
   of "title":
     setHwndText(win.hwnd, s)
   of "size":
-    # a, b are the desired CLIENT size (SetClientSize semantics)
-    var r: RECT = RECT(left: 0, top: 0, right: int32(a), bottom: int32(b))
+    # a, b are the desired CLIENT size in 96-dpi pixels (SetClientSize
+    # semantics), scaled to the current DPI
+    var r: RECT = RECT(left: 0, top: 0, right: int32(S(a)), bottom: int32(S(b)))
     var wr: RECT = r
     discard AdjustWindowRectEx(addr wr,
                                DWORD(GetWindowLongPtrW(win.hwnd, GWL_STYLE)),
@@ -844,7 +915,7 @@ proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
                          SWP_NOMOVE or SWP_NOZORDER)
     reflowWindow(win)
   of "position":
-    discard SetWindowPos(win.hwnd, HWND(0), int32(a), int32(b), 0, 0,
+    discard SetWindowPos(win.hwnd, HWND(0), int32(S(a)), int32(S(b)), 0, 0,
                          SWP_NOSIZE or SWP_NOZORDER)
   of "background":
     let w = gByHwnd[int(win.panel)]
@@ -1102,6 +1173,9 @@ proc createControl*(kind, name, target, caption: string, fields: int): bool =
                         parent, HMENU(0), inst, nil)
     w = Widget(hwnd: h, kind: "heading", name: name, fg: -1, bg: -1)
     setHwndText(h, caption)
+    w.fontName = "Segoe UI"
+    w.fontSize = 11
+    w.fontBold = true
     w.font = makeFont("Segoe UI", 11, true, false)
     discard SendMessageW(h, WM_SETFONT, WPARAM(int(w.font)), 1)
   of "textbox":
@@ -1232,7 +1306,11 @@ proc createControl*(kind, name, target, caption: string, fields: int): bool =
 # ---------------------------------------------------------------- properties
 proc applyFont(w: Widget, fontName: string, size: int, bold, italic: bool) =
   let fn = if fontName.len > 0: fontName else: "Segoe UI"
-  w.font = makeFont(fn, if size > 0: size else: 9, bold, italic)
+  w.fontName = fn
+  w.fontSize = if size > 0: size else: 9
+  w.fontBold = bold
+  w.fontItalic = italic
+  w.font = makeFont(fn, w.fontSize, bold, italic)
   discard SendMessageW(w.hwnd, WM_SETFONT, WPARAM(int(w.font)), 1)
   reflowAll()
 
@@ -1847,30 +1925,45 @@ proc inputDialog*(prompt, title: string, kind: string,
   let owner = currentOrMainWin()
   let ownerH = if owner != nil: owner.hwnd else: HWND(0)
   let isMulti = kind == "longtext"
-  let dlgH = 140 + (if isMulti: 90 else: 0) + (if choices.len > 0: 140 else: 0)
+  let dlgH = S(140) + (if isMulti: S(90) else: 0) +
+            (if choices.len > 0: S(140) else: 0)
   let dlg = CreateWindowExW(DWORD(WS_EX_DLGMODALFRAME), newWideCString("SEPLPANEL"),
                             newWideCString(title),
                             DWORD(WS_POPUP or WS_CAPTION or WS_SYSMENU or
                                   WS_VISIBLE),
-                            200, 180, 380, int32(dlgH), ownerH, HMENU(0),
+                            int32(S(200)), int32(S(180)), int32(S(380)),
+                            int32(dlgH), ownerH, HMENU(0),
                             inst, nil)
   # paint background like a dialog
   gByHwnd[int(dlg)] = Widget(hwnd: dlg, kind: "panel", name: "__dlg__",
                              fg: -1, bg: BG_DEFAULT)
   gPanelLayout[int(dlg)] = nil
-  var y: int32 = 14
+  if ownerH != 0:
+    var orr: RECT
+    discard GetWindowRect2(ownerH, addr orr)
+    var drr: RECT
+    discard GetWindowRect2(dlg, addr drr)
+    let dw = drr.right - drr.left
+    let dh = drr.bottom - drr.top
+    discard SetWindowPos(dlg, HWND(0),
+                         orr.left + ((orr.right - orr.left) - dw) div 2,
+                         orr.top + ((orr.bottom - orr.top) - dh) div 2,
+                         0, 0, SWP_NOSIZE or SWP_NOZORDER)
+  var y: int32 = int32(S(14))
   if prompt.len > 0:
     let lab = CreateWindowExW(0, newWideCString("STATIC"), newWideCString(prompt),
                               DWORD(WS_CHILD or WS_VISIBLE),
-                              14, y, 340, 20, dlg, HMENU(0), inst, nil)
+                              int32(S(14)), y, int32(S(340)), int32(S(20)),
+                              dlg, HMENU(0), inst, nil)
     discard SendMessageW(lab, WM_SETFONT, WPARAM(int(ensureFont())), 1)
-    y += 30
+    y += int32(S(30))
   var inputH = HWND(0)
   if choices.len > 0:
     inputH = CreateWindowExW(0, newWideCString("LISTBOX"), newWideCString(""),
                              DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP or
                                    WS_VSCROLL or LBS_NOTIFY or LBS_SORT),
-                             14, y, 340, int32(dlgH - y - 60), dlg,
+                             int32(S(14)), y, int32(S(340)),
+                             int32(dlgH - y - S(60)), dlg,
                              HMENU(100), inst, nil)
     for c in choices:
       discard SendMessageW(inputH, LB_ADDSTRING, 0,
@@ -1881,7 +1974,8 @@ proc inputDialog*(prompt, title: string, kind: string,
                              DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP or
                                    WS_VSCROLL or ES_LEFT or ES_MULTILINE or
                                    ES_AUTOVSCROLL or ES_WANTRETURN),
-                             14, y, 340, int32(dlgH - y - 60), dlg,
+                             int32(S(14)), y, int32(S(340)),
+                             int32(dlgH - y - S(60)), dlg,
                              HMENU(100), inst, nil)
   else:
     var es = DWORD(ES_LEFT or ES_AUTOHSCROLL)
@@ -1889,19 +1983,22 @@ proc inputDialog*(prompt, title: string, kind: string,
     inputH = CreateWindowExW(DWORD(WS_EX_CLIENTEDGE), newWideCString("EDIT"),
                              newWideCString(""),
                              DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP) or es,
-                             14, y, 340, 24, dlg, HMENU(100), inst, nil)
+                             int32(S(14)), y, int32(S(340)), int32(S(24)),
+                             dlg, HMENU(100), inst, nil)
   if inputH != 0:
     discard SendMessageW(inputH, WM_SETFONT, WPARAM(int(ensureFont())), 1)
-  let by = int32(dlgH) - 40
+  let by = int32(dlgH) - int32(S(40))
   let okB = CreateWindowExW(0, newWideCString("BUTTON"), newWideCString("OK"),
                             DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP or
                                   BS_DEFPUSHBUTTON),
-                            150, by, 90, 28, dlg, HMENU(1), inst, nil)
+                            int32(S(150)), by, int32(S(90)), int32(S(28)),
+                            dlg, HMENU(1), inst, nil)
   let cancelB = CreateWindowExW(0, newWideCString("BUTTON"),
                                 newWideCString("Cancel"),
                                 DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP or
                                       BS_PUSHBUTTON),
-                                250, by, 90, 28, dlg, HMENU(2), inst, nil)
+                                int32(S(250)), by, int32(S(90)), int32(S(28)),
+                                dlg, HMENU(2), inst, nil)
   discard SendMessageW(okB, WM_SETFONT, WPARAM(int(ensureFont())), 1)
   discard SendMessageW(cancelB, WM_SETFONT, WPARAM(int(ensureFont())), 1)
   if inputH != 0:
@@ -2070,16 +2167,16 @@ proc addListColumn*(name, label: string, width: int): bool =
   var col: LVCOLUMNW
   col.mask = UINT(LVCF_TEXT or LVCF_WIDTH or LVCF_FMT)
   col.fmt = int32(LVCFMT_LEFT)
-  col.cx = int32(if width > 0: width else: 120)
+  col.cx = int32(if width > 0: S(width) else: S(120))
   var lab = newWideCString(label)
   col.pszText = lab
   discard SendMessageW(w.hwnd, LVM_INSERTCOLUMNW,
                        WPARAM(w.colCount), LPARAM(cast[int](addr col)))
   w.columns.add(label)
   if width > 0:
-    w.columnWidths.add(width)
+    w.columnWidths.add(S(width))
   else:
-    w.columnWidths.add(120)
+    w.columnWidths.add(S(120))
   inc w.colCount
   true
 
@@ -2110,7 +2207,7 @@ proc setListColumnWidth*(name, label: string, width: int): bool =
   for i, c in w.columns:
     if c == label:
       discard SendMessageW(w.hwnd, LVM_SETCOLUMNWIDTH, WPARAM(i),
-                           LPARAM(MAKELPARAM(width, 0)))
+                           LPARAM(MAKELPARAM(S(width), 0)))
       return true
   false
 
@@ -2119,6 +2216,20 @@ proc setWidgetFont*(name, fontName: string, size: int, bold, italic: bool): bool
   if w == nil: return false
   applyFont(w, fontName, size, bold, italic)
   true
+
+proc refreshFontsForDpi*() =
+  ## rebuild the default font and every custom font after a DPI change
+  if gDefaultFont != HFONT(0):
+    discard DeleteObject(HGDIOBJ(gDefaultFont))
+    gDefaultFont = HFONT(0)
+  let df = ensureFont()
+  for w in gWidgets.values:
+    if w.fontName.len > 0:
+      w.font = makeFont(w.fontName, w.fontSize, w.fontBold, w.fontItalic)
+    discard SendMessageW(w.hwnd, WM_SETFONT, WPARAM(int(
+      if w.font != 0: w.font else: df)), 1)
+    if w.kind == "button" and w.bg != -1:
+      discard InvalidateRect(w.hwnd, nil, 1)
 
 # ---------------------------------------------------------------- interp bridges
 type

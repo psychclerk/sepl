@@ -621,6 +621,26 @@ const MF_SEPARATOR* = 0x800
 proc GetModuleHandleW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
 proc LoadLibraryW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
 proc GetProcAddress*(lib: HINSTANCE, name: cstring): pointer {.importc, dynlib: "kernel32", stdcall.}
+proc MulDiv*(a, b, c: int32): int32 {.importc, dynlib: "kernel32", stdcall.}
+proc GetDeviceCaps*(dc: HDC, index: int32): int32 {.importc, dynlib: "gdi32", stdcall.}
+proc SetProcessDPIAware*(): WINBOOL {.importc, dynlib: "user32", stdcall.}
+
+const
+  LOGPIXELSX* = 88
+  LOGPIXELSY* = 90
+  WM_DPICHANGED* = 0x02E0
+
+type
+  BITMAP* = object
+    bmType*: int32
+    bmWidth*: int32
+    bmHeight*: int32
+    bmWidthBytes*: int32
+    bmPlanes*: int16
+    bmBitsPixel*: int16
+    bmBits*: pointer
+
+proc GetObjectW*(h: HANDLE, c: int32, pv: pointer): int32 {.importc, dynlib: "gdi32", stdcall.}
 
 # GDI
 proc GetStockObject*(i: int32): HGDIOBJ {.importc, dynlib: "gdi32", stdcall.}
