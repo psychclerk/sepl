@@ -3810,18 +3810,14 @@ class Interpreter:
                 self._check_widget_window_alive(self.widgets[wname], wname,
                                                 node.line)
                 self.widgets[wname].Show(True)
-                parent = self.widgets[wname].GetParent()
-                if parent is not None:
-                    parent.Layout()
+                self._relayout_top(self.widgets[wname])
             else:
                 lay = self.layouts.get(wname)
                 if lay is None:
                     self._find_window(node.name).Show(True)
                 else:
                     lay["container"].Show(True)
-                    parent = lay["container"].GetParent()
-                    if parent is not None:
-                        parent.Layout()
+                    self._relayout_top(lay["container"])
         elif isinstance(node, HideControl):
             wname = self._resolve_widget_name(node.name, env)
             if wname in self.windows and self._window_alive(self.windows[wname]):
@@ -3830,9 +3826,7 @@ class Interpreter:
                 self._check_widget_window_alive(self.widgets[wname], wname,
                                                 node.line)
                 self.widgets[wname].Hide()
-                parent = self.widgets[wname].GetParent()
-                if parent is not None:
-                    parent.Layout()
+                self._relayout_top(self.widgets[wname])
             else:
                 lay = self.layouts.get(wname)
                 if lay is None:
@@ -3840,9 +3834,7 @@ class Interpreter:
                         f"Nothing called '{node.name}' to hide", node.line
                     )
                 lay["container"].Hide()
-                parent = lay["container"].GetParent()
-                if parent is not None:
-                    parent.Layout()
+                self._relayout_top(lay["container"])
         elif isinstance(node, FocusControl):
             wname = self._resolve_widget_name(node.name, env)
             if wname in self.windows and self._window_alive(self.windows[wname]):
@@ -3882,7 +3874,7 @@ class Interpreter:
             parent = widget.GetParent()
             widget.Destroy()
             if parent is not None:
-                parent.Layout()
+                self._relayout_top(parent)
         elif isinstance(node, WindowState):
             win = self._find_window(node.name)
             if node.action == "maximize":
@@ -4175,6 +4167,7 @@ class Interpreter:
                 if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
                     container.SetSize(parent_nb.GetClientSize())
                     container.Layout()
+                self._relayout_top(container)
                 return
             elif node.control_type == "markdownviewer":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -4192,6 +4185,7 @@ class Interpreter:
                 if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
                     container.SetSize(parent_nb.GetClientSize())
                     container.Layout()
+                self._relayout_top(container)
                 return
             elif node.control_type == "webview":
                 if not hasattr(wx, "html2") or not hasattr(wx.html2, "WebView"):
@@ -4207,6 +4201,7 @@ class Interpreter:
                 if isinstance(container, wx.Panel) and isinstance(parent_nb, wx.Notebook):
                     container.SetSize(parent_nb.GetClientSize())
                     container.Layout()
+                self._relayout_top(container)
                 return
             elif node.control_type == "tree":
                 w = wx.TreeCtrl(container,
@@ -4265,6 +4260,7 @@ class Interpreter:
                 if isinstance(parent_nb, wx.Notebook):
                     container.SetSize(parent_nb.GetClientSize())
                 container.Layout()
+            self._relayout_top(container)
         elif isinstance(node, SetControlProperty):
             if node.prop in ("checked", "enabled"):
                 mname = node.control
@@ -4343,9 +4339,7 @@ class Interpreter:
                 path = self._to_text(val)
                 bmp = self._load_image_bitmap(path, node.line)
                 widget.SetBitmap(bmp)
-                parent = widget.GetParent()
-                if parent is not None:
-                    parent.Layout()
+                self._relayout_top(widget)
             elif node.prop == "value":
                 if wtype == "checkbox":
                     widget.SetValue(bool(val))
@@ -4442,16 +4436,14 @@ class Interpreter:
                 mx = widget.GetMaxSize()
                 widget.SetMinSize((wid, mn.y))
                 widget.SetMaxSize((wid, mx.y))
-                if hasattr(widget, "Layout"):
-                    widget.Layout()
+                self._relayout_top(widget)
             elif node.prop == "height":
                 hid = int(val)
                 mn = widget.GetMinSize()
                 mx = widget.GetMaxSize()
                 widget.SetMinSize((mn.x, hid))
                 widget.SetMaxSize((mx.x, hid))
-                if hasattr(widget, "Layout"):
-                    widget.Layout()
+                self._relayout_top(widget)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown property '{node.prop}'", node.line
@@ -4590,6 +4582,7 @@ class Interpreter:
                     base.Add(container, proportion, wx.EXPAND | wx.ALL, 4)
             if node.layout_type == "tab":
                 base.Add(container, 1, wx.EXPAND | wx.ALL, 4)
+            self._relayout_top(container)
         elif isinstance(node, AddToLayout):
             entry = self.layouts.get(node.layout)
             widget = self.widgets.get(node.item)
@@ -4599,6 +4592,7 @@ class Interpreter:
                 )
             widget.Reparent(entry["container"])
             entry["sizer"].Add(widget, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM, 4)
+            self._relayout_top(widget)
         elif isinstance(node, SetWindowLayout):
             win = self._find_window(node.window)
             entry = self.layouts.get(node.layout)
@@ -4607,6 +4601,7 @@ class Interpreter:
                 if container.GetParent() is not win:
                     container.Reparent(win)
                 win.GetSizer().Add(container, 1, wx.EXPAND | wx.ALL, 4)
+                self._relayout_top(container)
         elif isinstance(node, RunEventLoop):
             app = self._ensure_app(node.line)
             win_name = node.name or (self._current_window_name() or "mainWindow")
@@ -5203,6 +5198,17 @@ class Interpreter:
         if name in self.windows:
             return self.windows[name]
         raise SEPLRuntimeError(f"Window '{name}' not found")
+
+    def _relayout_top(self, widget) -> None:
+        try:
+            top = widget
+            while top.GetParent() is not None:
+                top = top.GetParent()
+            top.Layout()
+        except RuntimeError:
+            pass
+        except Exception:
+            pass
 
     def _friendly_exception(self, exc: BaseException) -> str:
         if isinstance(exc, SEPLError):
