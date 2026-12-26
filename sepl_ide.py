@@ -434,6 +434,242 @@ RAW_COMP = _c("raw", "Raw", "Raw SEPL line", [("text", "SEPL line", "")],
               lambda f: f["text"])
 COMPONENTS["raw"] = RAW_COMP
 
+_reg(_c("window_icon", "Program", "Set the window icon (its)",
+        [("path", "Icon path expression", '"app.ico"', "expr")],
+        lambda f: f"set its icon to {f['path']}"))
+_reg(_c("window_opacity", "Program", "Set the window opacity (its)",
+        [("value", "0 to 255", "200")],
+        lambda f: f"set its opacity to {f['value']}"))
+_reg(_c("window_flag", "Program",
+        "Set a window flag: resizable / on top / fullscreen",
+        [("flag", "resizable, on top or fullscreen", "resizable"),
+         ("val", "true or false", "true")],
+        lambda f: f"set its {f['flag']} to {f['val']}"))
+_reg(_c("window_minsize", "Program", "Set the window minimum size",
+        [("w", "Width", "300"), ("h", "Height", "300")],
+        lambda f: f"set its min size to {f['w']} by {f['h']}"))
+_reg(_c("window_maxsize", "Program", "Set the window maximum size",
+        [("w", "Width", "800"), ("h", "Height", "600")],
+        lambda f: f"set its max size to {f['w']} by {f['h']}"))
+_reg(_c("window_read", "Reads",
+        "Read a window: position / size / maximized / minimized",
+        [("kind", "position, size, maximized or minimized", "position"),
+         ("win", "Window", "mainWindow"),
+         ("var", "Into variable", "winInfo")],
+        lambda f: f"{f['var']} = {f['kind']} in {f['win']}"))
+_reg(_c("dialog_result", "Reads", "Read the dialog result",
+        [("var", "Into variable", "dlgResult")],
+        lambda f: f"{f['var']} = the dialog result"))
+_reg(_c("mouse_position", "Reads", "Read the mouse position",
+        [("var", "Into variable", "mousePos")],
+        lambda f: f"{f['var']} = the mouse position"))
+_reg(_c("clipboard_read", "Reads", "Read the clipboard",
+        [("var", "Into variable", "clipText")],
+        lambda f: f"{f['var']} = the clipboard"))
+_reg(_c("clipboard_copy", "Reads", "Copy text to the clipboard",
+        [("value", "Expression", '"hello"', "expr")],
+        lambda f: f"copy {f['value']} to the clipboard"))
+_reg(_c("item_count", "Reads", "Read the item count of a list",
+        [("name", "List, drop down or list view", "colorList"),
+         ("var", "Into variable", "n")],
+        lambda f: f"{f['var']} = item count in {f['name']}"))
+_reg(_c("selected_row", "Reads",
+        "Read the selected row (all columns, or its number)",
+        [("name", "List or list view", "priceList"),
+         ("kind", "row or number", "row"),
+         ("var", "Into variable", "picked")],
+        lambda f: f"{f['var']} = selected {f['kind']} in {f['name']}"))
+_reg(_c("status_field", "Reads", "Read a statusbar field",
+        [("name", "Statusbar", "statusBar"), ("field", "Field number", "2"),
+         ("var", "Into variable", "fieldText")],
+        lambda f: f"{f['var']} = field {f['field']} of {f['name']}"))
+_reg(_c("scroll_read", "Reads", "Read a scrollable layout's scroll position",
+        [("name", "Scrollable layout", "scrollArea"),
+         ("var", "Into variable", "scrollPos")],
+        lambda f: f"{f['var']} = scroll in {f['name']}"))
+
+_reg(_c("scrollable_layout", "Layouts", "Create a scrollable layout",
+        [("name", "Layout name", "scrollArea"),
+         ("parent", "Window or layout", "mainCol")],
+        lambda f: f"create a scrollable layout called {f['name']}"
+                  f" in {f['parent']}"))
+_reg(_c("scroll_set", "Layouts", "Scroll a scrollable layout",
+        [("name", "Scrollable layout", "scrollArea"), ("x", "X", "0"),
+         ("y", "Y", "80")],
+        lambda f: f"set the scroll of {f['name']} to {f['x']} by {f['y']}"))
+
+_reg(_c("add_radiobutton", "Controls", "Add a radio button",
+        [("name", "Name", "smallRadio"),
+         ("text", "Label expression", '"Small"', "expr"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: (f"add a radio button called {f['name']}"
+                   f" saying {f['text']} to {f['target']}")))
+_reg(_c("add_tristate", "Controls", "Add a three state check box",
+        [("name", "Name", "maybeBox"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: (f"add a three state checkbox called {f['name']}"
+                   f" to {f['target']}")))
+_reg(_c("add_datepicker", "Controls", "Add a date picker",
+        [("name", "Name", "dueDate"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: f"add a date picker called {f['name']} to {f['target']}"))
+_reg(_c("add_fontpicker", "Controls", "Add a font picker",
+        [("name", "Name", "fontPick"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: f"add a font picker called {f['name']} to {f['target']}"))
+_reg(_c("add_colorpicker", "Controls", "Add a color picker",
+        [("name", "Name", "colorPick"),
+         ("target", "Window or layout", "mainCol")],
+        lambda f: f"add a color picker called {f['name']} to {f['target']}"))
+_reg(_c("set_tooltip", "Controls", "Set a tooltip",
+        [("name", "Widget, menu item or tool", "okBtn"),
+         ("text", "Tooltip expression", '"click me"', "expr")],
+        lambda f: f"set {f['name']} tooltip to {f['text']}"))
+_reg(_c("set_editable", "Controls", "Set editable (read-only) state",
+        [("name", "Widget", "notesBox"), ("val", "true or false", "false")],
+        lambda f: f"set {f['name']} editable to {f['val']}"))
+_reg(_c("scale_image", "Controls", "Scale an image",
+        [("name", "Image widget", "demoPic"), ("w", "Width", "120"),
+         ("h", "Height", "60")],
+        lambda f: f"scale the image {f['name']} to {f['w']} by {f['h']}"))
+_reg(_c("busy_cursor", "Controls",
+        "Busy or normal cursor (true = busy)",
+        [("val", "true or false", "true")],
+        lambda f: ("show the busy cursor" if str(f["val"]).lower() == "true"
+                   else "show the normal cursor")))
+_reg(_c("focus_nav", "Controls", "Move the focus to the next/previous control",
+        [("dir", "next or previous", "next"),
+         ("win", "Window", "mainWindow")],
+        lambda f: f"move to the {f['dir']} control in {f['win']}"))
+_reg(_c("list_insert_at", "Controls", "Insert an item at a position",
+        [("value", "Expression", '"Cyan"', "expr"),
+         ("name", "List", "colorList"), ("pos", "Position (from 1)", "1")],
+        lambda f: f"insert {f['value']} into {f['name']} at {f['pos']}"))
+_reg(_c("list_remove_row", "Controls", "Remove a row or item",
+        [("name", "List, drop down or list view", "colorList"),
+         ("row", "Row number", "1")],
+        lambda f: f"remove row {f['row']} from {f['name']}"))
+_reg(_c("lv_set_row", "Controls", "Replace a list view row",
+        [("name", "List view", "priceList"), ("row", "Row number", "1"),
+         ("values", "Columns list", '["Milk", "2.50"]', "expr")],
+        lambda f: f"set {f['name']} row {f['row']} to {f['values']}"))
+_reg(_c("lv_sort", "Controls", "Sort a list view by a column",
+        [("name", "List view", "priceList"), ("column", "Column number", "2")],
+        lambda f: f"sort {f['name']} by column {f['column']}"))
+
+_reg(_c("menu_item_radio", "Menus", "Add a radio menu item",
+        [("name", "Name", "smallIconsItem"),
+         ("text", "Label expression", '"&Small"', "expr"),
+         ("menu", "Menu", "viewMenu")],
+        lambda f: (f"add a radio menu item called {f['name']}"
+                   f" saying {f['text']} to {f['menu']}:"),
+        block=True, end="end menu item"))
+_reg(_c("menu_item_remove", "Menus", "Remove a menu item",
+        [("name", "Menu item", "goneItem")],
+        lambda f: f"remove the menu item {f['name']}"))
+_reg(_c("menu_item_rename", "Menus", "Rename a menu item",
+        [("name", "Menu item", "wrapItem"),
+         ("text", "New label expression", '"Wrap text"', "expr")],
+        lambda f: f"set {f['name']} text to {f['text']}"))
+_reg(_c("popup_menu", "Menus", "Show a menu at the mouse (popup)",
+        [("menu", "Menu", "viewMenu")],
+        lambda f: f"show the menu {f['menu']} at the mouse"))
+_reg(_c("tool_tooltip", "Menus", "Set a toolbar tool's tooltip",
+        [("name", "Tool", "saveTool"),
+         ("text", "Tooltip expression", '"Saves the file"', "expr")],
+        lambda f: f"set {f['name']} tooltip to {f['text']}"))
+
+_reg(_c("when_bind", "Events", "Bind a widget to an event (shorthand)",
+        [("control", "Widget", "okBtn"), ("event", "Event name", "clicked")],
+        lambda f: f"bind {f['control']} to {f['event']}:", block=True,
+        end="end when"))
+_reg(_c("when_idle", "Events", "When the app is idle",
+        [], lambda f: "when the app is idle:", block=True, end="end when"))
+_reg(_c("when_dropped", "Events", "When files are dropped on a widget",
+        [("control", "Window or widget", "mainWindow")],
+        lambda f: f"when files are dropped on {f['control']}:", block=True,
+        end="end when"))
+_reg(_c("when_rightclicked", "Events", "When a widget is right-clicked",
+        [("control", "Window or widget", "priceList")],
+        lambda f: f"when {f['control']} is rightclicked:", block=True,
+        end="end when"))
+
+_reg(_c("timer_after", "Timers", "Run once after a delay",
+        [("duration", "How long", "500"), ("unit", "milliseconds, seconds or minutes", "milliseconds")],
+        lambda f: f"after {f['duration']} {f['unit']}:", block=True,
+        end="end timer"))
+_reg(_c("timer_every", "Timers", "Run again and again (named timer)",
+        [("duration", "How long", "2"), ("unit", "milliseconds, seconds or minutes", "seconds"),
+         ("name", "Timer name", "ticker")],
+        lambda f: (f"every {f['duration']} {f['unit']}"
+                   f" called {f['name']}:"), block=True, end="end timer"))
+_reg(_c("timer_stop", "Timers", "Stop a named timer",
+        [("name", "Timer name", "ticker")],
+        lambda f: f"stop the timer {f['name']}"))
+
+_reg(_c("open_database", "Database", "Open a database",
+        [("path", "File path expression", '"school.db"', "expr"),
+         ("name", "Into variable (or blank for 'as' form)", "schoolDatabase")],
+        lambda f: (f"open the database {f['path']} as {f['name']}"
+                   if f.get("name")
+                   else f"open the database {f['path']}")))
+_reg(_c("create_table", "Database", "Create a table (columns inside)",
+        [("name", "Table name", "students"), ("db", "Database variable", "schoolDatabase")],
+        lambda f: f"create a table called {f['name']} in {f['db']}:",
+        block=True, end="end table"))
+_reg(_c("add_column", "Database", "Add a column (inside create table)",
+        [("type", "text, integer, decimal, boolean or date", "text"),
+         ("name", "Column name", "studentName"),
+         ("primary", "Mark as the primary key (true/false)", "false")],
+        lambda f: (f"add a {f['type']} column called {f['name']}"
+                   + (" as the primary key"
+                      if str(f["primary"]).lower() == "true" else ""))))
+_reg(_c("add_record", "Database", "Add a record",
+        [("table", "Table", "students"), ("db", "Database variable", "schoolDatabase"),
+         ("fields", "field = value, ...", 'studentName = "Anika", studentAge = 10', "expr")],
+        lambda f: (f"add a new record to {f['table']} in {f['db']} with"
+                   f" {f['fields']}")))
+_reg(_c("find_records", "Database", "Find records",
+        [("var", "Into variable", "queryResult"), ("table", "Table", "students"),
+         ("db", "Database variable", "schoolDatabase"),
+         ("where", "Where condition (or blank for all)", "studentAge > 10", "expr")],
+        lambda f: (f"{f['var']} = find all records in {f['table']}"
+                   f" in {f['db']}"
+                   + (f" where {f['where']}" if f["where"] else ""))))
+_reg(_c("query_db", "Database", "Run SQL with ? parameters",
+        [("var", "Into variable (or blank to use queryResult)", "found"),
+         ("db", "Database variable", "schoolDatabase"),
+         ("sql", "SQL text", '"SELECT * FROM students WHERE studentAge > ?"', "expr"),
+         ("params", "Parameters list", "[10]", "expr")],
+        lambda f: (f"query {f['db']} with {f['sql']} parameters {f['params']}"
+                   if not f.get("var")
+                   else f"{f['var']} = query {f['db']} with {f['sql']}"
+                        f" parameters {f['params']}")))
+_reg(_c("update_records", "Database", "Update records (set + where inside)",
+        [("table", "Table", "students"), ("db", "Database variable", "schoolDatabase"),
+         ("all", "All records (true/false)", "false")],
+        lambda f: (f"update all records in {f['table']} in {f['db']}:"
+                   if str(f.get("all")).lower() == "true"
+                   else f"update {f['table']} in {f['db']}:"),
+        block=True, end="end update"))
+_reg(_c("update_set", "Database", "Set inside update (with where)",
+        [("assign", "column = value", "studentAge = 11", "expr"),
+         ("where", "Where condition (or blank with 'all records')", 'studentName == "Anika"', "expr")],
+        lambda f: (f"set {f['assign']} where {f['where']}"
+                   if f.get("where")
+                   else f"set {f['assign']}")))
+_reg(_c("delete_records", "Database", "Delete records",
+        [("table", "Table", "students"), ("db", "Database variable", "schoolDatabase"),
+         ("where", "Where condition (or blank for 'all records')", 'studentName == "Anika"', "expr")],
+        lambda f: (f"delete all records from {f['table']} in {f['db']}"
+                   if not f.get("where")
+                   else (f"delete records from {f['table']} in {f['db']}"
+                         f" where {f['where']}"))))
+_reg(_c("close_database", "Database", "Close a database",
+        [("name", "Database variable", "schoolDatabase")],
+        lambda f: f"close the database {f['name']}"))
+
+
 
 # --------------------------------------------------------------------------
 # Step model and code generation
@@ -466,20 +702,21 @@ def gen_step(step, indent=0):
         return [pad + step.text] if step.text.strip() else []
     if step.comp == "if":
         lines = [pad + comp["gen"](step.fields)]
-        split = None
-        for i, child in enumerate(step.children):
-            if child.comp == "otherwise":
-                split = i
+        segment = []
+        for child in step.children + [None]:
+            if child is not None and child.comp not in ("otherwise",
+                                                        "otherwise_if"):
+                segment.append(child)
+                continue
+            for c in segment:
+                lines.extend(gen_step(c, indent + 1))
+            segment = []
+            if child is None:
                 break
-        if split is None:
-            for child in step.children:
-                lines.extend(gen_step(child, indent + 1))
-        else:
-            for child in step.children[:split]:
-                lines.extend(gen_step(child, indent + 1))
-            lines.append(pad + "otherwise:")
-            for child in step.children[split + 1:]:
-                lines.extend(gen_step(child, indent + 1))
+            if child.comp == "otherwise":
+                lines.append(pad + "otherwise:")
+            else:
+                lines.append(pad + "otherwise if " + child.text + ":")
         return lines
     lines = [pad + comp["gen"](step.fields)]
     if comp["block"]:
@@ -512,6 +749,9 @@ def expr_text(node):
                 return "true"
             if v is False:
                 return "false"
+            if isinstance(v, float) and ("e" in str(v) or "E" in str(v)):
+                text = f"{v:.20f}".rstrip("0")
+                return text + "0" if text.endswith(".") else text
             return str(v)
         if cls == "Identifier":
             return node.name
@@ -541,6 +781,70 @@ def expr_text(node):
             return f"value in {node.control}"
         if cls == "ReadSelection":
             return f"selection in {node.control}"
+        if cls == "IndexGet":
+            o, i = expr_text(node.target), expr_text(node.index)
+            if o is None or i is None:
+                return None
+            return f"{o}[{i}]"
+        if cls == "ReadWindowInfo":
+            if node.which == "scroll":
+                return f"scroll in {node.target}"
+            return f"{node.which} in {node.target}"
+        if cls == "ReadWindowState":
+            return f"{node.which} in {node.target}"
+        if cls == "ReadItemCount":
+            return f"item count in {node.target}"
+        if cls == "ReadSelectedRow":
+            return f"selected {node.which} in {node.target}"
+        if cls == "ReadStatusField":
+            f = expr_text(node.field)
+            if f is None:
+                return None
+            return f"field {f} of {node.target}"
+        if cls == "ReadClipboard":
+            return "the clipboard"
+        if cls == "ReadMousePosition":
+            return "the mouse position"
+        if cls == "ReadDialogResult":
+            return "the dialog result"
+        if cls == "ReadDroppedFiles":
+            return "the dropped files"
+        if cls == "AttributeAccess":
+            parts = []
+            obj = node
+            while type(obj).__name__ == "AttributeAccess":
+                parts.append(obj.attr)
+                obj = obj.obj
+            base = expr_text(obj)
+            if base is None:
+                return None
+            return base + "".join("." + p for p in reversed(parts))
+        if cls == "MethodCall":
+            o = expr_text(node.obj)
+            if o is None or getattr(node, "kwargs", None):
+                return None
+            args = [expr_text(a) for a in node.args]
+            if any(a is None for a in args):
+                return None
+            return (o + "." + node.method + "(" + ", ".join(args) + ")")
+        if cls in ("DictContains", "DictHasKey"):
+            key = expr_text(node.key)
+            if key is None:
+                return None
+            return f"{node.dict_var} has key {key}"
+        if cls == "FindAll":
+            return f"find all records in {node.table} in {node.database}"
+        if cls == "FindRecords":
+            cond = expr_text(node.cond) if node.cond is not None else ""
+            base = f"find all records in {node.table} in {node.database}"
+            return base + (f" where {cond}" if cond else "")
+        if cls == "ParameterisedQuery":
+            sql = expr_text(node.sql)
+            params = expr_text_list(node.params)
+            if sql is None or params is None:
+                return None
+            return (f"query {node.database} with {sql}"
+                    f" parameters {params}")
         if cls == "ReadCaret":
             return f"caret {node.part} in {node.control}"
         if cls == "FileExists":
@@ -788,13 +1092,17 @@ def _imp_edit_op(node, lines):
 
 
 def _imp_if(node, lines):
-    if len(node.branches) > 1:
-        return None
     cond, body = node.branches[0]
     cond_text = expr_text(cond)
     if cond_text is None:
         return None
     step = _blk("if", {"cond": cond_text}, list(body), lines)
+    for branch_cond, branch_body in node.branches[1:]:
+        branch_text = expr_text(branch_cond)
+        if branch_text is None:
+            return None
+        step.children.append(Step("otherwise_if", text=branch_text))
+        step.children.extend(_stmts_to_steps(branch_body, lines))
     if node.otherwise is not None:
         step.children.append(Step("otherwise"))
         step.children.extend(_stmts_to_steps(node.otherwise, lines))
@@ -855,24 +1163,26 @@ def _imp_return(node, lines):
 
 
 def _imp_call_expr(node, lines):
-    if node.module is not None or node.kwargs:
-        return None
-    args = [expr_text(a) for a in node.args]
-    if any(a is None for a in args):
-        return None
-    return Step("call_task",
-                {"name": node.name, "args": ", ".join(args)})
+    if node.module is None and not node.kwargs:
+        args = [expr_text(a) for a in node.args]
+        if all(a is not None for a in args):
+            return Step("call_task",
+                        {"name": node.name, "args": ", ".join(args)})
+    text = _src_line(lines, getattr(node, "line", 1))
+    return Step("raw", text=text) if text else None
 
 
 def _imp_call_statement(node, lines):
     call = node.call
     if type(call).__name__ != "CallExpr":
         return None
-    args = [expr_text(a) for a in call.args]
-    if any(a is None for a in args):
-        return None
-    return Step("call_task",
-                {"name": call.name, "args": ", ".join(args)})
+    if call.module is None and not call.kwargs:
+        args = [expr_text(a) for a in call.args]
+        if all(a is not None for a in args):
+            return Step("call_task",
+                        {"name": call.name, "args": ", ".join(args)})
+    text = _src_line(lines, getattr(node, "line", 1))
+    return Step("raw", text=text) if text else None
 
 
 def _imp_set_window_property(node, lines):
@@ -975,6 +1285,16 @@ def _imp_set_control_property(node, lines):
         return Step("set_text_aligned", {"name": node.control, "text": "",
                                          "dir": node.align or
                                          (expr_text(node.value) or "")})
+    if node.prop == "tooltip":
+        value = expr_text(node.value)
+        if value is None:
+            return None
+        return Step("set_tooltip", {"name": node.control, "text": value})
+    if node.prop == "editable":
+        value = expr_text(node.value)
+        if value is None:
+            return None
+        return Step("set_editable", {"name": node.control, "val": value})
     if node.prop in ("checked", "enabled"):
         value = expr_text(node.value)
         if value is None:
@@ -1042,8 +1362,8 @@ def _imp_list_set_col_width(node, lines):
 
 
 def _imp_create_layout(node, lines):
-    cid = {"vertical": "vlayout", "horizontal": "hlayout",
-           "grid": "gridlayout", "tab": "tablayout"}.get(node.layout_type)
+    cid = {"vertical": "vlayout", "horizontal": "hlayout", "grid": "gridlayout",
+           "tab": "tablayout", "scrollable": "scrollable_layout"}.get(node.layout_type)
     if cid is None:
         return None
     return Step(cid, {"name": node.name, "parent": node.parent or ""})
@@ -1122,8 +1442,10 @@ def _imp_menu_item(node, lines):
         label = '"' + label.replace('\\', '\\\\') \
             .replace('"', '\\"') + '"'
     if getattr(node, "name", ""):
-        cid = "menu_item_checkable" if getattr(node, "checkable", False) \
-            else "menu_item_named"
+        cid = ("menu_item_radio" if getattr(node, "radio", False)
+               else "menu_item_checkable"
+               if getattr(node, "checkable", False)
+               else "menu_item_named")
         return Step(cid, {"name": node.name, "text": label,
                           "menu": node.menu,
                           "shortcut": node.shortcut or ""},
@@ -1172,12 +1494,21 @@ def _imp_tree_add_leaf(node, lines):
 def _imp_bind_event(node, lines):
     cmap = {"clicked": "when_clicked", "changed": "when_changed",
             "entered": "when_entered", "closed": "when_closed"}
+    if node.event == "idle":
+        return _blk("when_idle", {}, node.body, lines)
     cid = cmap.get(node.event)
     if cid is None:
         if node.event not in ("caretmoved", "textchanged", "keypressed",
-                              "resized", "selected"):
+                              "resized", "selected", "rightclicked",
+                              "activated", "deactivated", "minimized",
+                              "restored", "expanded", "collapsed",
+                              "hovered", "unhovered", "hover",
+                              "doubleclicked", "focused", "unfocused"):
             return None
-        cid = "when_event"
+        if node.event == "rightclicked":
+            cid = "when_rightclicked"
+        else:
+            cid = "when_event"
     fields = {"control": node.widget}
     if cid == "when_event":
         fields["event"] = node.event
@@ -1240,6 +1571,204 @@ def _imp_window_state(node, lines):
     return Step(cid, {"win": node.name})
 
 
+
+def _duration_fields(node):
+    value = getattr(node, "value", None)
+    inner = getattr(value, "value", None)
+    if not (isinstance(inner, tuple) and len(inner) == 3):
+        return None
+    dur = expr_text(inner[1])
+    if dur is None:
+        return None
+    unit = {1: "milliseconds", 1000: "seconds",
+            60000: "minutes"}.get(inner[2], "milliseconds")
+    return {"duration": dur, "unit": unit}
+
+
+def _imp_timer_after(node, lines):
+    fields = _duration_fields(node)
+    if fields is None:
+        return None
+    return _blk("timer_after", fields, node.body, lines)
+
+
+def _imp_timer_every(node, lines):
+    fields = _duration_fields(node)
+    if fields is None:
+        return None
+    fields["name"] = node.name or ""
+    return _blk("timer_every", fields, node.body, lines)
+
+
+def _imp_stop_timer(node, lines):
+    return Step("timer_stop", {"name": node.name})
+
+
+def _imp_busy_cursor(node, lines):
+    return Step("busy_cursor", {"val": "true" if node.busy else "false"})
+
+
+def _imp_clipboard_copy(node, lines):
+    value = expr_text(node.value)
+    if value is None:
+        return None
+    return Step("clipboard_copy", {"value": value})
+
+
+def _imp_lv_set_row(node, lines):
+    row = expr_text(node.row)
+    values = expr_text(node.values)
+    if row is None or values is None:
+        return None
+    return Step("lv_set_row", {"name": node.target, "row": row,
+                               "values": values})
+
+
+def _imp_list_remove_row(node, lines):
+    row = expr_text(node.row)
+    if row is None:
+        return None
+    return Step("list_remove_row", {"name": node.target, "row": row})
+
+
+def _imp_list_insert_at(node, lines):
+    value = expr_text(node.value)
+    pos = expr_text(node.pos)
+    if value is None or pos is None:
+        return None
+    return Step("list_insert_at", {"value": value, "name": node.target,
+                                   "pos": pos})
+
+
+def _imp_lv_sort(node, lines):
+    column = expr_text(node.column)
+    if column is None:
+        return None
+    return Step("lv_sort", {"name": node.target, "column": column})
+
+
+def _imp_menu_item_remove(node, lines):
+    return Step("menu_item_remove", {"name": node.name})
+
+
+def _imp_scroll_set(node, lines):
+    x, y = expr_text(node.x), expr_text(node.y)
+    if x is None or y is None:
+        return None
+    return Step("scroll_set", {"name": node.target, "x": x, "y": y})
+
+
+def _imp_scale_image(node, lines):
+    w, h = expr_text(node.w), expr_text(node.h)
+    if w is None or h is None:
+        return None
+    return Step("scale_image", {"name": node.name, "w": w, "h": h})
+
+
+def _imp_focus_nav(node, lines):
+    return Step("focus_nav", {"dir": "next" if node.forward else "previous",
+                              "win": node.window})
+
+
+def _imp_when_dropped(node, lines):
+    return _blk("when_dropped", {"control": node.widget}, node.body, lines)
+
+
+def _imp_popup_menu(node, lines):
+    return Step("popup_menu", {"menu": node.menu})
+
+
+def _imp_open_database(node, lines):
+    path = expr_text(node.path)
+    if path is None:
+        return None
+    return Step("open_database", {"path": path,
+                                  "name": node.var_name or ""})
+
+
+def _imp_create_table(node, lines):
+    fields = {"name": node.name, "db": node.database}
+    step = Step("create_table", fields)
+    for coltype, colname in node.columns:
+        step.children.append(Step(
+            "add_column",
+            {"type": coltype, "name": colname,
+             "primary": "true" if colname == node.primary_key else "false"}))
+    return step
+
+
+def _imp_insert_row(node, lines):
+    parts = []
+    for field, value in node.values:
+        text = expr_text(value)
+        if text is None:
+            return None
+        parts.append(f"{field} = {text}")
+    if not parts:
+        return None
+    return Step("add_record", {"table": node.table, "db": node.database,
+                               "fields": ", ".join(parts)})
+
+
+def _imp_query_db(node, lines):
+    sql = expr_text(node.sql)
+    if sql is None:
+        return None
+    params = expr_text_list(node.params)
+    if params is None:
+        return None
+    return Step("query_db", {"var": "", "db": node.database, "sql": sql,
+                             "params": params})
+
+
+def _imp_update_records(node, lines):
+    step = Step("update_records", {"table": node.table, "db": node.database,
+                                   "all": "true" if node.all_records
+                                   else "false"})
+    for field, value, cond in node.sets:
+        text = expr_text(value)
+        if text is None:
+            return None
+        assign = f"{field} = {text}"
+        where = expr_text(cond) if cond is not None else ""
+        if not node.all_records and where == "":
+            return None
+        if node.all_records:
+            where = ""
+        step.children.append(Step("update_set",
+                                  {"assign": assign, "where": where}))
+    if not step.children:
+        return None
+    return step
+
+
+def _imp_delete_records(node, lines):
+    where = expr_text(node.cond) if node.cond is not None else ""
+    if not node.all_records and where == "":
+        return None
+    if node.all_records:
+        where = ""
+    return Step("delete_records", {"table": node.table, "db": node.database,
+                                   "where": where})
+
+
+def _imp_add_column(node, lines):
+    return Step("raw",
+                text=(f"add a {node.coltype} column called {node.name}"
+                      f" to {node.table} in {node.database}"))
+
+
+def _imp_close_database(node, lines):
+    return Step("close_database", {"name": node.name})
+
+
+def expr_text_list(nodes):
+    parts = [expr_text(n) for n in nodes]
+    if any(p is None for p in parts):
+        return None
+    return "[" + ", ".join(parts) + "]"
+
+
 _IMPORTERS = {
     "Say": _imp_say, "Assign": _imp_assign, "Ask": _imp_ask,
     "If": _imp_if, "RepeatTimes": _imp_repeat_times,
@@ -1280,7 +1809,26 @@ _IMPORTERS = {
     "Skip": lambda node, lines: Step("skip"),
     "StopLoop": lambda node, lines: Step("stop"),
     "CancelClose": lambda node, lines: Step("cancel_close"),
+    "TimerAfter": _imp_timer_after, "TimerEvery": _imp_timer_every,
+    "StopTimer": _imp_stop_timer, "BusyCursor": _imp_busy_cursor,
+    "CopyToClipboard": _imp_clipboard_copy,
+    "ListViewSetRow": _imp_lv_set_row, "ListRemoveRow": _imp_list_remove_row,
+    "ListInsertItem": _imp_list_insert_at,
+    "ListSortColumn": _imp_lv_sort, "MenuRemoveItem": _imp_menu_item_remove,
+    "SetScrollPos": _imp_scroll_set, "ScaleImageWidget": _imp_scale_image,
+    "NavigateFocus": _imp_focus_nav, "WhenDropped": _imp_when_dropped,
+    "ShowMenuPopup": _imp_popup_menu,
+    "MethodCall": lambda node, lines: (
+        Step("raw", text=_src_line(lines, getattr(node, "line", 1)))
+        if _src_line(lines, getattr(node, "line", 1)) else None),
+    "OpenDatabase": _imp_open_database, "CreateTable": _imp_create_table,
+    "InsertRow": _imp_insert_row,
+    "ParameterisedQuery": _imp_query_db, "UpdateRecords": _imp_update_records,
+    "DeleteRecords": _imp_delete_records, "AddColumn": _imp_add_column,
+    "CloseDatabase": _imp_close_database,
 }
+
+
 
 
 def import_source(source):
@@ -1525,6 +2073,9 @@ class IdeFrame(wx.Frame):
         leftcol.GetSizer().Add(self.browser, 1, wx.EXPAND)
         self.browser.Bind(wx.EVT_TREE_ITEM_ACTIVATED, self.on_browser_activate)
         self._fill_browser()
+        root_item = self.browser.GetRootItem()
+        if root_item.IsOk():
+            self.browser.Expand(root_item)
         leftcol.SetMinSize(self._dip((180, -1)))
         split.Add(leftcol, 0, wx.EXPAND | wx.ALL, self._dip(4))
 
