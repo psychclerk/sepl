@@ -470,6 +470,64 @@ proc parsePrimary(p: var Parser): Node =
     discard p.advance()
     let cname = p.expectName().text
     return ReadSelection(line: line, control: cname)
+  if (t.kind in {tkKeyword, tkIdent}) and
+      t.text.toLowerAscii() in ["position", "size", "maximized", "minimized",
+                                "scroll"] and
+      p.peek(1).text == "in" and p.peek(2).kind in {tkIdent, tkKeyword}:
+    let which = t.text.toLowerAscii()
+    discard p.advance()
+    discard p.advance()
+    let cname = p.expectName().text
+    return GuiReadExpr(line: line, which: which, target: cname)
+  if (t.kind in {tkKeyword, tkIdent}) and t.text.toLowerAscii() == "item" and
+      p.peek(1).text == "count" and p.peek(2).text == "in":
+    discard p.advance()
+    discard p.advance()
+    discard p.advance()
+    let cname = p.expectName().text
+    return GuiReadExpr(line: line, which: "itemcount", target: cname)
+  if (t.kind in {tkKeyword, tkIdent}) and t.text.toLowerAscii() == "selected" and
+      p.peek(1).text in ["row", "number"] and p.peek(2).text == "in":
+    let which = p.peek(1).text
+    discard p.advance()
+    discard p.advance()
+    discard p.advance()
+    let cname = p.expectName().text
+    return GuiReadExpr(line: line,
+                       which: (if which == "row": "selectedrow"
+                               else: "selectednumber"),
+                       target: cname)
+  if (t.kind in {tkKeyword, tkIdent}) and t.text.toLowerAscii() == "field" and
+      p.peek(1).kind == tkNumber and p.peek(2).text == "of":
+    let fnum = litNode(line, vkInt(parseInt(p.peek(1).text)))
+    discard p.advance()
+    discard p.advance()
+    discard p.advance()
+    let cname = p.expectName().text
+    return GuiReadExpr(line: line, which: "statusfield", target: cname,
+                       extra: fnum)
+  if t.kind == tkKeyword and t.text == "the":
+    if p.peek(1).text == "clipboard" and
+        (p.peek(2).kind in {tkDedent, tkEof, tkPunct} or
+         p.peek(2).kind == tkOp and p.peek(2).text == ")"):
+      discard p.advance()
+      discard p.advance()
+      return GuiReadExpr(line: line, which: "clipboard", target: "")
+    if p.peek(1).text == "mouse" and p.peek(2).text == "position":
+      discard p.advance()
+      discard p.advance()
+      discard p.advance()
+      return GuiReadExpr(line: line, which: "mouse", target: "")
+    if p.peek(1).text == "dialog" and p.peek(2).text == "result":
+      discard p.advance()
+      discard p.advance()
+      discard p.advance()
+      return GuiReadExpr(line: line, which: "dialogresult", target: "")
+    if p.peek(1).text == "dropped" and p.peek(2).text == "files":
+      discard p.advance()
+      discard p.advance()
+      discard p.advance()
+      return GuiReadExpr(line: line, which: "droppedfiles", target: "")
   if t.kind == tkIdent and t.text == "caret" and
       p.peek(1).text in ["line", "column", "col"]:
     discard p.advance()
@@ -639,6 +697,16 @@ proc withAlign(p: var Parser, node: Node): Node =
       GuiStmt(node).c = word
   return node
 
+proc parseAlignWord(p: var Parser): string =
+  # consumes "aligned <direction>" if present; returns "" or the direction
+  if p.matchKeyword("aligned"):
+    p.consumeKeyword("aligned")
+    var word = p.advance().text.toLowerAscii()
+    if word in ["centered", "centred", "centre"]:
+      word = "center"
+    return word
+  return ""
+
 proc parseGuiControlAdd(p: var Parser, line: int, kind: string): Node =
   # after "add a <kind>"; handles `called N` / `saying "T"` then `to T`
   var name = ""
@@ -801,7 +869,9 @@ proc parseCreate(p: var Parser): Node =
           "slider", "spinner", "progress bar", "progressbar", "tree",
           "check box", "checkbox", "code editor", "codeeditor",
           "markdown viewer", "markdownviewer", "web view", "webview",
-          "image", "picture", "radio button", "date picker", "time picker"]
+          "image", "picture", "radio button", "date picker", "time picker",
+          "font picker", "color picker", "colour picker",
+          "three state checkbox", "three state check box"]
         # (multi-word kinds appear as consecutive keywords in the token
         # stream, so match the longest run of kind words)
         var words: seq[string] = @[]
@@ -827,6 +897,8 @@ proc parseCreate(p: var Parser): Node =
               of "markdown viewer", "markdownviewer": "markdownviewer"
               of "web view", "webview": "webview"
               of "picture": "image"
+              of "three state check box": "three state checkbox"
+              of "colour picker": "color picker"
               else: cand
             return p.parseGuiControlAdd(line, kind)
         p.pos = save
@@ -937,11 +1009,18 @@ proc parseAdd(p: var Parser): Node =
       g = GuiStmt(line: line, kind: kind, a: name, b: win, extra: extra)
     return g
   if p.matchKeyword("a", "checkable", "menu", "item") or
+      p.matchKeyword("a", "radio", "menu", "item") or
       p.matchKeyword("a", "menu", "item"):
     var checkable = false
+    var flag = ""
     if p.matchKeyword("a", "checkable", "menu", "item"):
       p.consumeKeyword("a", "checkable", "menu", "item")
       checkable = true
+      flag = "checkable"
+    elif p.matchKeyword("a", "radio", "menu", "item"):
+      p.consumeKeyword("a", "radio", "menu", "item")
+      checkable = true
+      flag = "radio"
     else:
       p.consumeKeyword("a", "menu", "item")
     var name = ""
@@ -966,7 +1045,7 @@ proc parseAdd(p: var Parser): Node =
         let g = GuiStmt(line: line, kind: "menuitem", a: name, b: target)
         g.body = body
         g.extra.add(litNode(line, vkStr("")))
-        g.extra.add(litNode(line, vkStr(if checkable: "checkable" else: "")))
+        g.extra.add(litNode(line, vkStr(flag)))
         return g
       raise newParseError("Expected 'saying' after 'menu item'", line,
                           "add a menu item saying \"Open\" to fileMenu")
@@ -980,7 +1059,7 @@ proc parseAdd(p: var Parser): Node =
     let g = GuiStmt(line: line, kind: "menuitem", a: label, b: target, c: sc)
     g.body = body
     g.extra.add(litNode(line, vkStr(name)))
-    g.extra.add(litNode(line, vkStr(if checkable: "checkable" else: "")))
+    g.extra.add(litNode(line, vkStr(flag)))
     return g
   if p.matchKeyword("a", "submenu", "called"):
     p.consumeKeyword("a", "submenu", "called")
@@ -1105,7 +1184,9 @@ proc parseAdd(p: var Parser): Node =
       "slider", "spinner", "progress bar", "progressbar", "tree",
       "check box", "checkbox", "code editor", "codeeditor",
       "markdown viewer", "markdownviewer", "web view", "webview",
-      "image", "picture", "radio button", "date picker", "time picker"]
+      "image", "picture", "radio button", "date picker", "time picker",
+      "font picker", "color picker", "colour picker",
+      "three state checkbox", "three state check box"]
     var words: seq[string] = @[]
     var k = p.pos
     while p.toks[k].kind in {tkKeyword, tkIdent} and words.len < 4:
@@ -1127,6 +1208,8 @@ proc parseAdd(p: var Parser): Node =
           of "markdown viewer", "markdownviewer": "markdownviewer"
           of "web view", "webview": "webview"
           of "picture": "image"
+          of "three state check box": "three state checkbox"
+          of "colour picker": "color picker"
           else: cand
       elif cand == "date column":
         kind = "dbcolumn-date"
@@ -1201,6 +1284,12 @@ proc parseRemove(p: var Parser): Node =
     p.consumeKeyword("from")
     let target = p.expect(tkIdent, "list name").text
     return ListRemoveStmt(line: line, value: k, target: target)
+  if p.matchKeyword("row"):
+    p.consumeKeyword("row")
+    let rowE = p.parseExpression()
+    p.consumeKeyword("from")
+    let target = p.expectName().text
+    return GuiStmt(line: line, kind: "removerow", a: target, extra: @[rowE])
   if p.peek().kind == tkIdent:
     let val = p.parseExpression()
     if p.matchKeyword("from"):
@@ -1257,6 +1346,27 @@ proc parseSet*(p: var Parser): Node =
       let h = p.parseExpression()
       return SetWindowPropStmt(line: line, name: "__current__", prop: "position",
                                valueA: w, valueB: h)
+    if prop == "on" and p.peek().text == "top":
+      discard p.advance()
+      p.consumeKeyword("to")
+      let v = p.parseExpression()
+      return SetWindowPropStmt(line: line, name: "__current__", prop: "ontop",
+                               valueA: v)
+    if prop in ["min size", "max size"] or
+        (prop == "min" and p.peek().text == "size") or
+        (prop == "max" and p.peek().text == "size"):
+      var pname = prop
+      if pname in ["min", "max"]:
+        discard p.advance()
+        pname = pname & " size"
+      p.consumeKeyword("to")
+      let w = p.parseExpression()
+      p.consumeKeyword("by")
+      let h = p.parseExpression()
+      return SetWindowPropStmt(line: line, name: "__current__",
+                               prop: (if pname == "min size": "minsize"
+                                      else: "maxsize"),
+                               valueA: w, valueB: h)
     p.consumeKeyword("to")
     let v = p.parseExpression()
     return SetWindowPropStmt(line: line, name: "__current__", prop: prop,
@@ -1270,6 +1380,14 @@ proc parseSet*(p: var Parser): Node =
     p.consumeKeyword("to")
     let v = p.parseExpression()
     return SetControlPropStmt(line: line, control: name, prop: prop, value: v)
+  if p.matchKeyword("the", "scroll", "of"):
+    p.consumeKeyword("the", "scroll", "of")
+    let name = p.expectName().text
+    p.consumeKeyword("to")
+    let x = p.parseExpression()
+    p.consumeKeyword("by")
+    let y = p.parseExpression()
+    return GuiStmt(line: line, kind: "scrollset", a: name, extra: @[x, y])
   if p.peek().kind == tkIdent:
     let name = p.advance().text
     if p.peek().kind == tkString and p.peek(1).text == "column":
@@ -1291,15 +1409,21 @@ proc parseSet*(p: var Parser): Node =
     if p.matchKeyword("text"):
       p.consumeKeyword("text")
       p.consumeKeyword("to")
-      let v = p.parseExpression()
-      if p.matchKeyword("in") and p.peek(1).text == "field":
-        p.consumeKeyword("in")
-        discard p.advance()
-        let field = parseInt(p.expect(tkNumber, "field number").text)
-        return SetStatusFieldStmt(line: line, control: name, value: v,
-                                  field: field)
+      var align = p.parseAlignWord()
+      var v: Node = nil
+      if align.len == 0:
+        v = p.parseExpression()
+        if p.matchKeyword("in") and p.peek(1).text == "field":
+          p.consumeKeyword("in")
+          discard p.advance()
+          let field = parseInt(p.expect(tkNumber, "field number").text)
+          return SetStatusFieldStmt(line: line, control: name, value: v,
+                                    field: field)
+        align = p.parseAlignWord()
+      if v == nil:
+        v = litNode(line, vkStr(""))
       return SetControlPropStmt(line: line, control: name, prop: "text",
-                                value: v)
+                                value: v, align: align)
     if p.matchKeyword("layout", "to"):
       p.consumeKeyword("layout", "to")
       let lay = p.expect(tkIdent, "layout name").text
@@ -1307,8 +1431,9 @@ proc parseSet*(p: var Parser): Node =
     if p.matchKeyword("label", "to"):
       p.consumeKeyword("label", "to")
       let v = p.parseExpression()
+      let align = p.parseAlignWord()
       return SetControlPropStmt(line: line, control: name, prop: "label",
-                                value: v)
+                                value: v, align: align)
     if p.matchKeyword("image", "to") or p.matchKeyword("picture", "to"):
       if p.matchKeyword("image", "to"):
         p.consumeKeyword("image", "to")
@@ -1363,6 +1488,27 @@ proc parseSet*(p: var Parser): Node =
       let v = p.parseExpression()
       return SetControlPropStmt(line: line, control: name, prop: "title",
                                 value: v)
+    if p.matchKeyword("tooltip", "to"):
+      p.consumeKeyword("tooltip", "to")
+      let v = p.parseExpression()
+      return SetControlPropStmt(line: line, control: name, prop: "tooltip",
+                                value: v)
+    if p.matchKeyword("editable", "to"):
+      p.consumeKeyword("editable", "to")
+      let v = p.parseExpression()
+      return SetControlPropStmt(line: line, control: name, prop: "editable",
+                                value: v)
+    if p.matchKeyword("row") and p.peek(1).kind == tkNumber:
+      let rowE = litNode(line, vkInt(parseInt(p.peek(1).text)))
+      discard p.advance()
+      discard p.advance()
+      p.consumeKeyword("to")
+      let v = p.parseExpression()
+      return GuiStmt(line: line, kind: "setrow", a: name, extra: @[rowE, v])
+    if p.matchKeyword("field", "widths", "to"):
+      p.consumeKeyword("field", "widths", "to")
+      let v = p.parseExpression()
+      return GuiStmt(line: line, kind: "statusbarwidths", a: name, extra: @[v])
     if p.matchKeyword("position", "to"):
       p.consumeKeyword("position", "to")
       let x = p.parseExpression()
@@ -1403,8 +1549,9 @@ proc parseSet*(p: var Parser): Node =
     if p.matchKeyword("caption", "to"):
       p.consumeKeyword("caption", "to")
       let v = p.parseExpression()
+      let align = p.parseAlignWord()
       return SetControlPropStmt(line: line, control: name, prop: "caption",
-                                value: v)
+                                value: v, align: align)
     # set variable to expr
     if p.peek().text == "to":
       p.consumeKeyword("to")
@@ -1534,6 +1681,10 @@ proc parseStatement*(p: var Parser): Node =
         p.consumeKeyword("this", "repetition")
       return SkipStmt(line: line)
     of "stop":
+      if p.matchKeyword("stop", "the", "timer"):
+        p.consumeKeyword("stop", "the", "timer")
+        let name = p.expectName().text
+        return TimerStmt(line: line, tkind: "stop", name: name)
       discard p.advance()
       if p.matchKeyword("repeating"):
         p.consumeKeyword("repeating")
@@ -1574,6 +1725,10 @@ proc parseStatement*(p: var Parser): Node =
     of "sort":
       discard p.advance()
       let v = p.expect(tkIdent, "list name").text
+      if p.matchKeyword("by", "column"):
+        p.consumeKeyword("by", "column")
+        let col = p.parseExpression()
+        return GuiStmt(line: line, kind: "sortcol", a: v, extra: @[col])
       return ListSortStmt(line: line, target: v, reverse: false)
     of "reverse":
       discard p.advance()
@@ -1587,6 +1742,11 @@ proc parseStatement*(p: var Parser): Node =
       return CenterWindowStmt(line: line, name: name)
     of "undo", "redo", "cut", "copy", "paste":
       discard p.advance()
+      if kw == "copy" and not p.matchKeyword("in"):
+        # copy <expr> to the clipboard
+        let v = p.parseExpression()
+        p.consumeKeyword("to", "the", "clipboard")
+        return CopyToClipboardStmt(line: line, value: v)
       p.consumeKeyword("in")
       let w = p.expectName().text
       return EditorEditOpStmt(line: line, widget: w, op: kw)
@@ -1638,6 +1798,16 @@ proc parseStatement*(p: var Parser): Node =
       return BindStmt(line: line, widget: w, event: ev, body: body)
     of "when":
       discard p.advance()
+      if p.matchKeyword("the", "app", "is", "idle"):
+        p.consumeKeyword("the", "app", "is", "idle")
+        let body = p.parseBlock()
+        return WhenStmt(line: line, widget: "__app__", event: "idle",
+                        body: body)
+      if p.matchKeyword("files", "are", "dropped", "on"):
+        p.consumeKeyword("files", "are", "dropped", "on")
+        let w = p.expectName().text
+        let body = p.parseBlock()
+        return WhenStmt(line: line, widget: w, event: "dropped", body: body)
       let w = p.expectName().text
       p.consumeKeyword("is")
       let ev = p.expectName().text
@@ -1704,8 +1874,25 @@ proc parseStatement*(p: var Parser): Node =
         p.consumeKeyword("an", "error", "saying")
         return GuiStmt(line: line, kind: "msgbox", a: "error",
                        extra: @[p.parseExpression()])
+      if p.peek().text == "the" and p.peek(1).text == "menu" and
+          p.peek(3).text == "at":
+        p.consumeKeyword("the", "menu")
+        let m = p.expectName().text
+        p.consumeKeyword("at", "the", "mouse")
+        return GuiStmt(line: line, kind: "popupmenu", a: m)
+      if p.peek().text == "the" and p.peek(1).text in ["busy", "normal"] and
+          p.peek(2).text == "cursor":
+        let busy = p.peek(1).text == "busy"
+        for i in 1..3:
+          discard p.advance()
+        return GuiStmt(line: line, kind: "cursor",
+                       extra: @[litNode(line, vkBool(busy))])
       let name = p.expect(tkIdent, "window name").text
-      return ShowWindowStmt(line: line, name: name)
+      var modal = false
+      if p.matchKeyword("as", "a", "dialog"):
+        p.consumeKeyword("as", "a", "dialog")
+        modal = true
+      return ShowWindowStmt(line: line, name: name, modal: modal)
     of "run":
       discard p.advance()
       p.consumeKeyword("the", "event", "loop")
@@ -1714,6 +1901,14 @@ proc parseStatement*(p: var Parser): Node =
         p.consumeKeyword("for")
         name = p.expect(tkIdent, "window name").text
       return RunEventLoopStmt(line: line, name: name)
+    of "insert":
+      discard p.advance()
+      let v = p.parseExpression()
+      p.consumeKeyword("into")
+      let name = p.expectName().text
+      p.consumeKeyword("at")
+      let pos = p.parseExpression()
+      return GuiStmt(line: line, kind: "insertat", a: name, extra: @[v, pos])
     else:
       # keywords usable as identifiers in statements fall through
       if p.peek(1).kind == tkOp and p.peek(1).text == "=":
@@ -1729,6 +1924,51 @@ proc parseStatement*(p: var Parser): Node =
       discard p.advance()
       discard p.advance()
       return CancelCloseStmt(line: line)
+    if t.text == "scale" and p.peek(1).text == "the" and
+        p.peek(2).text == "image":
+      discard p.advance()
+      p.consumeKeyword("the", "image")
+      let name = p.expectName().text
+      p.consumeKeyword("to")
+      let w = p.parseExpression()
+      p.consumeKeyword("by")
+      let h = p.parseExpression()
+      return GuiStmt(line: line, kind: "scaleimage", a: name, extra: @[w, h])
+    if t.text == "move" and p.peek(1).text == "to" and
+        p.peek(2).text in ["the", "to"]:
+      discard p.advance()
+      p.consumeKeyword("to", "the")
+      var forward = true
+      if p.matchKeyword("next"):
+        p.consumeKeyword("next")
+      elif p.matchKeyword("previous"):
+        p.consumeKeyword("previous")
+        forward = false
+      p.consumeKeyword("control", "in")
+      let w = p.expectName().text
+      return GuiStmt(line: line, kind: "focusnav", a: w,
+                     extra: @[litNode(line, vkBool(forward))])
+    if t.text == "show" and p.peek(1).text == "the" and
+        p.peek(2).text in ["busy", "normal"] and p.peek(3).text == "cursor":
+      let busy = p.peek(2).text == "busy"
+      for i in 1..4:
+        discard p.advance()
+      return GuiStmt(line: line, kind: "cursor",
+                     extra: @[litNode(line, vkBool(busy))])
+    if t.text == "show" and p.peek(1).text == "the" and
+        p.peek(2).text == "menu" and p.peek(4).text == "at" and
+        p.peek(5).text == "the" and p.peek(6).text == "mouse":
+      discard p.advance()
+      p.consumeKeyword("the", "menu")
+      let m = p.expectName().text
+      p.consumeKeyword("at", "the", "mouse")
+      return GuiStmt(line: line, kind: "popupmenu", a: m)
+    if t.text == "remove" and p.peek(1).text == "the" and
+        p.peek(2).text == "menu" and p.peek(3).text == "item":
+      discard p.advance()
+      p.consumeKeyword("the", "menu", "item")
+      let m = p.expectName().text
+      return GuiStmt(line: line, kind: "menuitemremove", a: m)
     if t.text == "autofit" and p.peek(1).kind in {tkKeyword, tkIdent}:
       discard p.advance()
       if p.matchKeyword("the", "window"):
@@ -1792,6 +2032,23 @@ proc parseStatement*(p: var Parser): Node =
         p.consumeKeyword("where")
         cond = p.parseExpression()
       return DbDeleteStmt(line: line, table: table, dbVar: db, cond: cond)
+    if t.text in ["after", "every"] and
+        p.peek(1).kind in {tkNumber, tkIdent, tkKeyword} and
+        not (p.peek(1).kind == tkOp and p.peek(1).text == "="):
+      discard p.advance()
+      let duration = p.parseExpression()
+      let unit = p.advance().text.toLowerAscii()
+      if unit notin ["millisecond", "milliseconds", "second", "seconds",
+                     "minute", "minutes"]:
+        raise newParseError("Unknown time unit '" & unit & "'", line,
+                            "Use milliseconds, seconds or minutes")
+      var timerName = ""
+      if p.matchKeyword("called"):
+        p.consumeKeyword("called")
+        timerName = p.expectName().text
+      let body = p.parseBlock()
+      return TimerStmt(line: line, tkind: t.text, name: timerName,
+                       duration: duration, unit: unit, body: body)
     if p.peek(1).kind == tkOp and p.peek(1).text == "=":
       let name = p.advance().text
       discard p.advance()
