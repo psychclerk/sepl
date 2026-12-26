@@ -16,22 +16,25 @@ proc valToInt(v: SeplValue): int =
 
 proc valToBool(v: SeplValue): bool = truthy(v)
 
-var gGuiInterp: ptr SeplInterpreter = nil
-var gGuiEnv: ptr OrderedTable[string, SeplValue] = nil
+var gGuiInterpRef: SeplInterpreter = nil
 
 proc guiRunBody(body: gui.NodeBody) =
-  if gGuiInterp != nil:
-    var env = gGuiInterp[].globals
+  if gGuiInterpRef != nil:
+    var env = gGuiInterpRef.globals
     for n in body:
-      gGuiInterp[].execute(n, env)
-    gGuiInterp[].globals = env
-
-var gGuiInterpRef: SeplInterpreter = nil
+      try:
+        gGuiInterpRef.execute(n, env)
+      except SeplError as e:
+        when defined(SEPLDBG):
+          echo "handler error: ", e.msg
+        break
+      except CatchableError:
+        break
+    gGuiInterpRef.globals = env
 
 proc guiEnsureBound(interp: SeplInterpreter,
                     env: var OrderedTable[string, SeplValue]) =
   gGuiInterpRef = interp
-  gGuiEnv = addr env
   if gui.seplRunBody == nil:
     gui.seplRunBody = guiRunBody
 
@@ -272,6 +275,9 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
 
   if node of WhenStmt:
     let s = WhenStmt(node)
+    when defined(SEPLDBG):
+      echo "guiexec WhenStmt widget=", s.widget, " event=", s.event,
+           " bodyLen=", s.body.len
     gui.addHandler(s.widget, s.event, s.body)
     return true
 
