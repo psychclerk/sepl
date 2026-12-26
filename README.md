@@ -6,9 +6,21 @@ program — including full windowed (GUI) programs — without learning
 complex symbols first.
 
 SEPL is one single Python file (`sepl.py`). If you have Python 3.11
-or newer, you can run SEPL programs today. A native Rust version lives in
-`rust/` — it speaks the same language, including the database dialect below,
-and compiles to a single `sepl.exe` (see `docs/SEPL-RUST-PLAN.md`).
+or newer, you can run SEPL programs today. There is also a native
+Nim implementation in `nim/` — it speaks the same language, including
+the database dialect below, and compiles to a single standalone
+`sepl.exe` (Windows) with no Python needed:
+
+```
+cd nim/src
+nim c --path:. -o:sepl.exe sepl.nim
+sepl.exe myprogram.se
+```
+
+The Nim version's GUI uses plain Win32 controls: the code editor is a
+plain text editor (themes work; per-language syntax highlighting is
+Python-only), and everything else — windows, layouts, widgets, menus,
+tabs, dialogs — behaves the same.
 
 ---
 
@@ -232,10 +244,14 @@ fruitList = ["apple", "banana", "cherry"]
 add "orange" to fruitList
 remove "banana" from fruitList
 say item 1 in fruitList            # apple
+set item 2 in fruitList to "kiwi"  # change one item
 say count(fruitList)               # 3
 say first(fruitList)               # apple
 say last(fruitList)                # cherry (last item)
 say indexOf(fruitList, "cherry")   # 2 (0 means "not found")
+sort fruitList                     # sort in place (A to Z)
+reverse fruitList                  # reverse in place
+clear fruitList                    # remove every item
 ```
 
 Dictionaries (key → value pairs):
@@ -245,6 +261,8 @@ ageByName = {"Anika": 10, "Rahul": 12}
 add key "Meera" with value 11 to ageByName
 remove key "Anika" from ageByName
 say "Anika" from ageByName         # read a value (gives nothing if missing)
+say keys of ageByName              # list of the keys
+say values of ageByName            # list of the values
 ```
 
 ---
@@ -263,6 +281,7 @@ startsWith("hello", "he") # true
 endsWith("hello", "lo")   # true
 position("hello", "l")    # 3 (first match, 0 if absent)
 substring("hello", 2, 3)  # "ell" (start, how many)
+lineAt("a" + newline() + "b", 3)   # 2 (which line a character position is on)
 join(["a", "b", "c"], "-")          # "a-b-c" (inverse of split)
 reverseText("hello")      # "olleh"
 repeated("ab", 3)         # "ababab"
@@ -290,6 +309,7 @@ tointeger("42")     # 42   (text or number to whole number)
 tofloat("3.5")      # 3.5  (text or number to decimal)
 typeOf(x)           # "number", "text", "boolean", "list", "dictionary", "nothing"
 isNumber(x)         # true/false     isText(x)    isDictionary(x)    isNothing(x)
+isList(x)           # true only for lists
 isBoolean(x)        # true only for true/false
 isNumeric(x)        # true for numbers AND numeric text like "42" or "3.5"
 minimum(3, 9)       # 3
@@ -304,7 +324,7 @@ maximumOf([5, 2, 9])    # 9
 sorted([3, 1, 2])   # [1, 2, 3] (new sorted list; `sort l` sorts in place)
 reversed([1, 2, 3]) # [3, 2, 1] (new reversed list; `reverse l` reverses in place)
 randomInteger(1, 6)     # a whole number from 1 to 6
-randomDecimal(0, 1)     # a decimal between 0 and 1
+randomDecimal()         # a decimal between 0 and 1
 randomFrom(["a", "b"])  # a random item from a list
 
 today()             # "2026-12-22"
@@ -343,6 +363,7 @@ noteText = read the file "note.txt"
 if the file "note.txt" exists:
     say "It is there"
 
+fileExists("note.txt")        # true/false — the same check as a function
 copyFile("a.txt", "b.txt")
 moveFile("a.txt", "b.txt")
 deleteFile("b.txt")
@@ -360,6 +381,7 @@ osName()                      # "windows" | "linux" | "mac"
 homeDir()                     # "C:\Users\me"
 tempDir()                     # system temp folder
 pathJoin(homeDir(), "note.txt")   # os-specific path separator
+getEnvironment("HOME")        # read an environment variable ("" if unset)
 commandArgs()                 # list of arguments after the program file
 openInBrowser("https://example.com")
 
@@ -538,10 +560,10 @@ to a file called **`errors.log`** next to your program:
 ```
 
 - The **`[Exxxx]` code** tells you the kind of problem:
-  - `E1xxx` — the program text could not be understood (syntax)
+  - `E1000` — the program text could not be understood (syntax)
   - `E2000` — a name was not defined; `E2001` — a task was not found
   - `E2010` — divided by zero; `E2020` — wrong type (number expected)
-  - `E2100` — other runtime problem; `E3000` — GUI element problem
+  - `E2100` — other runtime problem (including GUI element problems)
   - `E5000` — the error was raised by the program itself
 - The **source block** shows the lines around the problem with `>` and a caret `^`.
 - The **call stack** shows which task called which task.
@@ -593,6 +615,7 @@ create a grid layout called formGrid in mainCol
 create a scrollable layout called scrollArea in mainCol
 create a tab layout called sections in mainCol
 add a tab called tab1 saying "Details" to sections
+remove a tab called tab1 from sections     # remove one again
 ```
 
 Everything added to a vertical layout stacks top to bottom; a horizontal
@@ -654,6 +677,7 @@ set colorList items to ["Cyan", "Magenta"]
 set logoPic image to "other.png"   # change the picture an image shows
 set greeting font to "Arial" size 14 bold italic
 set greeting background to "yellow"
+set greeting color to "red"        # the text color
 show greeting
 ```
 
@@ -665,6 +689,7 @@ add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
     say "Open clicked!"
 add a submenu called recentsMenu saying "&Recent files" to fileMenu
 add a menu separator to fileMenu
+clear the menu recentsMenu          # remove the items (e.g. before rebuilding)
 
 add a toolbar called mainToolbar on mainWin
 add a tool called saveTool saying "Save" with icon "save" with shortcut "Ctrl+S" to mainToolbar:
@@ -679,6 +704,15 @@ set statusBar text to "Saved!" in field 2
 The `&` marks the Alt-shortcut letter (`&File` shows as "File" with Alt+F).
 Toolbar icons are built in: `"file"`, `"open"`, `"save"`, `"save-as"`,
 `"quit"`, `"run"`, `"delete"` and more.
+
+Menu items built in a loop (a Recent-files list, for example) can read
+which item was clicked with `the menu item text`:
+
+```
+for each r in recents:
+    add a menu item saying r to recentsMenu:
+        openTheFile(the menu item text)
+```
 
 ### Events — `when`
 
@@ -698,8 +732,18 @@ when nameBox is focused:
 when nameBox is unfocused:
 when okBtn is doubleclicked:
 when nameBox is keypressed:
+when okBtn is hovered:              # the mouse enters the control
+when okBtn is unhovered:            # the mouse leaves it
 when mainWin is resized:
 when mainWin is closed:             # runs before the window closes
+```
+
+`bind X to event:` is a shorthand for `when X is event:` — both do the
+same thing:
+
+```
+bind okBtn to clicked:
+    say "Clicked via bind!"
 ```
 
 For code editors there are also `textchanged` (fires after the user stops
@@ -714,6 +758,9 @@ when myEditor is caretmoved:
 The **Tab key** moves the keyboard focus between the controls of a window,
 like in any professional application.
 
+`run the event loop` can name the window to show:
+`run the event loop for mainWin`.
+
 ### Dialogs and message boxes
 
 ```
@@ -726,6 +773,9 @@ answer = ask for a number saying "How many?"
 answer = ask for password saying "Password:"
 answer = ask for long text saying "Describe the issue:"
 answer = ask from choices ["Red", "Green", "Blue"] saying "Pick one:"
+ask for text called userLabel            # these ask and put the answer
+ask for a number called userAge          # straight into the named variable
+ask for a boolean called userAgrees      # (yes/no -> true/false)
 pickedFile = the file to open
 saveFile = the file to save
 
@@ -749,6 +799,7 @@ set codeBox font to "Courier New" size 12
 say caret line in codeBox
 say caret column in codeBox
 go to line 10 in codeBox
+select from 1 to 10 in codeBox      # highlight a character range
 undo in codeBox
 redo in codeBox
 cut in codeBox
@@ -775,6 +826,7 @@ set webView text to "https://mistral.ai"      # loads a web page
 python sepl.py program.se          # run normally
 python sepl.py --jit program.se    # compile to Python first, then run
 python sepl.py --debug program.se  # show full Python tracebacks on errors
+python sepl.py --version           # print the version (or: python sepl.py -V)
 ```
 
 `--jit` translates the SEPL program into a real Python file
@@ -789,6 +841,7 @@ call runProgram("tools/helper.se")    # run another SEPL file
 call runJIT("examples/bench.se")      # run another file with the JIT
 call runProgramNewCli("tools/helper.se")   # run in a new terminal window (Windows)
 call runJITNewCli("examples/bench.se")     # JIT in a new terminal window (Windows)
+call runProgramSilent("tools/helper.se")   # run hidden: no window, no output
 ```
 
 A program's working folder is the folder the program file lives in, so
@@ -844,11 +897,16 @@ Notes:
 | File | What it is |
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
-| `examples/test.se` | The regression suite (180+ checks); run it after any change |
-| `test_sepl_gui.py` | GUI-layer test suite (98 checks): windows, controls, layouts, events, dialogs, error paths — headless |
+| `sepl_ide.py` | The visual IDE (see section 20) |
+| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine) |
+| `examples/test.se` | The regression suite (400+ checks); run it after any change |
+| `test_sepl_gui.py` | GUI-layer test suite: windows, controls, layouts, events, dialogs, error paths — runs headless |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
 | `examples/editor.se` | **SEPL Editor Pro** — a multi-tab code editor written in SEPL itself |
 | `examples/editor1.se` | SEPL Editor Pro plus **GUI tree** and **Variables** toolbar tools that analyze the edited file |
+| `examples/calculator.se` | A desktop calculator built with SEPL |
+| `examples/images.se` | Demonstrates the image widget: loading, swapping, aligning |
+| `examples/example.se` | A complete feature demo — every language and GUI feature in one program |
 | `examples/bench.se` | A speed benchmark; prints the total time |
 
 Try the editor — it is a real application built with SEPL:
@@ -953,11 +1011,16 @@ add ___ to ___                          # add a value to a list
 remove ___ from ___                     # remove a value from a list
 item ___ in ___                         # read item number ___ (starts at 1)
 set item ___ in ___ to ___              # change item number ___
+sort ___                                # sort a list in place
+reverse ___                             # reverse a list in place
+clear ___                               # remove every item from a list
 
 ___ = { "___": ___ }                    # a dictionary
 add key ___ with value ___ to ___
 remove key ___ from ___
 "___" from ___                          # read a value by key
+keys of ___                             # list of the keys
+values of ___                           # list of the values
 ```
 
 ### Files, folders and the clock
@@ -971,9 +1034,11 @@ if the file ___ exists:
 copyFile( ___, ___ )
 moveFile( ___, ___ )
 deleteFile( ___ )
+fileExists( ___ )
 makeDirectory( ___ )
 removeDirectory( ___ )
 listDirectory( ___ )
+getEnvironment( "___" )                 # read an environment variable
 ___ = clock()                           # time in seconds; subtract two for elapsed time
 ```
 
@@ -1062,6 +1127,7 @@ create a grid layout called ___ in ___
 create a scrollable layout called ___ in ___
 create a tab layout called ___ in ___
 add a tab called ___ saying "___" to ___
+remove a tab called ___ from ___
 ```
 
 ### Widgets
@@ -1106,9 +1172,11 @@ set ___ items to [ ___, ___ ]
 set ___ title to "___"                  # the current tab's caption
 set ___ font to "___" size ___ bold italic   # bold and italic are optional
 set ___ background to "___"
+set ___ color to "___"                  # the text color
 set ___ theme to "light" | "dark" | "monokai" | "qbasic"
 set ___ language to "sepl" | "python" | "plaintext" | "markdown"
 go to line ___ in ___
+select from ___ to ___ in ___           # highlight a character range
 undo in ___ | redo in ___ | cut in ___ | copy in ___ | paste in ___ | select all in ___
 ```
 
@@ -1124,10 +1192,13 @@ when ___ is entered:
 when ___ is focused: | when ___ is unfocused:
 when ___ is doubleclicked:
 when ___ is keypressed:
+when ___ is hovered:                    | when ___ is unhovered:
 when ___ is resized:
 when ___ is closed:                     # windows; use `cancel the close` to stay open
 when ___ is textchanged:                # code editors, after typing pauses
 when ___ is caretmoved:                 # code editors, when the cursor moves
+bind ___ to clicked:                    # shorthand for `when ___ is clicked:`
+      ___
 cancel the close
 ```
 
@@ -1142,6 +1213,7 @@ add a menu item saying "___" with shortcut "___" to ___:
 add a submenu called ___ saying "___" to ___
 add a menu separator to ___
 clear the menu ___
+the menu item text                      # inside a menu handler: what was clicked
 
 add a toolbar called ___ on ___
 add a tool called ___ saying "___" with icon "___" to ___:
@@ -1165,6 +1237,9 @@ ask for a number saying "___"
 ask for password saying "___"
 ask for long text saying "___"
 ask from choices [ ___, ___ ] saying "___"
+ask for text called ___                 # these put the answer straight
+ask for a number called ___             # into the named variable
+ask for a boolean called ___
 the file to open                        # returns the picked path
 the file to save
 show an info saying "___"
