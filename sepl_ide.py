@@ -68,6 +68,24 @@ _reg(_c("close_window", "Program", "Close a window",
 _reg(_c("autofit", "Program", "Autofit a window",
         [("win", "Window", "mainWindow")],
         lambda f: f"autofit the window {f['win']}"))
+_reg(_c("hide_window", "Program", "Hide a window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"hide the window {f['win']}"))
+_reg(_c("maximize_window", "Program", "Maximize the window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"maximize the window {f['win']}"))
+_reg(_c("minimize_window", "Program", "Minimize the window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"minimize the window {f['win']}"))
+_reg(_c("restore_window", "Program", "Restore the window",
+        [("win", "Window", "mainWindow")],
+        lambda f: f"restore the window {f['win']}"))
+_reg(_c("create_dialog", "Program", "Create a dialog (subwindow)",
+        [("name", "Dialog name", "aboutDlg")],
+        lambda f: f"create a dialog called {f['name']}"))
+_reg(_c("show_dialog", "Program", "Show a dialog (waits until closed)",
+        [("win", "Dialog", "aboutDlg")],
+        lambda f: f"show {f['win']} as a dialog"))
 _reg(_c("cancel_close", "Events", "Cancel the window close",
         [], lambda f: "cancel the close"))
 _reg(_c("write_file", "Files", "Write to a file",
@@ -241,6 +259,32 @@ _reg(_c("set_items", "Controls", "Set items",
         [("name", "Widget", "fruitChoice"),
          ("items", "List expression", '["Apple", "Banana", "Cherry"]', "expr")],
         lambda f: f"set {f['name']} items to {f['items']}"))
+_reg(_c("set_enabled", "Controls", "Enable or disable a widget",
+        [("name", "Widget", "okBtn"), ("val", "true / false", "false")],
+        lambda f: f"set {f['name']} enabled to {f['val']}"))
+_reg(_c("set_text_aligned", "Controls", "Set text with alignment",
+        [("name", "Widget", "totalBox"),
+         ("text", "Text expression (blank = keep)", '""', "expr"),
+         ("dir", "left / right / center", "right")],
+        lambda f: (f"set {f['name']} text to"
+                   + (f" {f['text']}" if f.get("text") else "")
+                   + f" aligned {f['dir']}")))
+_reg(_c("select_range", "Controls", "Editor: highlight a range",
+        [("widget", "Editor", "currentEditor"), ("start", "From expression", "0", "expr"),
+         ("end", "To expression", "10", "expr")],
+        lambda f: f"select from {f['start']} to {f['end']} in {f['widget']}"))
+_reg(_c("hide_widget", "Controls", "Hide a widget or layout",
+        [("name", "Widget or layout", "nameBox")],
+        lambda f: f"hide {f['name']}"))
+_reg(_c("show_widget", "Controls", "Show a widget or layout again",
+        [("name", "Widget or layout", "nameBox")],
+        lambda f: f"show {f['name']}"))
+_reg(_c("focus_widget", "Controls", "Focus a widget",
+        [("name", "Widget", "nameBox")],
+        lambda f: f"focus {f['name']}"))
+_reg(_c("destroy_widget", "Controls", "Destroy a widget or layout",
+        [("name", "Widget or layout", "oldPanel")],
+        lambda f: f"destroy {f['name']}"))
 _reg(_c("set_prop", "Controls", "Set a property",
         [("name", "Widget", "currentEditor"), ("prop", "Property", "theme"),
          ("value", "Value expression", '"dark"', "expr")],
@@ -334,6 +378,30 @@ _reg(_c("menu_item", "Menus", "Add a menu item",
         lambda f: (f"add a menu item saying {f['text']}"
                    + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
                    + f" to {f['menu']}:"), block=True, end="end menu item"))
+_reg(_c("menu_item_named", "Menus", "Add a named menu item",
+        [("name", "Item name", "saveItem"),
+         ("text", "Item title expression", '"&Save"', "expr"),
+         ("menu", "Menu", "fileMenu"),
+         ("shortcut", "Shortcut (or blank)", "")],
+        lambda f: (f"add a menu item called {f['name']} saying {f['text']}"
+                   + (f' with shortcut "{f["shortcut"]}"' if f["shortcut"] else "")
+                   + f" to {f['menu']}:"), block=True, end="end menu item"))
+_reg(_c("menu_item_checkable", "Menus", "Add a checkable menu item",
+        [("name", "Item name", "wrapItem"),
+         ("text", "Item title expression", '"&Wrap text"', "expr"),
+         ("menu", "Menu", "viewMenu")],
+        lambda f: (f"add a checkable menu item called {f['name']}"
+                   f" saying {f['text']} to {f['menu']}:"), block=True,
+        end="end menu item"))
+_reg(_c("menu_set_checked", "Menus", "Check or uncheck a menu item",
+        [("name", "Menu item", "wrapItem"), ("val", "true / false", "true")],
+        lambda f: f"set {f['name']} checked to {f['val']}"))
+_reg(_c("menu_set_enabled", "Menus", "Enable or disable a menu item",
+        [("name", "Menu item", "saveItem"), ("val", "true / false", "false")],
+        lambda f: f"set {f['name']} enabled to {f['val']}"))
+_reg(_c("menu_checked", "Menus", "Read a checkable menu item's state",
+        [("var", "Variable", "isWrapped"), ("name", "Menu item", "wrapItem")],
+        lambda f: f'{f["var"]} = value in {f["name"]}'))
 _reg(_c("menu_sub", "Menus", "Add a submenu",
         [("name", "Submenu name", "recentsMenu"),
          ("text", "Submenu title expression", '"&Recent files"', "expr"),
@@ -807,10 +875,6 @@ def _imp_call_statement(node, lines):
                 {"name": call.name, "args": ", ".join(args)})
 
 
-def _imp_create_window(node, lines):
-    return Step("new_window", {"name": node.name})
-
-
 def _imp_set_window_property(node, lines):
     if node.window != "__current__":
         return None
@@ -900,6 +964,23 @@ def _imp_set_control_property(node, lines):
     if node.prop == "gridlines":
         state = "on" if bool(node.value) else "off"
         return Step("lv_gridlines", {"lv": node.control, "state": state})
+    if node.prop == "text" and getattr(node, "align", None):
+        text = expr_text(node.value)
+        if text is None:
+            return None
+        return Step("set_text_aligned", {"name": node.control,
+                                         "text": text,
+                                         "dir": node.align})
+    if node.prop == "text-alignment":
+        return Step("set_text_aligned", {"name": node.control, "text": "",
+                                         "dir": node.align or
+                                         (expr_text(node.value) or "")})
+    if node.prop in ("checked", "enabled"):
+        value = expr_text(node.value)
+        if value is None:
+            return None
+        cid = "menu_set_checked" if node.prop == "checked" else "set_enabled"
+        return Step(cid, {"name": node.control, "val": value})
     entry = _PROP_COMPS.get(node.prop)
     if entry is None:
         value = expr_text(node.value)
@@ -1040,6 +1121,13 @@ def _imp_menu_item(node, lines):
     else:
         label = '"' + label.replace('\\', '\\\\') \
             .replace('"', '\\"') + '"'
+    if getattr(node, "name", ""):
+        cid = "menu_item_checkable" if getattr(node, "checkable", False) \
+            else "menu_item_named"
+        return Step(cid, {"name": node.name, "text": label,
+                          "menu": node.menu,
+                          "shortcut": node.shortcut or ""},
+                    children=_stmts_to_steps(node.body, lines))
     return Step("menu_item", {"text": label, "menu": node.menu,
                               "shortcut": node.shortcut or ""},
                 children=_stmts_to_steps(node.body, lines))
@@ -1113,7 +1201,15 @@ def _imp_run_event_loop(node, lines):
 
 
 def _imp_show_window(node, lines):
+    if getattr(node, "modal", False):
+        return Step("show_dialog", {"win": node.name})
     return Step("show_window", {"win": node.name})
+
+
+def _imp_create_window(node, lines):
+    if getattr(node, "is_dialog", False):
+        return Step("create_dialog", {"name": node.name})
+    return Step("new_window", {"name": node.name})
 
 
 def _imp_close_window(node, lines):
@@ -1122,6 +1218,26 @@ def _imp_close_window(node, lines):
 
 def _imp_center_window(node, lines):
     return Step("center_window", {"win": node.name})
+
+
+def _imp_hide_control(node, lines):
+    return Step("hide_widget", {"name": node.name})
+
+
+def _imp_focus_control(node, lines):
+    return Step("focus_widget", {"name": node.name})
+
+
+def _imp_destroy_control(node, lines):
+    return Step("destroy_widget", {"name": node.name})
+
+
+def _imp_window_state(node, lines):
+    cid = {"maximize": "maximize_window", "minimize": "minimize_window",
+           "restore": "restore_window"}.get(node.action)
+    if cid is None:
+        return None
+    return Step(cid, {"win": node.name})
 
 
 _IMPORTERS = {
@@ -1153,6 +1269,14 @@ _IMPORTERS = {
     "FileWrite": _imp_file_write, "FileAppend": _imp_file_append,
     "GotoLine": _imp_goto_line, "MenuClear": _imp_menu_clear,
     "AutofitWindow": _imp_autofit, "EditorEditOp": _imp_edit_op,
+    "HideControl": _imp_hide_control, "FocusControl": _imp_focus_control,
+    "DestroyControl": _imp_destroy_control, "WindowState": _imp_window_state,
+    "EditorSelectRange": lambda node, lines: (
+        Step("select_range", {"widget": node.widget,
+                              "start": expr_text(node.start),
+                              "end": expr_text(node.end)})
+        if expr_text(node.start) is not None
+        and expr_text(node.end) is not None else None),
     "Skip": lambda node, lines: Step("skip"),
     "StopLoop": lambda node, lines: Step("stop"),
     "CancelClose": lambda node, lines: Step("cancel_close"),
