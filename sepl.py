@@ -766,6 +766,97 @@ class WindowState(Node):
 
 
 @dataclass
+class TimerAfter(Node):
+    name: str
+    duration: Any
+    body: List[Node]
+
+
+@dataclass
+class TimerEvery(Node):
+    name: str
+    duration: Any
+    body: List[Node]
+
+
+@dataclass
+class StopTimer(Node):
+    name: str
+
+
+@dataclass
+class ShowMenuPopup(Node):
+    menu: str
+
+
+@dataclass
+class BusyCursor(Node):
+    busy: bool
+
+
+@dataclass
+class CopyToClipboard(Node):
+    value: Any
+
+
+@dataclass
+class ListViewSetRow(Node):
+    target: str
+    row: Any
+    values: Any
+
+
+@dataclass
+class ListRemoveRow(Node):
+    target: str
+    row: Any
+
+
+@dataclass
+class ListInsertItem(Node):
+    target: str
+    value: Any
+    pos: Any
+
+
+@dataclass
+class ListSortColumn(Node):
+    target: str
+    column: Any
+
+
+@dataclass
+class MenuRemoveItem(Node):
+    name: str
+
+
+@dataclass
+class SetScrollPos(Node):
+    target: str
+    x: Any
+    y: Any
+
+
+@dataclass
+class ScaleImageWidget(Node):
+    name: str
+    w: Any
+    h: Any
+
+
+@dataclass
+class NavigateFocus(Node):
+    window: str
+    forward: bool
+
+
+@dataclass
+class WhenDropped(Node):
+    widget: str
+    body: List[Node]
+
+
+@dataclass
 class AddControl(Node):
     control_type: str
     name: str
@@ -815,6 +906,55 @@ class SetWindowLayout(Node):
 @dataclass
 class ReadControlText(Node):
     control: str
+
+
+@dataclass
+class ReadWindowInfo(Node):
+    which: str
+    target: str
+
+
+@dataclass
+class ReadWindowState(Node):
+    which: str
+    target: str
+
+
+@dataclass
+class ReadItemCount(Node):
+    target: str
+
+
+@dataclass
+class ReadSelectedRow(Node):
+    target: str
+    which: str  # row | number | text
+
+
+@dataclass
+class ReadStatusField(Node):
+    target: str
+    field: Any
+
+
+@dataclass
+class ReadClipboard(Node):
+    pass
+
+
+@dataclass
+class ReadMousePosition(Node):
+    pass
+
+
+@dataclass
+class ReadDroppedFiles(Node):
+    pass
+
+
+@dataclass
+class ReadDialogResult(Node):
+    pass
 
 
 @dataclass
@@ -954,6 +1094,7 @@ class MenuItemDef(Node):
     shortcut: Optional[str] = None
     name: str = ""
     checkable: bool = False
+    radio: bool = False
 
 
 @dataclass
@@ -1354,6 +1495,10 @@ class Parser:
                 return Skip(line)
             if kw == "stop":
                 self.advance()
+                if self.match_keyword("the", "timer"):
+                    self.consume_keyword("the", "timer")
+                    name = self.expect_name().value
+                    return StopTimer(line, name)
                 if self.match_keyword("repeating"):
                     self.consume_keyword("repeating")
                 return StopLoop(line)
@@ -1386,6 +1531,10 @@ class Parser:
             if kw == "sort":
                 self.advance()
                 var = self.expect("IDENT").value
+                if self.match_keyword("by", "column"):
+                    self.consume_keyword("by", "column")
+                    col = self.parse_expression()
+                    return ListSortColumn(line, var, col)
                 return ListSort(line, var)
             if kw == "reverse":
                 self.advance()
@@ -1397,6 +1546,11 @@ class Parser:
                     self.consume_keyword("the", "window")
                 wname = self.expect_name().value
                 return CenterWindow(line, wname)
+            if kw == "copy" and not self.match_keyword("copy", "in"):
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("to", "the", "clipboard")
+                return CopyToClipboard(line, value)
             if kw in ("undo", "redo", "cut", "copy", "paste"):
                 self.advance()
                 self.consume_keyword("in")
@@ -1481,6 +1635,18 @@ class Parser:
                     self.consume_keyword("an", "error", "saying")
                     msg = self.parse_expression()
                     return MsgBox(line, "error", msg)
+                if self.match_keyword("the", "busy", "cursor"):
+                    self.consume_keyword("the", "busy", "cursor")
+                    return BusyCursor(line, True)
+                if self.match_keyword("the", "normal", "cursor"):
+                    self.consume_keyword("the", "normal", "cursor")
+                    return BusyCursor(line, False)
+                if self.match_keyword("the", "menu"):
+                    self.consume_keyword("the", "menu")
+                    menu = self.expect_name().value
+                    if self.match_keyword("at", "the", "mouse"):
+                        self.consume_keyword("at", "the", "mouse")
+                    return ShowMenuPopup(line, menu)
                 name = self.expect_name().value
                 if self.match_keyword("as", "a", "dialog"):
                     self.consume_keyword("as", "a", "dialog")
@@ -1511,6 +1677,18 @@ class Parser:
                 self.advance()
                 self.advance()
                 return CancelClose(line)
+            if (tok.value == "insert"
+                    and self.peek(1).type in ("STRING", "NUMBER", "IDENT",
+                                              "KEYWORD")):
+                self.advance()
+                value = self.parse_expression()
+                self.consume_keyword("into")
+                target = self.expect_name().value
+                pos = None
+                if self.match_keyword("at"):
+                    self.consume_keyword("at")
+                    pos = self.parse_expression()
+                return ListInsertItem(line, target, value, pos)
             if (tok.value == "autofit"
                     and self.peek(1).type in ("KEYWORD", "IDENT")):
                 self.advance()
@@ -1518,6 +1696,63 @@ class Parser:
                     self.consume_keyword("the", "window")
                 name = self.expect_name().value
                 return AutofitWindow(line, name)
+            if (tok.value in ("after", "every")
+                    and self.peek(1).type in ("NUMBER", "IDENT", "KEYWORD")):
+                self.advance()
+                duration = self.parse_expression()
+                unit_tok = self.expect_name()
+                unit = str(unit_tok.value).lower()
+                if unit in ("millisecond", "milliseconds"):
+                    scale = 1
+                elif unit in ("second", "seconds"):
+                    scale = 1000
+                elif unit in ("minute", "minutes"):
+                    scale = 60000
+                else:
+                    raise SEPLParseError(
+                        "Unknown time unit " + repr(unit), unit_tok.line,
+                        correction="Use milliseconds, seconds or minutes")
+                name = ""
+                if self.match_keyword("called"):
+                    self.consume_keyword("called")
+                    name = self.expect_name().value
+                body = self.parse_block()
+                if tok.value == "after":
+                    return TimerAfter(line, name,
+                                      Literal(line, ("*", duration,
+                                                     scale)), body)
+                return TimerEvery(line, name,
+                                  Literal(line, ("*", duration, scale)),
+                                  body)
+            if (tok.value == "stop" and self.match_keyword("stop", "the",
+                                                           "timer")):
+                self.consume_keyword("stop", "the", "timer")
+                name = self.expect_name().value
+                return StopTimer(line, name)
+            if (tok.value == "scale" and self.match_keyword("scale", "the",
+                                                            "image")):
+                self.consume_keyword("scale", "the", "image")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return ScaleImageWidget(line, name, w, h)
+            if (tok.value == "move" and self.match_keyword("move", "to",
+                                                           "the", "next",
+                                                           "control")):
+                self.consume_keyword("move", "to", "the", "next",
+                                     "control", "in")
+                win = self.expect_name().value
+                return NavigateFocus(line, win, True)
+            if (tok.value == "move" and self.match_keyword("move", "to",
+                                                           "the",
+                                                           "previous",
+                                                           "control")):
+                self.consume_keyword("move", "to", "the", "previous",
+                                     "control", "in")
+                win = self.expect_name().value
+                return NavigateFocus(line, win, False)
             if (tok.value == "hide"
                     and self.peek(1).type in ("KEYWORD", "IDENT")):
                 self.advance()
@@ -2101,6 +2336,42 @@ class Parser:
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "progressbar", name, target))
+            if self.match_keyword("a", "radio", "button", "called"):
+                self.consume_keyword("a", "radio", "button", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "radiobutton", name,
+                                                   target))
+            if self.match_keyword("a", "three", "state", "checkbox", "called"):
+                self.consume_keyword("a", "three", "state", "checkbox",
+                                     "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "tristate", name,
+                                                   target))
+            if self.match_keyword("a", "date", "picker", "called"):
+                self.consume_keyword("a", "date", "picker", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "datepicker", name,
+                                                   target))
+            if self.match_keyword("a", "font", "picker", "called"):
+                self.consume_keyword("a", "font", "picker", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "fontpicker", name,
+                                                   target))
+            if self.match_keyword("a", "color", "picker", "called"):
+                self.consume_keyword("a", "color", "picker", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "colorpicker", name,
+                                                   target))
             if self.match_keyword("a", "separator"):
                 self.consume_keyword("a", "separator")
                 self.consume_keyword("to")
@@ -2115,11 +2386,17 @@ class Parser:
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "tab", name, target, text))
             if self.match_keyword("a", "checkable", "menu", "item") \
+                    or self.match_keyword("a", "radio", "menu", "item") \
                     or self.match_keyword("a", "menu", "item"):
                 checkable = False
+                radio = False
                 if self.match_keyword("a", "checkable", "menu", "item"):
                     self.consume_keyword("a", "checkable", "menu", "item")
                     checkable = True
+                elif self.match_keyword("a", "radio", "menu", "item"):
+                    self.consume_keyword("a", "radio", "menu", "item")
+                    checkable = True
+                    radio = True
                 else:
                     self.consume_keyword("a", "menu", "item")
                 name = ""
@@ -2133,7 +2410,8 @@ class Parser:
                         menu = self.expect_name().value
                         body = self.parse_block()
                         return MenuItemDef(line, menu, name, body,
-                                           name=name, checkable=checkable)
+                                           name=name, checkable=checkable,
+                                           radio=radio)
                     raise SEPLParseError(
                         "Expected 'saying' after 'menu item'", line,
                         correction='add a menu item saying "Open" to fileMenu')
@@ -2150,7 +2428,8 @@ class Parser:
                 menu = self.expect_name().value
                 body = self.parse_block()
                 return MenuItemDef(line, menu, text, body, shortcut,
-                                   name=name, checkable=checkable)
+                                   name=name, checkable=checkable,
+                                   radio=radio)
             if self.match_keyword("a", "submenu", "called"):
                 self.consume_keyword("a", "submenu", "called")
                 name = self.expect_name().value
@@ -2328,6 +2607,16 @@ class Parser:
                 return RemoveTab(line, tab_name, nb)
             except SEPLParseError:
                 self.pos = save2
+        if self.match_keyword("row"):
+            self.consume_keyword("row")
+            row_expr = self.parse_expression()
+            self.consume_keyword("from")
+            target = self.expect_name().value
+            return ListRemoveRow(line, target, row_expr)
+        if self.match_keyword("the", "menu", "item"):
+            self.consume_keyword("the", "menu", "item")
+            name = self.expect_name().value
+            return MenuRemoveItem(line, name)
         # remove key <k> from <dict>
         if self.match_keyword("key"):
             self.consume_keyword("key")
@@ -2393,9 +2682,60 @@ class Parser:
                 self.consume_keyword("by")
                 h = self.parse_expression()
                 return SetWindowProperty(line, "__current__", "position", (w, h))
+            if prop == "on" and self.match_keyword("top", "to"):
+                self.consume_keyword("top", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, "__current__", "ontop", val)
+            if prop in ("min", "max") and self.match_keyword("size", "to"):
+                self.consume_keyword("size", "to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return SetWindowProperty(line, "__current__",
+                                         prop + "size", (w, h))
             self.consume_keyword("to")
             val = self.parse_expression()
             return SetWindowProperty(line, "__current__", prop, val)
+        if self.peek().type == "IDENT" and str(self.peek().value).lower() \
+                in ("fullscreen", "resizable", "ontop"):
+            save_pos = self.pos
+            prop = str(self.advance().value).lower()
+            win = ""
+            if self.match_keyword("of"):
+                self.consume_keyword("of")
+                win = self.expect_name().value
+            if self.match_keyword("to") or prop == "fullscreen":
+                try:
+                    self.consume_keyword("to")
+                    val = self.parse_expression()
+                    if not win:
+                        win = (self._current_window_name() or "mainWindow")
+                    p = {"fullscreen": "fullscreen", "resizable": "resizable",
+                         "ontop": "ontop"}[prop]
+                    return SetWindowProperty(line, win, p, val)
+                except SEPLParseError:
+                    self.pos = save_pos
+            self.pos = save_pos
+        if self.match_keyword("the", "scroll", "of"):
+            self.consume_keyword("the", "scroll", "of")
+            name = self.expect_name().value
+            self.consume_keyword("to")
+            x = self.parse_expression()
+            self.consume_keyword("by")
+            y = self.parse_expression()
+            return SetScrollPos(line, name, x, y)
+        if self.match_keyword("the", "field"):
+            save_pos = self.pos
+            try:
+                self.consume_keyword("the", "field")
+                fnum = self.parse_expression()
+                self.consume_keyword("of")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                val = self.parse_expression()
+                return SetStatusField(line, name, val, fnum)
+            except SEPLParseError:
+                self.pos = save_pos
         if ((self.match_keyword("height") or self.match_keyword("width"))
                 and self.peek(1).type in ("KEYWORD", "IDENT")
                 and str(self.peek(1).value).lower() == "of"):
@@ -2414,6 +2754,49 @@ class Parser:
                 self.consume_keyword("column", "width", "to")
                 val = self.parse_expression()
                 return ListSetColumnWidth(line, name, label, val)
+            if self.match_keyword("icon", "to"):
+                self.consume_keyword("icon", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, name, "icon", val)
+            if self.match_keyword("opacity", "to"):
+                self.consume_keyword("opacity", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, name, "opacity", val)
+            if self.match_keyword("fullscreen", "to"):
+                self.consume_keyword("fullscreen", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, name, "fullscreen", val)
+            if self.match_keyword("resizable", "to"):
+                self.consume_keyword("resizable", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, name, "resizable", val)
+            if self.match_keyword("on", "top", "to"):
+                self.consume_keyword("on", "top", "to")
+                val = self.parse_expression()
+                return SetWindowProperty(line, name, "ontop", val)
+            if (self.match_keyword("min", "size", "to")
+                    or self.match_keyword("max", "size", "to")):
+                which = self.peek().value.lower()
+                prop = "minsize" if which == "min" else "maxsize"
+                self.consume_keyword(which, "size", "to")
+                w = self.parse_expression()
+                self.consume_keyword("by")
+                h = self.parse_expression()
+                return SetWindowProperty(line, name, prop, (w, h))
+            if self.match_keyword("tooltip", "to"):
+                self.consume_keyword("tooltip", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "tooltip", val)
+            if self.match_keyword("row") and self.peek(1).type == "NUMBER":
+                self.consume_keyword("row")
+                row_expr = self.parse_expression()
+                self.consume_keyword("to")
+                val = self.parse_expression()
+                return ListViewSetRow(line, name, row_expr, val)
+            if self.match_keyword("field", "widths", "to"):
+                self.consume_keyword("field", "widths", "to")
+                val = self.parse_expression()
+                return SetControlProperty(line, name, "fieldwidths", val)
             if self.match_keyword("grid", "lines", "to"):
                 self.consume_keyword("grid", "lines", "to")
                 tok = self.peek()
@@ -2619,6 +3002,15 @@ class Parser:
     def parse_when(self) -> Node:
         line = self.peek().line
         self.consume_keyword("when")
+        if self.match_keyword("the", "app", "is", "idle"):
+            self.consume_keyword("the", "app", "is", "idle")
+            body = self.parse_block()
+            return BindEvent(line, "__app__", "idle", body)
+        if self.match_keyword("files", "are", "dropped", "on"):
+            self.consume_keyword("files", "are", "dropped", "on")
+            widget = self.expect_name().value
+            body = self.parse_block()
+            return WhenDropped(line, widget, body)
         control = self.expect_name().value
         self.consume_keyword("is")
         evt_tok = self.expect_name()
@@ -3041,6 +3433,76 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadControlValue(line, cname)
+        if tok.type in ("IDENT", "KEYWORD") and str(tok.value).lower() \
+                in ("position", "size", "scroll") \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadWindowInfo(line, str(tok.value).lower(), cname)
+        if tok.type in ("IDENT", "KEYWORD") and str(tok.value).lower() \
+                in ("maximized", "minimized") \
+                and self.peek(1).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(1).value).lower() == "in":
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadWindowState(line, str(tok.value).lower(), cname)
+        if tok.type in ("IDENT", "KEYWORD") and str(tok.value).lower() == "item" \
+                and self.peek(1).type in ("IDENT", "KEYWORD") \
+                and str(self.peek(1).value).lower() == "count" \
+                and self.peek(2).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(2).value).lower() == "in":
+            self.advance()
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadItemCount(line, cname)
+        if tok.type in ("IDENT", "KEYWORD") and str(tok.value).lower() == "selected" \
+                and self.peek(1).type in ("IDENT", "KEYWORD") \
+                and str(self.peek(1).value).lower() in ("row", "number") \
+                and self.peek(2).type in ("KEYWORD", "IDENT") \
+                and str(self.peek(2).value).lower() == "in":
+            which = str(self.peek(1).value).lower()
+            self.advance()
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadSelectedRow(line, cname, which)
+        if tok.type in ("IDENT", "KEYWORD") \
+                and str(tok.value).lower() == "field" \
+                and self.peek(1).type == "NUMBER" \
+                and self.peek(2).type in ("IDENT", "KEYWORD") \
+                and str(self.peek(2).value).lower() == "of":
+            self.advance()
+            fnum = self.parse_expression()
+            self.consume_keyword("of")
+            cname = self.expect_name().value
+            return ReadStatusField(line, cname, fnum)
+        if tok.type in ("IDENT", "KEYWORD") \
+                and str(tok.value).lower() == "the":
+            nxt = str(self.peek(1).value).lower() \
+                if self.peek(1).type in ("KEYWORD", "IDENT") else ""
+            if nxt == "clipboard":
+                self.advance()
+                self.advance()
+                return ReadClipboard(line)
+            if nxt == "mouse" and str(self.peek(2).value).lower() == "position":
+                self.advance()
+                self.advance()
+                self.advance()
+                return ReadMousePosition(line)
+            if nxt == "dropped" and str(self.peek(2).value).lower() == "files":
+                self.advance()
+                self.advance()
+                self.advance()
+                return ReadDroppedFiles(line)
+            if nxt == "dialog" and str(self.peek(2).value).lower() == "result":
+                self.advance()
+                self.advance()
+                self.advance()
+                return ReadDialogResult(line)
         if tok.type == "IDENT" and tok.value == "selection" \
                 and self.peek(1).type == "KEYWORD" and self.peek(1).value == "in":
             self.advance()
@@ -3236,6 +3698,10 @@ class Interpreter:
         self.tree_items: Dict[str, Any] = {}
         self.wx_app: Optional[Any] = None
         self.event_records: Dict[int, list] = {}
+        self.timers: Dict[str, Any] = {}
+        self.menu_item_radio: Dict[str, bool] = {}
+        self.dropped_files: List[str] = []
+        self.modal_result: Any = None
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
@@ -3787,6 +4253,43 @@ class Interpreter:
                 wv = int(self.eval(w, env))
                 hv = int(self.eval(h, env))
                 win.Move(wv, hv)
+            elif node.prop == "icon":
+                path = str(self.eval(node.value, env))
+                icon = wx.Icon()
+                if os.path.exists(path):
+                    icon = wx.Icon(path, wx.BITMAP_TYPE_ANY)
+                try:
+                    win.SetIcon(icon, "SEPL")
+                except TypeError:
+                    win.SetIcon(icon)
+            elif node.prop == "fullscreen":
+                win.ShowFullScreen(bool(self.eval(node.value, env)))
+            elif node.prop == "resizable":
+                on = bool(self.eval(node.value, env))
+                style = win.GetWindowStyleFlag()
+                bits = (wx.RESIZE_BORDER | wx.MAXIMIZE_BOX)
+                if on:
+                    win.SetWindowStyleFlag(style | bits)
+                else:
+                    win.SetWindowStyleFlag(style & ~bits)
+            elif node.prop == "ontop":
+                on = bool(self.eval(node.value, env))
+                style = win.GetWindowStyleFlag()
+                if on:
+                    win.SetWindowStyleFlag(style | wx.STAY_ON_TOP)
+                else:
+                    win.SetWindowStyleFlag(style & ~wx.STAY_ON_TOP)
+            elif node.prop == "opacity":
+                pct = max(0, min(100, int(self.eval(node.value, env))))
+                win.SetTransparent(int(255 * pct / 100))
+            elif node.prop in ("minsize", "maxsize"):
+                w, h = node.value
+                wv = int(self.eval(w, env))
+                hv = int(self.eval(h, env))
+                if node.prop == "minsize":
+                    win.SetSizeHints(wv, hv)
+                else:
+                    win.SetSizeHints(wx.DefaultSize, wx.Size(wv, hv))
         elif isinstance(node, CenterWindow):
             self._find_window(node.name).Centre()
         elif isinstance(node, ShowWindow):
@@ -3800,7 +4303,7 @@ class Interpreter:
                             "'create a dialog called ...' to show it modally",
                             node.line
                         )
-                    win.ShowModal()
+                    self.modal_result = win.ShowModal()
                     if self._window_alive(win) \
                             and not win.IsBeingDeleted() \
                             and not getattr(self, "_close_was_vetoed", False):
@@ -3880,6 +4383,188 @@ class Interpreter:
             widget.Destroy()
             if parent is not None:
                 self._relayout_top(parent)
+        elif isinstance(node, TimerAfter):
+            self._ensure_app(node.line)
+            dur = node.duration.value
+            ms = int(self.eval(dur[1], env)) * int(dur[2])
+            body, envc = node.body, env
+
+            def _fire_after():
+                try:
+                    for n in body:
+                        self.execute(n, envc)
+                except Exception as exc:
+                    self._handle_event_exception(exc)
+            wx.CallLater(ms, _fire_after)
+        elif isinstance(node, TimerEvery):
+            app = self._ensure_app(node.line)
+            dur = node.duration.value
+            ms = int(self.eval(dur[1], env)) * int(dur[2])
+            body, envc, name = node.body, env, node.name
+            timer = wx.Timer(app)
+
+            def _tick(event, body=body, envc=envc):
+                try:
+                    for n in body:
+                        self.execute(n, envc)
+                except Exception as exc:
+                    self._handle_event_exception(exc)
+            app.Bind(wx.EVT_TIMER, _tick, timer)
+            timer.Start(ms, wx.TIMER_CONTINUOUS)
+            if name:
+                self.timers[name] = timer
+        elif isinstance(node, StopTimer):
+            timer = self.timers.pop(node.name, None)
+            if timer is None:
+                raise SEPLRuntimeError(
+                    f"No timer called {node.name!r}", node.line)
+            timer.Stop()
+        elif isinstance(node, ShowMenuPopup):
+            self._ensure_app(node.line)
+            menu = self.menus.get(node.menu)
+            if menu is None:
+                raise SEPLRuntimeError(
+                    f"No menu called {node.menu!r}", node.line)
+            win = self._find_window(
+                self._current_window_name() or "mainWindow")
+            pos = wx.GetMousePosition()
+            win.PopupMenu(menu, win.ScreenToClient(pos))
+        elif isinstance(node, BusyCursor):
+            self._ensure_app(node.line)
+            if node.busy:
+                wx.BeginBusyCursor()
+            else:
+                try:
+                    if wx.IsBusy():
+                        wx.EndBusyCursor()
+                except Exception:
+                    pass
+        elif isinstance(node, CopyToClipboard):
+            self._ensure_app(node.line)
+            text_obj = wx.TextDataObject(str(self.eval(node.value, env)))
+            clip = wx.Clipboard.Get()
+            if clip.Open():
+                clip.SetData(text_obj)
+                clip.Close()
+        elif isinstance(node, ListViewSetRow):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            row = int(self.eval(node.row, env)) - 1
+            values = self.eval(node.values, env)
+            if not isinstance(values, list):
+                values = [values]
+            if row < 0 or row >= widget.GetItemCount():
+                raise SEPLRuntimeError(
+                    f"Row {row + 1} does not exist in {node.target!r} "
+                    f"({widget.GetItemCount()} rows)", node.line)
+            for col, v in enumerate(values):
+                widget.SetItem(row, col, self._to_text(v))
+        elif isinstance(node, ListRemoveRow):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            row = int(self.eval(node.row, env)) - 1
+            wtype = self.widget_types.get(cname)
+            if wtype == "listview":
+                if row < 0 or row >= widget.GetItemCount():
+                    raise SEPLRuntimeError(
+                        f"Row {row + 1} does not exist in {node.target!r}",
+                        node.line)
+                widget.DeleteItem(row)
+            elif wtype in ("listbox", "dropdown"):
+                if row < 0 or row >= widget.GetCount():
+                    raise SEPLRuntimeError(
+                        f"Row {row + 1} does not exist in {node.target!r}",
+                        node.line)
+                widget.Delete(row)
+            else:
+                raise SEPLRuntimeError(
+                    f"{node.target!r} has no rows to remove", node.line)
+        elif isinstance(node, ListInsertItem):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            val = self._to_text(self.eval(node.value, env))
+            if self.widget_types.get(cname) in ("dropdown", "listbox"):
+                pos = (int(self.eval(node.pos, env)) - 1
+                       if node.pos is not None else widget.GetCount())
+                widget.Insert(val, pos)
+            else:
+                raise SEPLRuntimeError(
+                    f"{node.target!r} does not take single items",
+                    node.line)
+        elif isinstance(node, ListSortColumn):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None \
+                    or self.widget_types.get(cname) != "listview":
+                raise SEPLRuntimeError(
+                    f"{node.target!r} is not a list view", node.line)
+            col = int(self.eval(node.column, env)) - 1
+            if col < 0 or col >= widget.GetColumnCount():
+                raise SEPLRuntimeError(
+                    f"No column {col + 1} in {node.target!r}", node.line)
+            rows = []
+            for i in range(widget.GetItemCount()):
+                rows.append([widget.GetItemText(i, c)
+                             for c in range(widget.GetColumnCount())])
+            rows.sort(key=lambda r: r[col])
+            widget.DeleteAllItems()
+            for r in rows:
+                widget.InsertItem(widget.GetItemCount(), r[0])
+                for c in range(1, len(r)):
+                    widget.SetItem(widget.GetItemCount() - 1, c, r[c])
+        elif isinstance(node, MenuRemoveItem):
+            if node.name not in self.menu_items:
+                raise SEPLRuntimeError(
+                    f"No menu item called {node.name!r}", node.line)
+            item = self.menu_items.pop(node.name)
+            menu_name = self.menu_item_menu.pop(node.name, None)
+            self.menu_item_radio.pop(node.name, None)
+            menu = self.menus.get(menu_name) if menu_name else None
+            if menu is not None:
+                menu.Remove(item)
+        elif isinstance(node, SetScrollPos):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None and cname in self.layouts:
+                widget = self.layouts[cname].get("container")
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            x = int(self.eval(node.x, env))
+            y = int(self.eval(node.y, env))
+            widget.Scroll(x, y)
+        elif isinstance(node, ScaleImageWidget):
+            cname = self._resolve_widget_name(node.name, env)
+            widget = self.widgets.get(cname)
+            if widget is None \
+                    or self.widget_types.get(cname) != "image":
+                raise SEPLRuntimeError(
+                    f"{node.name!r} is not an image control", node.line)
+            w = int(self.eval(node.w, env))
+            h = int(self.eval(node.h, env))
+            bmp = widget.GetBitmap()
+            if not bmp.IsOk():
+                raise SEPLRuntimeError(
+                    f"'{node.name}' has no image to scale", node.line)
+            img = bmp.ConvertToImage()
+            widget.SetBitmap(wx.Bitmap(img.Scale(w, h,
+                                                 wx.IMAGE_QUALITY_HIGH)))
+            self._relayout_top(widget)
+        elif isinstance(node, NavigateFocus):
+            win = self._find_window(node.window)
+            forward = getattr(wx.NavigationKeyEvent, "IsForward", True)
+            if not node.forward:
+                forward = getattr(wx.NavigationKeyEvent, "IsBackward", False)
+            win.Navigate(forward)
         elif isinstance(node, WindowState):
             win = self._find_window(node.name)
             if node.action == "maximize":
@@ -4010,6 +4695,39 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "checkbox":
                 w = wx.CheckBox(container, label=node.text or new_name)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "tristate":
+                w = wx.CheckBox(container,
+                                style=wx.CHK_3STATE
+                                | wx.CHK_ALLOW_3RD_STATE_FOR_USER,
+                                label=node.text or new_name)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "radiobutton":
+                w = wx.RadioButton(container,
+                                   label=node.text or new_name)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "datepicker":
+                dp_cls = getattr(wx, "DatePickerCtrl", None)
+                if dp_cls is None:
+                    dp_cls = getattr(getattr(wx, "adv", None),
+                                     "DatePickerCtrl", None)
+                if dp_cls is not None:
+                    w = dp_cls(container,
+                               style=getattr(wx, "DP_DROPDOWN", 0)
+                               | getattr(wx, "DP_SHOWCENTURY", 0))
+                else:
+                    w = wx.TextCtrl(container)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "fontpicker":
+                w = wx.FontPickerCtrl(container)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "colorpicker":
+                w = wx.ColourPickerCtrl(container)
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "dropdown":
@@ -4267,7 +4985,8 @@ class Interpreter:
                 container.Layout()
             self._relayout_top(container)
         elif isinstance(node, SetControlProperty):
-            if node.prop in ("checked", "enabled"):
+            if node.prop in ("checked", "enabled", "text", "caption",
+                             "label", "tooltip", "icon", "value"):
                 mname = node.control
                 if mname not in self.menu_items and mname in env:
                     cand = env.get(mname)
@@ -4276,10 +4995,26 @@ class Interpreter:
                 if mname in self.menu_items:
                     item = self.menu_items[mname]
                     val = self.eval(node.value, env)
-                    if node.prop == "checked":
+                    if node.prop in ("checked", "value"):
                         item.Check(bool(val))
-                    else:
+                    elif node.prop == "enabled":
                         item.Enable(bool(val))
+                    elif node.prop in ("text", "caption", "label"):
+                        item.SetItemLabel(str(val))
+                    elif node.prop == "tooltip":
+                        try:
+                            item.SetToolTip(str(val))
+                        except Exception:
+                            pass
+                    elif node.prop == "icon":
+                        path = str(val)
+                        if os.path.exists(path):
+                            item.SetBitmap(wx.Bitmap(path,
+                                                     wx.BITMAP_TYPE_ANY))
+                    else:
+                        raise SEPLRuntimeError(
+                            f"Unknown menu item property: {node.prop}",
+                            node.line)
                     return
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
@@ -4346,7 +5081,39 @@ class Interpreter:
                 widget.SetBitmap(bmp)
                 self._relayout_top(widget)
             elif node.prop == "value":
-                if wtype == "checkbox":
+                if wtype == "tristate":
+                    txt = str(val).lower()
+                    if txt in ("unknown", "undetermined", "maybe"):
+                        widget.Set3StateValue(wx.CHK_UNDETERMINED)
+                    else:
+                        widget.SetValue(bool(val))
+                elif wtype == "radiobutton":
+                    widget.SetValue(bool(val))
+                elif wtype == "datepicker":
+                    txt = str(val)
+                    parts = txt.split("-")
+                    if len(parts) == 3:
+                        d = wx.DateTime()
+                        d.ParseFormat(txt, "%Y-%m-%d")
+                        widget.SetValue(d)
+                    else:
+                        raise SEPLRuntimeError(
+                            "Use YYYY-MM-DD for date picker values",
+                            node.line)
+                elif wtype == "fontpicker":
+                    f = wx.Font(int(val)) if str(val).isdigit() \
+                        else wx.FFont(int(val) if val else 12,
+                                      wx.FONTFAMILY_DEFAULT)
+                    widget.SetSelectedFont(f)
+                elif wtype == "colorpicker":
+                    txt = str(val).lstrip("#")
+                    if len(txt) == 6:
+                        widget.SetColour(wx.Colour(int(txt[0:2], 16),
+                                                   int(txt[2:4], 16),
+                                                   int(txt[4:6], 16)))
+                    else:
+                        widget.SetColour(wx.Colour(txt))
+                elif wtype == "checkbox":
                     widget.SetValue(bool(val))
                 elif wtype in ("slider", "spinner", "progressbar"):
                     widget.SetValue(int(val))
@@ -4364,10 +5131,39 @@ class Interpreter:
                         widget.SetSelection(items.index(wanted))
                     else:
                         widget.SetSelection(wx.NOT_FOUND)
+                elif wtype == "listview":
+                    row = int(val) - 1
+                    if row < 0 or row >= widget.GetItemCount():
+                        raise SEPLRuntimeError(
+                            f"Row {row + 1} does not exist in "
+                            f"'{node.control}' "
+                            f"({widget.GetItemCount()} rows)", node.line)
+                    widget.SetItemState(row, wx.LIST_STATE_SELECTED,
+                                        wx.LIST_STATE_SELECTED)
                 else:
                     raise SEPLRuntimeError(
                         f"Cannot set a value on '{node.control}'", node.line
                     )
+            elif node.prop == "tooltip":
+                if wtype == "tool":
+                    tb = widget.GetToolBar()
+                    if tb is not None:
+                        tb.SetToolLongHelp(widget.GetId(), str(val))
+                        tb.SetToolShortHelp(widget.GetId(), str(val))
+                else:
+                    widget.SetToolTip(str(val))
+            elif node.prop == "fieldwidths":
+                if wtype != "statusbar":
+                    raise SEPLRuntimeError(
+                        f"{node.control} is not a statusbar", node.line)
+                widths = [int(x) for x in (val if isinstance(val, list)
+                                           else [])]
+                if len(widths) == widget.GetFieldsCount():
+                    widget.SetStatusWidths(widths)
+                else:
+                    raise SEPLRuntimeError(
+                        f"The statusbar has {widget.GetFieldsCount()} "
+                        f"fields, got {len(widths)} widths", node.line)
             elif node.prop == "enabled":
                 widget.Enable(bool(val))
             elif node.prop == "editable":
@@ -4524,6 +5320,45 @@ class Interpreter:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._bind_control_event(widget, self.widget_types.get(cname, ""),
                                      "changed", node, env, node.line, node.control)
+        elif isinstance(node, WhenDropped):
+            self._ensure_app(node.line)
+            wname = self._resolve_widget_name(node.widget, env)
+            target = self.widgets.get(wname)
+            if target is None:
+                target = self.windows.get(wname)
+            if target is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.widget!r} not found", node.line)
+
+            class _FileDrop(wx.FileDropTarget):
+                def __init__(self, interp, body, envc):
+                    wx.FileDropTarget.__init__(self)
+                    self.interp, self.body, self.envc = interp, body, envc
+
+                def OnDropFiles(self, x, y, filenames):
+                    self.interp.dropped_files = list(filenames)
+                    try:
+                        for n in self.body:
+                            self.interp.execute(n, self.envc)
+                    except Exception as exc:
+                        self.interp._handle_event_exception(exc)
+                    return True
+            target.SetDropTarget(_FileDrop(self, node.body, env))
+        elif isinstance(node, BindEvent) and node.event == "idle":
+            win = self._find_window(
+                self._current_window_name() or "mainWindow")
+
+            def idle_handler(event, node=node, env=env):
+                try:
+                    for n in node.body:
+                        self.execute(n, env)
+                except Exception as exc:
+                    self._handle_event_exception(exc)
+                try:
+                    event.Skip()
+                except Exception:
+                    pass
+            win.Bind(wx.EVT_IDLE, idle_handler)
         elif isinstance(node, BindEvent):
             wname = self._resolve_widget_name(node.widget, env)
             widget = self.widgets.get(wname)
@@ -4931,7 +5766,10 @@ class Interpreter:
                 else self._to_text(self.eval(node.label, env))
             if node.shortcut:
                 label = label + "\t" + node.shortcut
-            if node.checkable:
+            if node.radio:
+                item = wx.MenuItem(menu, -1, label, kind=wx.ITEM_RADIO)
+                menu.Append(item)
+            elif node.checkable:
                 item = wx.MenuItem(menu, -1, label, kind=wx.ITEM_CHECK)
                 menu.Append(item)
             else:
@@ -4939,6 +5777,7 @@ class Interpreter:
             if node.name:
                 self.menu_items[node.name] = item
                 self.menu_item_menu[node.name] = node.menu
+                self.menu_item_radio[node.name] = node.radio
             def menu_handler(event, node=node, env=env):
                 try:
                     obj = event.GetEventObject()
@@ -4979,6 +5818,7 @@ class Interpreter:
                        if m == node.menu]:
                 self.menu_items.pop(nm, None)
                 self.menu_item_menu.pop(nm, None)
+                self.menu_item_radio.pop(nm, None)
         elif isinstance(node, MsgBox):
             self._ensure_app(node.line)
             msg = self._to_text(self.eval(node.message, env))
@@ -5205,6 +6045,9 @@ class Interpreter:
         if name in self.windows:
             return self.windows[name]
         raise SEPLRuntimeError(f"Window '{name}' not found")
+
+    def _new_list(self, items):
+        return list(items)
 
     def _relayout_top(self, widget) -> None:
         try:
@@ -5638,6 +6481,7 @@ class Interpreter:
                 "hover": wx.EVT_ENTER_WINDOW,
                 "unhovered": wx.EVT_LEAVE_WINDOW,
                 "resized": wx.EVT_SIZE,
+                "rightclicked": wx.EVT_CONTEXT_MENU,
             }
             if event_word == "closed":
                 def close_handler(event, node=node, env=env):
@@ -5708,13 +6552,42 @@ class Interpreter:
                     widget.Bind(generic[event_word], resize_handler)
                 else:
                     widget.Bind(generic[event_word], handler)
+            elif event_word in ("activated", "deactivated"):
+                def activate_handler(event, handler=handler,
+                                     want=(event_word == "activated")):
+                    try:
+                        if bool(event.GetActive()) == want:
+                            handler(event)
+                    except Exception:
+                        pass
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+                widget.Bind(wx.EVT_ACTIVATE, activate_handler)
+            elif event_word in ("minimized", "restored"):
+                def iconize_handler(event, handler=handler,
+                                    want=(event_word == "minimized")):
+                    try:
+                        if bool(event.Iconized()) == want:
+                            handler(event)
+                    except Exception:
+                        pass
+                widget.Bind(wx.EVT_ICONIZE, iconize_handler)
+            elif wtype == "tree" and event_word in ("expanded", "collapsed"):
+                tree_evt = (wx.EVT_TREE_ITEM_EXPANDED
+                            if event_word == "expanded"
+                            else wx.EVT_TREE_ITEM_COLLAPSED)
+                widget.Bind(tree_evt, handler)
             else:
                 raise SEPLRuntimeError(
                     f"Unknown event '{event_word}'", line,
                     correction=("Use clicked, entered, changed, focused, "
                                 "unfocused, doubleclicked, keypressed, "
                                 "textchanged, caretmoved, hover, "
-                                "unhovered, resized or closed")
+                                "unhovered, resized, rightclicked, "
+                                "activated, deactivated, minimized, "
+                                "restored, expanded, collapsed or closed")
                 )
 
     def _load_image_bitmap(self, path: str, line: int):
@@ -6220,6 +7093,17 @@ class Interpreter:
                 if not selected.IsOk() or selected == widget.GetRootItem():
                     return None
                 return widget.GetItemText(selected)
+            if wtype == "datepicker":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                           d.GetDay())
+            if wtype == "fontpicker":
+                return widget.GetSelectedFont().GetFaceName()
+            if wtype == "colorpicker":
+                c = widget.GetColour()
+                return "#%02X%02X%02X" % (c.Red(), c.Green(), c.Blue())
             if wtype in ("textbox", "textarea", "dropdown",
                          "codeeditor", "markdowneditor"):
                 return widget.GetValue()
@@ -6248,6 +7132,110 @@ class Interpreter:
             widget.SetFocus()
             widget.EnsureCaretVisible()
             return None
+        if isinstance(node, ReadWindowInfo):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = (self.widgets.get(cname)
+                      if node.which == "scroll" else None)
+            if widget is None and node.which == "scroll" \
+                    and cname in self.layouts:
+                widget = self.layouts[cname].get("container")
+            if widget is not None:
+                vs = widget.GetViewStart()
+                return self._new_list([vs[0], vs[1]])
+            win = self._find_window(cname)
+            if node.which == "position":
+                p = win.GetPosition()
+                return self._new_list([p.x, p.y])
+            sz = win.GetSize()
+            return self._new_list([sz.x, sz.y])
+        if isinstance(node, ReadWindowState):
+            win = self._find_window(node.target)
+            if node.which == "maximized":
+                return bool(win.IsMaximized())
+            return bool(win.IsIconized())
+        if isinstance(node, ReadItemCount):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            wtype = self.widget_types.get(cname)
+            if wtype in ("listbox", "dropdown"):
+                return widget.GetCount()
+            if wtype == "listview":
+                return widget.GetItemCount()
+            if wtype == "notebook":
+                return widget.GetPageCount()
+            if wtype == "tree":
+                return widget.GetCount()
+            raise SEPLRuntimeError(
+                f"{node.target!r} has no item count", node.line)
+        if isinstance(node, ReadSelectedRow):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            wtype = self.widget_types.get(cname)
+            if wtype == "listview":
+                sel = widget.GetFirstSelected()
+                if sel == -1:
+                    return None
+                if node.which == "row":
+                    return self._new_list([
+                        widget.GetItemText(sel, c)
+                        for c in range(widget.GetColumnCount())])
+                if node.which == "number":
+                    return sel + 1
+                return widget.GetItemText(sel, 0)
+            if wtype == "listbox":
+                sel = widget.GetSelection()
+                if sel == wx.NOT_FOUND:
+                    return None if node.which != "text" else ""
+                if node.which == "row":
+                    return self._new_list([widget.GetString(sel)])
+                if node.which == "number":
+                    return sel + 1
+                return widget.GetString(sel)
+            if wtype == "tree":
+                item = widget.GetSelection()
+                if not item.IsOk() or item == widget.GetRootItem():
+                    return None
+                return widget.GetItemText(item)
+            if wtype == "notebook":
+                sel = widget.GetSelection()
+                return None if sel == wx.NOT_FOUND else sel + 1
+            raise SEPLRuntimeError(
+                f"{node.target!r} has no selected row", node.line)
+        if isinstance(node, ReadStatusField):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None or self.widget_types.get(cname) != "statusbar":
+                raise SEPLRuntimeError(
+                    f"{node.target!r} is not a statusbar", node.line)
+            field = int(self.eval(node.field, env)) - 1
+            if field < 0 or field >= widget.GetFieldsCount():
+                raise SEPLRuntimeError(
+                    f"Field {field + 1} does not exist on {node.target!r}",
+                    node.line)
+            return widget.GetStatusText(field)
+        if isinstance(node, ReadClipboard):
+            self._ensure_app(node.line)
+            clip = wx.Clipboard.Get()
+            data = wx.TextDataObject()
+            got = ""
+            if clip.Open():
+                if clip.GetData(data):
+                    got = data.GetText()
+                clip.Close()
+            return got
+        if isinstance(node, ReadMousePosition):
+            pos = wx.GetMousePosition()
+            return self._new_list([pos.x, pos.y])
+        if isinstance(node, ReadDroppedFiles):
+            return self._new_list(list(self.dropped_files))
+        if isinstance(node, ReadDialogResult):
+            return self.modal_result
         if isinstance(node, (ReadControlValue, ReadSelection)):
             mname = node.control
             if mname not in self.menu_items and mname in env:
@@ -6257,7 +7245,8 @@ class Interpreter:
             if mname in self.menu_items:
                 if isinstance(node, ReadControlValue):
                     item = self.menu_items[mname]
-                    if item.IsCheckable():
+                    if item.IsCheckable() \
+                            or self.menu_item_radio.get(mname):
                         return bool(item.IsChecked())
                     raise SEPLRuntimeError(
                         f"Menu item '{node.control}' has no value "
@@ -6270,6 +7259,24 @@ class Interpreter:
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{cname}' not found", node.line)
             wtype = self.widget_types.get(cname, "")
+            if wtype == "tristate":
+                st = widget.Get3StateValue()
+                if st == wx.CHK_UNDETERMINED:
+                    return "unknown"
+                return st == wx.CHK_CHECKED
+            if wtype == "radiobutton":
+                return bool(widget.GetValue())
+            if wtype == "datepicker":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                           d.GetDay())
+            if wtype == "fontpicker":
+                return widget.GetSelectedFont().GetFaceName()
+            if wtype == "colorpicker":
+                c = widget.GetColour()
+                return "#%02X%02X%02X" % (c.Red(), c.Green(), c.Blue())
             if wtype == "checkbox":
                 return bool(widget.GetValue())
             if wtype == "notebook":

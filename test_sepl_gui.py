@@ -911,6 +911,187 @@ fails('create a window called w\nhide nosuchthing',
       "hide unknown name fails cleanly", "hide")
 
 # --------------------------------------------------------------------------
+# 19. Timers, clipboard, reads, and new widgets
+# --------------------------------------------------------------------------
+section("19. Timers, clipboard, reads, and new widgets")
+
+ok('after 500 milliseconds:\n    x = 1', "after N milliseconds parses and runs")
+ok('every 2 seconds called ticker:\n    x = 1', "every N seconds parses and runs")
+ok('every 500 milliseconds called fast:\n    x = 1\n'
+   'stop the timer fast', "stop the timer")
+fails('stop the timer nosuchtimer', "stop unknown timer fails cleanly")
+
+interp, _, err = run_sepl('every 2 seconds called ticker:\n    x = 1')
+check(err is None and "ticker" in interp.timers, "timer registered", "")
+
+interp, _, err = run_sepl(
+    'every 2 seconds called ticker:\n    x = 1\nstop the timer ticker')
+check(err is None and "ticker" not in interp.timers, "timer unregistered", "")
+
+ok('create a window called w\nwhen the app is idle:\n    x = 1',
+   "when the app is idle")
+ok('create a window called w\nwhen files are dropped on w:\n    x = 1',
+   "when files are dropped on")
+ok('create a window called w\nwhen w is rightclicked:\n    x = 1',
+   "when X is rightclicked")
+ok('create a window called w\nwhen w is activated:\n    x = 1\n'
+   'when w is deactivated:\n    x = 1', "activated/deactivated events")
+ok('create a window called w\nwhen w is minimized:\n    x = 1\n'
+   'when w is restored:\n    x = 1', "minimized/restored events")
+
+ok('create a window called w\nset its opacity to 200', "set window opacity")
+ok('create a window called w\nset its resizable to false', "set resizable")
+ok('create a window called w\nset its on top to true', "set on top")
+ok('create a window called w\nset its fullscreen to true\n'
+   'set its fullscreen to false', "set fullscreen")
+ok('create a window called w\nset its min size to 200 by 150\n'
+   'set its max size to 800 by 600', "set window min/max size")
+if not MOCK:
+    interp, _, err = run_sepl(
+        'create a window called w\nset its min size to 200 by 150')
+    if err is None:
+        check(interp.windows["w"].GetMinSize() == (200, 150),
+              "min size applied", "")
+    else:
+        check(False, "min size applied", err_text(err))
+
+interp, _, err = run_sepl('create a window called w\nshow w\n'
+                          'p = position in w\ns = size in w')
+check(err is None, "position/size in window", err_text(err) if err else "")
+
+ok('create a window called w\nmx = maximized in w\nmn = minimized in w',
+   "maximized/minimized in window")
+ok('show the busy cursor\nshow the normal cursor', "busy/normal cursor")
+ok('m = the mouse position', "the mouse position")
+
+ok('create a window called w\nadd a button called b to w\n'
+   'set b tooltip to "click me"', "set widget tooltip")
+ok('create a window called w\nadd a menu called m saying "M"\n'
+   'add a menu item called mi saying "Open" to m:\n    pass\n'
+   'set mi tooltip to "open a file"', "set menu item tooltip")
+
+if not MOCK:
+    interp, _, err = run_sepl(
+        'create a window called w\nadd a menu called m saying "M"\n'
+        'add a menu item called mi saying "Open" to m:\n    pass\n'
+        'set mi text to "Open File"')
+    if err is None:
+        check(interp.menu_items["mi"].GetItemLabelText() == "Open File",
+              "set menu item text", "")
+    else:
+        check(False, "set menu item text", err_text(err))
+
+ok('create a window called w\nadd a menu called m saying "M"\n'
+   'add a menu item called mi saying "Open" to m:\n    pass\n'
+   'remove the menu item mi', "remove the menu item")
+ok('create a window called w\nadd a menu called m saying "M"\n'
+   'add a radio menu item called r1 saying "One" to m:\n    pass\n'
+   'add a radio menu item called r2 saying "Two" to m:\n    pass\n'
+   'set r2 value to true\nv = value in r2\nv = value in r1',
+   "radio menu items + value in")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a list called lb to w\n'
+    'set lb items to ["a", "b", "c"]\nn = item count in lb')
+check(err is None, "item count runs", "")
+if err is None:
+    check(interp.globals.get("n") == 3, "item count in list = 3", "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a list called lb to w\n'
+    'set lb items to ["a", "b", "c"]\nset lb value to "b"\n'
+    's = selection in lb\nr = selected row in lb\nnum = selected number in lb')
+if err is None:
+    check(interp.globals.get("s") == "b", "selection after set value", "")
+    check(interp.globals.get("num") == 2, "selected number = 2", "")
+    check(interp.globals.get("r") == ["b"], "selected row = [b]", "")
+else:
+    check(False, "list selection reads", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a list called lb to w\n'
+    'set lb items to ["a", "b", "c"]\n'
+    'insert "z" into lb at 2\nremove row 1 from lb')
+if err is None:
+    lb = interp.widgets["lb"]
+    check(list(lb.GetStrings()) == ["z", "b", "c"],
+          "insert at / remove row on list", str(list(lb.GetStrings())))
+else:
+    check(False, "insert at / remove row on list", err_text(err))
+
+ok('create a window called w\nadd a dropdown called dd to w\n'
+   'set dd items to ["a", "b"]\nremove row 1 from dd', "remove row dropdown")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a list view called tv to w\n'
+    'add a column saying "Name" to tv\nadd a column saying "Age" to tv\n'
+    'add a row with ["ann", "31"] to tv\nadd a row with ["bob", "25"] to tv\n'
+    'set tv row 1 to ["carl", "40"]\nsort tv by column 2\n'
+    'set tv value to 1\nr = selected row in tv\nnum = selected number in tv')
+if err is None:
+    tv = interp.widgets["tv"]
+    rows = [[tv.GetItemText(i, c) for c in range(2)]
+            for i in range(tv.GetItemCount())]
+    check(rows == [["bob", "25"], ["carl", "40"]],
+          "set row / sort by column", str(rows))
+    check(interp.globals.get("r") == ["bob", "25"], "listview selected row", "")
+    check(interp.globals.get("num") == 1, "listview selected number", "")
+else:
+    check(False, "listview row ops", err_text(err))
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a radio button called rb to w\n'
+    'set rb value to true\nv = value in rb')
+check(err is None and interp.globals.get("v") is True,
+      "radio button create + value", err_text(err) if err else "")
+
+interp, _, err = run_sepl(
+    'create a window called w\nadd a three state checkbox called cb to w\n'
+    'set cb value to "unknown"\nv = value in cb\nset cb value to false\n'
+    'v2 = value in cb')
+check(err is None and interp.globals.get("v") == "unknown"
+      and interp.globals.get("v2") is False,
+      "three state checkbox", err_text(err) if err else "")
+
+ok('create a window called w\nadd a font picker called fp to w\n'
+   'f = value in fp', "font picker")
+ok('create a window called w\nadd a color picker called cp to w\n'
+   'c = value in cp', "color picker")
+if not MOCK and not hasattr(wx, "DatePickerCtrl"):
+    check(True, "date picker (this wx build: text fallback)")
+else:
+    ok('create a window called w\nadd a date picker called dp to w\n'
+       'd = value in dp', "date picker")
+
+interp, _, err = run_sepl(
+    'create a window called w\n'
+    'add a statusbar called sb on w with 2 fields\n'
+    'set sb text to "Ln 1" in field 2\nv = field 2 of sb')
+check(err is None and interp.globals.get("v") == "Ln 1",
+      "field N of statusbar", err_text(err) if err else "")
+ok('create a window called w\n'
+   'add a statusbar called sb on w with 2 fields\n'
+   'set sb field widths to [-1, 120]', "set statusbar field widths")
+
+if not MOCK:
+    interp, _, err = run_sepl(
+        'copy "hello" to the clipboard\nv = the clipboard')
+    check(err is None and interp.globals.get("v") == "hello",
+          "clipboard write + read", err_text(err) if err else "")
+
+ok('create a window called w\nadd a text box called tb to w\n'
+   'move to the next control in w\nmove to the previous control in w',
+   "focus navigation")
+
+ok('create a window called w\n'
+   'create a scrollable layout called scr in w\n'
+   'set the scroll of scr to 10 by 20\ns = scroll in scr',
+   "scrollable layout scroll set/read")
+
+fails('create a window called w\nadd a picture called pic to w\n'
+      'scale the image pic to 32 by 32', "scale the image", "image")
+
+# --------------------------------------------------------------------------
 # Summary
 # --------------------------------------------------------------------------
 print("\n" + "=" * 60)
