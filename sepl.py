@@ -1573,18 +1573,11 @@ class Parser:
                 return CopyToClipboard(line, value)
             if kw in ("undo", "redo", "cut", "copy", "paste"):
                 self.advance()
-                if not (self.match_keyword("on") or self.match_keyword("in")):
-                    raise SEPLParseError(
-                        "Expected 'on' after '" + kw + "'", self.peek().line)
-                self.advance()
+                self.consume_keyword("in")
                 wname = self.expect_name().value
                 return EditorEditOp(line, wname, kw)
             if kw == "select" and self.match_keyword("select", "all", "in"):
                 self.consume_keyword("select", "all", "in")
-                wname = self.expect_name().value
-                return EditorEditOp(line, wname, "selectall")
-            if kw == "select" and self.match_keyword("select", "all", "on"):
-                self.consume_keyword("select", "all", "on")
                 wname = self.expect_name().value
                 return EditorEditOp(line, wname, "selectall")
             if kw == "select" and self.match_keyword("select", "from"):
@@ -1592,11 +1585,7 @@ class Parser:
                 start_expr = self.parse_expression()
                 self.consume_keyword("to")
                 end_expr = self.parse_expression()
-                if not (self.match_keyword("on") or self.match_keyword("in")):
-                    raise SEPLParseError(
-                        "Expected 'on' before the editor name",
-                        self.peek().line)
-                self.advance()
+                self.consume_keyword("in")
                 wname = self.expect_name().value
                 return EditorSelectRange(line, wname, start_expr, end_expr)
             if kw == "try":
@@ -1816,11 +1805,7 @@ class Parser:
                 self.advance()
                 self.consume_keyword("line")
                 line_expr = self.parse_expression()
-                if not (self.match_keyword("on") or self.match_keyword("in")):
-                    raise SEPLParseError(
-                        "Expected 'on' before the editor name",
-                        self.peek().line)
-                self.advance()
+                self.consume_keyword("in")
                 control = self.expect_name().value
                 return GotoLine(line, control, line_expr)
             if self.peek(1).type == "OP" and self.peek(1).value == "=":
@@ -2865,15 +2850,9 @@ class Parser:
                         align = "center"
                 else:
                     val = self.parse_expression()
-                    field_conn = None
-                    for conn in ("on", "in"):
-                        if (self.match_keyword(conn)
-                                and self.peek(1).type == "IDENT"
-                                and str(self.peek(1).value).lower() == "field"):
-                            field_conn = conn
-                            break
-                    if field_conn:
-                        self.consume_keyword(field_conn)
+                    if self.match_keyword("in") and self.peek(1).type == "IDENT" \
+                            and str(self.peek(1).value).lower() == "field":
+                        self.consume_keyword("in")
                         self.advance()
                         field = int(self.expect("NUMBER").value)
                         return SetStatusField(line, name, val, field)

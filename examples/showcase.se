@@ -15,7 +15,7 @@ center the window mainWindow
 add a statusbar called statusBar on mainWindow with 3 fields
 set statusBar field widths to [-1, 260, 200]
 set statusBar text to "Welcome! Click around - every event is shown here."
-set statusBar text to currentTime() on field 3
+set statusBar text to currentTime() in field 3
 
 create a vertical layout called mainCol on mainWindow
 create a tab layout called mainTabs on mainCol
@@ -475,17 +475,17 @@ define a task called openModalDialog:
 
 define a task called stopTheClock:
     stop the timer clockTick
-    set statusBar text to "Clock timer stopped" on field 3
+    set statusBar text to "Clock timer stopped" in field 3
 
 Note that ============================================================
 Note that Timers
 Note that ============================================================
 
 after 3 seconds:
-    set statusBar text to "The after timer fired" on field 2
+    set statusBar text to "The after timer fired" in field 2
 
 every 2 seconds called clockTick:
-    set statusBar text to currentTime() on field 3
+    set statusBar text to currentTime() in field 3
 
 idleTicks = 0
 when the app is idle:
@@ -498,11 +498,11 @@ Note that ============================================================
 when nameBox is entered:
     set statusBar text to "You typed: " + text in nameBox
 when nameBox is focused:
-    set statusBar text to "Name box focused" on field 2
+    set statusBar text to "Name box focused" in field 2
 when nameBox is unfocused:
-    set statusBar text to "Name box unfocused" on field 2
+    set statusBar text to "Name box unfocused" in field 2
 when nameBox is keypressed:
-    set statusBar text to "Key pressed in the text box" on field 2
+    set statusBar text to "Key pressed in the text box" in field 2
 when agreeBox is changed:
     set statusBar text to "Check box: " + value in agreeBox
 when maybeBox is changed:
@@ -524,9 +524,9 @@ when priceList is changed:
 when categoryTree is changed:
     set statusBar text to "Tree selected: " + selection in categoryTree
 when categoryTree is expanded:
-    set statusBar text to "A branch expanded" on field 2
+    set statusBar text to "A branch expanded" in field 2
 when categoryTree is collapsed:
-    set statusBar text to "A branch collapsed" on field 2
+    set statusBar text to "A branch collapsed" in field 2
 when priceList is rightclicked:
     show the menu viewMenu at the mouse
 when okBtn is clicked:
@@ -564,17 +564,17 @@ when removeRowBtn is clicked:
     remove row 1 from priceList
     set statusBar text to "Row 1 removed - now " + item count in priceList + " rows"
 when gotoBtn is clicked:
-    go to line 3 on codeDemo
+    go to line 3 in codeDemo
 when selectBtn is clicked:
-    select from 0 to 16 on codeDemo
+    select from 0 to 16 in codeDemo
 when copyBtn is clicked:
-    select all on codeDemo
-    copy on codeDemo
+    select all in codeDemo
+    copy in codeDemo
     set statusBar text to "Editor text copied"
 when pasteBtn is clicked:
-    paste on codeDemo
+    paste in codeDemo
 when undoBtn is clicked:
-    undo on codeDemo
+    undo in codeDemo
 when scaleBtn is clicked:
     scale the image demoPic to 120 by 60
     set statusBar text to "Image scaled to 120 by 60"
@@ -612,33 +612,33 @@ when focusBtn is clicked:
 when aboutBtn is clicked:
     show an info saying "Built with SEPL - the Simple English Programming Language."
 when codeDemo is caretmoved:
-    set statusBar text to "Ln " + caret line in codeDemo + ", Col " + caret column in codeDemo on field 2
+    set statusBar text to "Ln " + caret line in codeDemo + ", Col " + caret column in codeDemo in field 2
 when codeDemo is textchanged:
-    set statusBar text to "Code changed" on field 2
+    set statusBar text to "Code changed" in field 2
 when mainWindow is resized:
-    set statusBar text to "Window resized" on field 2
+    set statusBar text to "Window resized" in field 2
 when mainWindow is activated:
-    set statusBar text to "Window activated" on field 2
+    set statusBar text to "Window activated" in field 2
 when mainWindow is deactivated:
-    set statusBar text to "Window deactivated" on field 2
+    set statusBar text to "Window deactivated" in field 2
 when mainWindow is minimized:
-    set statusBar text to "Window minimized" on field 2
+    set statusBar text to "Window minimized" in field 2
 when mainWindow is restored:
-    set statusBar text to "Window restored" on field 2
+    set statusBar text to "Window restored" in field 2
 when files are dropped on mainWindow:
     for each f in the dropped files:
         say "Dropped: " + f
     set statusBar text to "Files were dropped on the window"
 when colorList is doubleclicked:
-    set statusBar text to "List double-clicked!" on field 2
+    set statusBar text to "List double-clicked!" in field 2
 when styledLabel is hovered:
-    set statusBar text to "Hovering the styled label" on field 2
+    set statusBar text to "Hovering the styled label" in field 2
 when styledLabel is unhovered:
-    set statusBar text to "Left the styled label" on field 2
+    set statusBar text to "Left the styled label" in field 2
 add a button called bindDemoBtn to sysBtnRow2
 set bindDemoBtn caption to "bind demo"
 bind bindDemoBtn to clicked:
-    set statusBar text to "Bound with the bind shorthand" on field 2
+    set statusBar text to "Bound with the bind shorthand" in field 2
 when mainWindow is closed:
     say "Goodbye! Idle ticks counted: " + idleTicks
 

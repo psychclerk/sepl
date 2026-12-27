@@ -217,28 +217,28 @@ define a task called pressDigit:
             equation = equation + d
             previous = "op"
         otherwise:
-            set sBar text to "Operator needs a number first" on field 2
+            set sBar text to "Operator needs a number first" in field 2
             return
     otherwise if d == "%":
         if previous == "number":
             equation = equation + d
             previous = "close"
         otherwise:
-            set sBar text to "% needs a number first" on field 2
+            set sBar text to "% needs a number first" in field 2
             return
     otherwise if d == "(":
         if previous == "start" or previous == "op":
             equation = equation + d
             previous = "start"
         otherwise:
-            set sBar text to "Cannot put ( here" on field 2
+            set sBar text to "Cannot put ( here" in field 2
             return
     otherwise if d == ")":
         if previous != "start" and previous != "op" and countOf(equation, "(") > countOf(equation, ")"):
             equation = equation + d
             previous = "close"
         otherwise:
-            set sBar text to "Cannot put ) here" on field 2
+            set sBar text to "Cannot put ) here" in field 2
             return
     otherwise:
         if previous == "result":
@@ -248,9 +248,9 @@ define a task called pressDigit:
             equation = equation + d
             previous = "number"
         otherwise:
-            set sBar text to "Press an operator first" on field 2
+            set sBar text to "Press an operator first" in field 2
             return
-    set sBar text to "Ready" on field 2
+    set sBar text to "Ready" in field 2
     showEquation()
 
 define a task called pressDot:
@@ -260,15 +260,15 @@ define a task called pressDot:
         equation = equation + "0."
         previous = "number"
     otherwise:
-        set sBar text to "Cannot put . here" on field 2
+        set sBar text to "Cannot put . here" in field 2
         return
-    set sBar text to "Ready" on field 2
+    set sBar text to "Ready" in field 2
     showEquation()
 
 define a task called pressClear:
     equation = ""
     previous = "start"
-    set sBar text to "Cleared" on field 2
+    set sBar text to "Cleared" in field 2
     showEquation()
 
 define a task called pressEqual:
@@ -278,10 +278,10 @@ define a task called pressEqual:
     equation = result
     if result == "Error":
         previous = "start"
-        set sBar text to "Invalid expression" on field 2
+        set sBar text to "Invalid expression" in field 2
     otherwise:
         previous = "result"
-        set sBar text to "Done" on field 2
+        set sBar text to "Done" in field 2
     showEquation()
 
 Note that ---------- wiring ----------

@@ -65,7 +65,7 @@ set navCol width to 280
 define a task called updateCaret:
     cl = caret line in currentEditor
     cc = caret column in currentEditor
-    set statusBar text to "Ln " + cl + ", Col " + cc on field 2
+    set statusBar text to "Ln " + cl + ", Col " + cc in field 2
 
 define a task called updateTitle:
     currentFile = item currentTab in tabFiles
@@ -375,7 +375,7 @@ when navList is changed:
     if picked != "":
         navIdx = indexOf(navItems, picked)
         if navIdx > 0 and navIdx <= count(navLines):
-            go to line item navIdx in navLines on currentEditor
+            go to line item navIdx in navLines in currentEditor
             set statusBar text to "Jumped to " + picked
 
 # ---- find and replace ----
@@ -421,7 +421,7 @@ define a task called showFindReplace:
             at = position(text in currentEditor, needle, findPos + 1)
             if at > 0:
                 findPos = at
-                select from at to at + length(needle) - 1 on currentEditor
+                select from at to at + length(needle) - 1 in currentEditor
                 set statusBar text to "Found at character " + at
             otherwise:
                 show an info saying "No more matches"
@@ -617,18 +617,18 @@ add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
 
 add a menu called editMenu saying "&Edit"
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
-    undo on currentEditor
+    undo in currentEditor
 add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
-    redo on currentEditor
+    redo in currentEditor
 add a menu separator to editMenu
 add a menu item saying "Cu&t" with shortcut "Ctrl+X" to editMenu:
-    cut on currentEditor
+    cut in currentEditor
 add a menu item saying "&Copy" with shortcut "Ctrl+C" to editMenu:
-    copy on currentEditor
+    copy in currentEditor
 add a menu item saying "&Paste" with shortcut "Ctrl+V" to editMenu:
-    paste on currentEditor
+    paste in currentEditor
 add a menu item saying "Select &All" with shortcut "Ctrl+A" to editMenu:
-    select all on currentEditor
+    select all in currentEditor
 add a menu separator to editMenu
 add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
     call showFindReplace()

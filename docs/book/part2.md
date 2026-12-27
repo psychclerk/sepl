@@ -407,11 +407,11 @@ define a task called doFind:
     hay = text in currentEditor
     pos = position(lastSearch, hay)
     if pos > 0:
-        go to line lineAt(hay, pos - 1) on currentEditor
+        go to line lineAt(hay, pos - 1) in currentEditor
 ```
 
 `position` gives the match as a character offset and `lineAt` turns that
-into a line number; `go to line N on currentEditor` moves the caret and
+into a line number; `go to line N in currentEditor` moves the caret and
 highlights the match — read `doFind` in `examples/editor.se` for the
 full version (it also searches from the caret and wraps around).
 
@@ -673,7 +673,7 @@ statements runs identically on both — that is the contract
 | `set <w> position to <x> by <y>` / `autofit the window <w>` | Placement |
 | `maximize/minimize/restore the window <w>` | Window state |
 | `add a statusbar called <s> on <w> with <n> fields` | Statusbar |
-| `set <s> text to <v> [on field <n>]` | Statusbar text |
+| `set <s> text to <v> [in field <n>]` | Statusbar text |
 | `add a menu called <m> saying "<t>"` | Menu |
 | `add a menu item saying "<t>" [with shortcut "<k>"] to <m>:` | Menu item |
 | `add a checkable/radio menu item ... to <m>:` | Tickable item |

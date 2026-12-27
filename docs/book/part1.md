@@ -835,7 +835,7 @@ A statusbar shows one-line messages at the bottom of the window:
 ```sepl
 add a statusbar called statusBar on mainWin with 2 fields
 set statusBar text to "Ready."
-set statusBar text to "Extra info" on field 2
+set statusBar text to "Extra info" in field 2
 ```
 
 ## Chapter 17: Controls
@@ -1261,11 +1261,11 @@ set helpView text to "https://example.com"
 The code editor supports editor commands as statements:
 
 ```sepl
-undo on codeBox
-copy on codeBox
-paste on codeBox
-select all on codeBox
-go to line 42 on codeBox
+undo in codeBox
+copy in codeBox
+paste in codeBox
+select all in codeBox
+go to line 42 in codeBox
 ```
 
 ### Multiple windows
