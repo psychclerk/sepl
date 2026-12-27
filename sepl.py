@@ -3746,6 +3746,7 @@ class Interpreter:
         self.windows: Dict[str, Any] = {}
         self.widgets: Dict[str, Any] = {}
         self.widget_types: Dict[str, str] = {}
+        self.widget_paths: Dict[str, str] = {}
         self.editor_state: Dict[str, Dict[str, Any]] = {}
         self.layouts: Dict[str, Any] = {}
         self.menus: Dict[str, Any] = {}
@@ -4769,6 +4770,8 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
                 self.widget_types[new_name] = "image"
+                if node.text:
+                    self.widget_paths[new_name] = node.text
             elif node.control_type == "textarea":
                 w = wx.TextCtrl(container, style=wx.TE_MULTILINE, size=(-1, 120))
                 sizer.Add(w, 1, expand, 4)
@@ -5159,6 +5162,7 @@ class Interpreter:
                 path = self._to_text(val)
                 bmp = self._load_image_bitmap(path, node.line)
                 widget.SetBitmap(bmp)
+                self.widget_paths[cname] = path
                 self._relayout_top(widget)
             elif node.prop == "value":
                 if wtype == "tristate":
@@ -7265,6 +7269,8 @@ class Interpreter:
                 if sel == wx.NOT_FOUND:
                     return ""
                 return widget.GetString(sel)
+            if wtype == "image":
+                return self.widget_paths.get(cname, "")
             return widget.GetLabel()
         if isinstance(node, AutofitWindow):
             win = self._find_window(node.window)
