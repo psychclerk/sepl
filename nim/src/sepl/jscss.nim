@@ -22,6 +22,16 @@ body {
   overflow: hidden;
   min-width: 200px;
   min-height: 120px;
+  /* keep children's z-indexes (menubar, dropdowns) inside this window so
+     they can never paint over other windows */
+  isolation: isolate;
+}
+/* a window shown as a dialog: above everything, with a dim backdrop */
+.sepl-window.modal { z-index: 700; }
+.sepl-modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(10, 12, 16, .35);
+  z-index: 650;
 }
 /* the main window fills the whole browser window */
 .sepl-window.main {
@@ -118,6 +128,9 @@ body {
 .sepl-tabpage > .sepl-codeeditor, .sepl-tabpage > .sepl-markdown,
 .sepl-tabpage > .sepl-webview { flex: 1 1 auto; min-height: 0; }
 .sepl-layout-tab { display: flex; flex-direction: column; flex: 1; background: #e8eaee; border: 1px solid #ccc; border-radius: 4px; min-height: 80px; }
+/* Monaco hosts replace (hidden) code editor textareas; keep the same fill */
+.sepl-monaco { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.sepl-codeeditor.monaco-hidden { display: none; }
 .sepl-tabstrip { display: flex; background: #d5d9df; border-bottom: 1px solid #bbb; flex: 0 0 auto; flex-wrap: wrap; }
 .sepl-tab {
   padding: 6px 14px;

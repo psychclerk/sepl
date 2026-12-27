@@ -132,13 +132,38 @@ Object.assign(S, {
         }
         break;
       }
-      case "width": el.style.width = S.toNum(value) + "px"; break;
-      case "height": el.style.height = S.toNum(value) + "px"; break;
-      case "theme": {
-        if (kind === "codeeditor") S.applyTheme(el, S.text(value));
+      case "width": {
+        el.style.width = S.toNum(value) + "px";
+        const p = el.parentElement;
+        if (p && p.classList.contains("sepl-layout-h")) el.style.flexGrow = "0";
         break;
       }
-      case "language": break;
+      case "height": {
+        el.style.height = S.toNum(value) + "px";
+        const p = el.parentElement;
+        if (p && (p.classList.contains("sepl-layout-v") ||
+                  p.classList.contains("sepl-content"))) el.style.flexGrow = "0";
+        break;
+      }
+      case "theme": {
+        if (kind === "codeeditor") {
+          el.__seplTheme = S.text(value);
+          if (el.__monaco) {
+            const t = el.__seplTheme;
+            monaco.editor.setTheme(S.monacoThemes[t] ? t : "vs");
+          } else S.applyTheme(el, el.__seplTheme);
+        }
+        break;
+      }
+      case "language": {
+        if (kind === "codeeditor") {
+          el.__seplLanguage = S.text(value);
+          if (el.__monaco && el.__model)
+            monaco.editor.setModelLanguage(el.__model,
+              S.monacoLang(el.__seplLanguage));
+        }
+        break;
+      }
       case "image": el.src = S.text(value); break;
       case "gridlines": el.classList.toggle("gridlines", S.truth(value)); break;
       default:
@@ -162,6 +187,14 @@ Object.assign(S, {
   font(control, fontName, size, bold, italic) {
     const el = S.controls[control];
     if (!el) throw new SeplError("Control '" + control + "' not found");
+    if (el.__monaco) {
+      el.__monaco.updateOptions({
+        fontFamily: fontName,
+        fontSize: S.toNum(size) > 0 ? S.toNum(size) : 13,
+        fontWeight: bold ? "700" : "400",
+      });
+      return;
+    }
     el.style.fontFamily = fontName;
     if (S.toNum(size) > 0) el.style.fontSize = S.toNum(size) + "px";
     el.style.fontWeight = bold ? "700" : "400";
@@ -200,6 +233,32 @@ Object.assign(S, {
   editop(name, op) {
     const el = S.controls[name];
     if (!el) throw new SeplError("Control '" + name + "' not found");
+    if (el.__monaco) {
+      switch (op) {
+        case "undo": el.__monaco.trigger("sepl", "undo"); break;
+        case "redo": el.__monaco.trigger("sepl", "redo"); break;
+        case "cut":
+          if (navigator.clipboard)
+            navigator.clipboard.writeText(el.__model.getValueInRange(el.__monaco.getSelection()));
+          el.__monaco.trigger("sepl", "deleteLeft");
+          break;
+        case "copy":
+          if (navigator.clipboard)
+            navigator.clipboard.writeText(el.__model.getValueInRange(el.__monaco.getSelection()));
+          break;
+        case "paste":
+          if (navigator.clipboard)
+            navigator.clipboard.readText().then(t => {
+              const sel = el.__monaco.getSelection();
+              el.__monaco.executeEdits("sepl", [{ range: sel, text: t }]);
+            });
+          break;
+        case "selectall":
+          el.__monaco.setSelection(el.__model.getFullModelRange());
+          break;
+      }
+      return;
+    }
     switch (op) {
       case "undo": document.execCommand("undo"); break;
       case "redo": document.execCommand("redo"); break;

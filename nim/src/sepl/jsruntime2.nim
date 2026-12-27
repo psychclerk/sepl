@@ -79,6 +79,18 @@ Object.assign(S, {
     w.classList.add("visible");
     S.currentWindow = name;
   },
+  showModal(name) {
+    const w = S.windows[name];
+    if (!w) throw new SeplError("Window '" + name + "' not found");
+    w.classList.add("visible", "modal");
+    S.currentWindow = name;
+    if (!w.__overlay) {
+      const ov = document.createElement("div");
+      ov.className = "sepl-modal-overlay";
+      document.body.appendChild(ov);
+      w.__overlay = ov;
+    }
+  },
   closewin(name) {
     const w = S.windows[name];
     if (!w) throw new SeplError("Window '" + name + "' not found");
@@ -88,7 +100,8 @@ Object.assign(S, {
       for (const h of handlers) await0(h);
       if (S.closeVeto) return;
     }
-    w.classList.remove("visible");
+    w.classList.remove("visible", "modal");
+    if (w.__overlay) { w.__overlay.remove(); delete w.__overlay; }
     delete S.windows[name];
     if (S.dialogResolve && S.openDialogs && S.openDialogs[name]) {
       S.openDialogs[name] = false;
@@ -341,6 +354,7 @@ Object.assign(S, {
     host.appendChild(el);
     S.controls[name] = el;
     S.kinds[name] = kind;
+    if (kind === "codeeditor") S.upgradeCodeEditorSoon(el);
     return el;
   },
 
@@ -683,6 +697,144 @@ Object.assign(S, {
   fire(widget, event) {
     const hs = (S.handlers[widget] || {})[event] || [];
     for (const h of hs) await0(h);
+  },
+
+  // ---------- Monaco code editor (loaded from CDN, textarea fallback) ----------
+  monacoThemes: {
+    light: { base: "vs", inherit: true, rules: [], colors: {} },
+    dark: { base: "vs-dark", inherit: true, rules: [], colors: {} },
+    monokai: {
+      base: "vs-dark", inherit: true,
+      rules: [
+        { token: "", foreground: "f8f8f2", background: "272822" },
+        { token: "comment", foreground: "75715e", fontStyle: "italic" },
+        { token: "string", foreground: "e6db74" },
+        { token: "keyword", foreground: "f92672" },
+        { token: "number", foreground: "ae81ff" },
+        { token: "type", foreground: "66d9ef", fontStyle: "italic" },
+        { token: "function", foreground: "a6e22e" },
+        { token: "delimiter", foreground: "f8f8f2" },
+      ],
+      colors: {
+        "editor.background": "#272822",
+        "editor.foreground": "#f8f8f2",
+        "editorLineNumber.foreground": "#90908a",
+      },
+    },
+    qbasic: {
+      base: "vs", inherit: true,
+      rules: [
+        { token: "", foreground: "ffff55", background: "0000a8" },
+        { token: "comment", foreground: "55ffff" },
+        { token: "keyword", foreground: "ffffff" },
+        { token: "string", foreground: "55ff55" },
+        { token: "number", foreground: "ff55ff" },
+      ],
+      colors: {
+        "editor.background": "#0000a8",
+        "editor.foreground": "#ffff55",
+        "editorLineNumber.foreground": "#aaaaaa",
+      },
+    },
+  },
+  monacoLang(language) {
+    const l = (language || "").toLowerCase();
+    return (l === "python" || l === "sepl") ? "python"
+         : (l === "markdown" || l === "md") ? "markdown"
+         : "plaintext";
+  },
+  upgradeCodeEditorSoon(el) {
+    S.__monacoPending = S.__monacoPending || [];
+    S.__monacoPending.push(el);
+    if (S.__monacoState === "ready") { S.upgradePendingEditors(); return; }
+    if (S.__monacoState) return;
+    S.__monacoState = "loading";
+    const CDN = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min";
+    const s = document.createElement("script");
+    s.src = CDN + "/vs/loader.js";
+    s.onload = () => {
+      try {
+        window.require.config({ paths: { vs: CDN + "/vs" } });
+        window.require(["vs/editor/editor.main"], () => {
+          S.__monacoState = "ready";
+          for (const [name, t] of Object.entries(S.monacoThemes))
+            monaco.editor.defineTheme(name, t);
+          S.upgradePendingEditors();
+        }, () => { S.__monacoState = "failed"; });
+      } catch (e) { S.__monacoState = "failed"; }
+    };
+    s.onerror = () => { S.__monacoState = "failed"; };
+    document.head.appendChild(s);
+  },
+  upgradePendingEditors() {
+    const pending = S.__monacoPending || [];
+    S.__monacoPending = [];
+    for (const el of pending) S.upgradeCodeEditor(el);
+  },
+  upgradeCodeEditor(el) {
+    if (el.__monaco || typeof monaco === "undefined") return;
+    const parent = el.parentElement;
+    if (!parent) return;
+    const hostEl = document.createElement("div");
+    hostEl.className = "sepl-widget sepl-monaco";
+    if (el.style.width) hostEl.style.width = el.style.width;
+    if (el.style.height) hostEl.style.height = el.style.height;
+    parent.insertBefore(hostEl, el);
+    el.classList.add("monaco-hidden");
+    const ed = monaco.editor.create(hostEl, {
+      value: el.value,
+      language: el.__seplLanguage ? S.monacoLang(el.__seplLanguage) : "plaintext",
+      theme: el.__seplTheme && S.monacoThemes[el.__seplTheme]
+        ? el.__seplTheme : "vs",
+      minimap: { enabled: false },
+      automaticLayout: true,
+      scrollBeyondLastLine: false,
+      fontSize: 13,
+      lineNumbers: "on",
+      tabSize: 4,
+    });
+    el.__monaco = ed;
+    el.__monacoHost = hostEl;
+    const model = ed.getModel();
+    el.__model = model;
+    Object.defineProperty(el, "value", {
+      get: () => model.getValue(),
+      set: (v) => { if (model.getValue() !== v) model.setValue(String(v)); },
+      configurable: true,
+    });
+    Object.defineProperty(el, "selectionStart", {
+      get: () => { try { return model.getOffsetAt(ed.getSelection().getStartPosition()); } catch (e) { return 0; } },
+      configurable: true,
+    });
+    Object.defineProperty(el, "selectionEnd", {
+      get: () => { try { return model.getOffsetAt(ed.getSelection().getEndPosition()); } catch (e) { return 0; } },
+      configurable: true,
+    });
+    Object.defineProperty(el, "readOnly", {
+      get: () => {
+        try { return ed.getOption(monaco.editor.EditorOption.readOnly); }
+        catch (e) { return false; }
+      },
+      set: (v) => ed.updateOptions({ readOnly: !!v }),
+      configurable: true,
+    });
+    el.setSelectionRange = (a, b) => {
+      try {
+        const p1 = model.getPositionAt(Math.max(0, S.toNum(a)));
+        const p2 = model.getPositionAt(Math.max(0, S.toNum(b)));
+        ed.setSelection(p1, p2);
+        ed.revealPositionInCenter(p1);
+      } catch (e) {}
+    };
+    el.select = () => { try { ed.setSelection(model.getFullModelRange()); } catch (e) {} };
+    const origFocus = el.focus.bind(el);
+    el.focus = () => { try { ed.focus(); } catch (e) { origFocus(); } };
+    ed.onDidChangeModelContent(() => {
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    ed.onDidChangeCursorPosition(() => {
+      el.dispatchEvent(new Event("keyup", { bubbles: true }));
+    });
   },
 });
 """

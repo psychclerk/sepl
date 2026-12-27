@@ -98,9 +98,14 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
     return true
 
   if node of ShowWindowStmt:
-    if not gui.showWindowSafe(ShowWindowStmt(node).name):
-      raise seplError("Window '" & ShowWindowStmt(node).name & "' not found",
-                      node.line)
+    let s = ShowWindowStmt(node)
+    var shown: bool
+    if s.modal:
+      shown = gui.showWindowModal(s.name)
+    else:
+      shown = gui.showWindowSafe(s.name)
+    if not shown:
+      raise seplError("Window '" & s.name & "' not found", node.line)
     return true
 
   if node of CloseWindowStmt:

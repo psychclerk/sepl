@@ -271,6 +271,17 @@ proc showWindowSafe*(name: string): bool =
   opSimple("show", name)
   true
 
+proc showWindowModal*(name: string): bool =
+  ## show the window as an app-modal dialog and wait until it is closed
+  if not gWebNames.hasKey(name): return false
+  webEnsureClient()
+  gCurrentWin = name
+  opSimple("showmodal", name)
+  while name in gOpenWindows and not gQuit:
+    var found: JsonNode = nil
+    webPumpInto(found, -1)
+  true
+
 proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
   if not gWebNames.hasKey(name): return false
   var extras: seq[JsonNode] = @[]

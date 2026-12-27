@@ -291,7 +291,20 @@ class Lexer:
                 while end < n and line[end] != '"':
                     c = line[end]
                     if c == "\\" and end + 1 < n:
-                        buf_append(line[end + 1])
+                        nxt = line[end + 1]
+                        if nxt == "n":
+                            buf_append("\n")
+                        elif nxt == "t":
+                            buf_append("\t")
+                        elif nxt == "r":
+                            buf_append("\r")
+                        elif nxt in ('\\', '"'):
+                            buf_append(nxt)
+                        else:
+                            # unknown escape: keep the backslash
+                            # (Windows paths survive)
+                            buf_append(c)
+                            buf_append(nxt)
                         end += 2
                     else:
                         buf_append(c)

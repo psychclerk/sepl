@@ -37,6 +37,7 @@ const WEB_DRIVER_JS* = r"""
                   extras[1] === undefined ? 0 : extras[1]);
         return;
       case "show": S.show(a); return;
+      case "showmodal": S.showModal(a); return;
       case "doclose": origClosewin(a); return;
       case "center": S.center(a); return;
       case "autofit": S.autofit(a); return;
@@ -196,6 +197,7 @@ const WEB_DRIVER_JS* = r"""
         case "destroy": S.destroyControl(m.a); break;
         case "stoptimer": S.stopTimer(m.a); break;
         case "show": S.show(m.a); break;
+        case "showmodal": S.showModal(m.a); break;
         case "doclose": origClosewin(m.a); break;
         case "center": S.center(m.a); break;
         case "autofit": S.autofit(m.a); break;

@@ -17,10 +17,13 @@ nim c --path:. -o:sepl.exe sepl.nim
 sepl.exe myprogram.se
 ```
 
-The Nim version's GUI uses plain Win32 controls: the code editor is a
-plain text editor (themes work; per-language syntax highlighting is
-Python-only), and everything else — windows, layouts, widgets, menus,
-tabs, dialogs — behaves the same.
+The Nim version's GUI runs in a browser (`sepl --web` or automatically
+when a program needs the GUI — see section 16): the code editor is the
+Monaco editor (loaded from a CDN, falling back to a plain text editor
+when offline), so `theme` and `language` work; windows shown `as a
+dialog` are app-modal (with a dim backdrop; the program waits until the
+dialog is closed); and everything else — windows, layouts, widgets,
+menus, tabs, dialogs — behaves the same.
 
 ---
 
@@ -99,10 +102,13 @@ These few rules explain almost everything:
 
 - **One instruction per line.** Blocks use **indentation** (4 spaces), like Python.
 - **Comments** start with `#`. A line that begins with `Note that ...` is also a comment.
-- **Text (strings)** are written in `"double quotes"`. Special characters like
-  `\n` are **not** processed inside strings — write `newline()` instead:
+- **Text (strings)** are written in `"double quotes"`. The escapes `\n`
+  (newline), `\t` (tab), `\r`, `\"` and `\\` are processed; any other
+  backslash sequence is kept as written (so Windows paths like
+  `"C:\my folder\file.txt"` survive):
   ```
-  say "Line one" + newline() + "Line two"
+  say "Line one\nLine two"
+  say "C:\my folder\file.txt"
   ```
 - **Lists start counting at 1.** `item 1 in myList` is the first item.
 - **Variables** are created by assignment: `age = 10`. There is no `set x to y`
@@ -1174,7 +1180,8 @@ editor's terminal stays clean (Windows).
   they are read as ordinary variables.
 - List and dictionary counting starts at **1**, and `indexOf` gives `0`
   when something is not found.
-- Strings do not process `\n` — use `newline()`.
+- Strings process the escapes `\n`, `\t`, `\r`, `\"` and `\\`; other
+  backslashes are kept as written (Windows paths survive).
 - After running a GUI program you can close the app normally (window X
   or an Exit menu item); SEPL cleans up all its windows.
 - Errors are never silent: they appear on screen, on the console, and in
