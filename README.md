@@ -776,7 +776,7 @@ destroy oldPanel                   # remove a widget or layout for good
 ### Menus, toolbar, statusbar
 
 ```sepl
-add a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File" on mainWin
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
     say "Open clicked!"
 add a menu item called saveItem saying "&Save" to fileMenu:
@@ -1537,7 +1537,7 @@ stop the timer ___                      # stop a named `every` timer
 ### Menus, toolbar and statusbar
 
 ```
-add a menu called ___ saying "___"      # "&File" makes Alt+F the shortcut
+add a menu called ___ saying "___" on ___  # "&File" makes Alt+F the shortcut
 add a menu item saying "___" to ___:      # what to do goes on the next line
       ___
 add a menu item saying "___" with shortcut "___" to ___:

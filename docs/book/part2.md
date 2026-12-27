@@ -674,7 +674,7 @@ statements runs identically on both — that is the contract
 | `maximize/minimize/restore the window <w>` | Window state |
 | `add a statusbar called <s> on <w> with <n> fields` | Statusbar |
 | `set <s> text to <v> [in field <n>]` | Statusbar text |
-| `add a menu called <m> saying "<t>"` | Menu |
+| `add a menu called <m> saying "<t>" on <w>` | Menu |
 | `add a menu item saying "<t>" [with shortcut "<k>"] to <m>:` | Menu item |
 | `add a checkable/radio menu item ... to <m>:` | Tickable item |
 | `set <item> checked/enabled to <bool>` | Tick / grey out |
