@@ -91,6 +91,29 @@ const WEB_DRIVER_JS* = r"""
       const raw = window.prompt(prompt, "");
       return raw === null ? { ok: false, text: "" } : { ok: true, text: raw };
     };
+    const pickFileOpen = () => new Promise((res) => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.style.display = "none";
+      document.body.appendChild(inp);
+      let done = false;
+      inp.addEventListener("change", async () => {
+        done = true;
+        const f = inp.files[0];
+        if (!f) { res({ ok: false, text: "" }); inp.remove(); return; }
+        let content = "";
+        try { content = await f.text(); } catch (e) { content = ""; }
+        res({ ok: true, text: f.name, content: content });
+        inp.remove();
+      });
+      inp.addEventListener("cancel", () => {
+        if (done) return;
+        done = true;
+        res({ ok: false, text: "" });
+        inp.remove();
+      });
+      inp.click();
+    });
     switch (m.kind) {
       case "input": {
         if (m.prompt === null || m.prompt === undefined) return { ok: false, text: "" };
@@ -105,13 +128,43 @@ const WEB_DRIVER_JS* = r"""
           return { ok: true, text: String(r.text.trim().toLowerCase() === "true") };
         return r;
       }
-      case "file":
-        return askText(m.save ? "File to save (server path):"
-                              : "File to open (server path):");
-      case "folder":
+      case "file": {
+        if (m.save) {
+          if (window.showSaveFilePicker) {
+            try {
+              const h = await window.showSaveFilePicker();
+              return { ok: true, text: h.name };
+            } catch (e) { return { ok: false, text: "" }; }
+          }
+          return askText("File to save (server path):");
+        }
+        const r = await pickFileOpen();
+        if (r.ok) __send({ t: "upload", id: m.id, name: r.text,
+                           content: r.content || "" });
+        return r;
+      }
+      case "folder": {
+        if (window.showDirectoryPicker) {
+          try {
+            const h = await window.showDirectoryPicker();
+            return { ok: true, text: h.name };
+          } catch (e) { return { ok: false, text: "" }; }
+        }
         return askText("Folder (server path):");
-      case "color":
-        return askText("Color (hex like #ff0000):");
+      }
+      case "color": {
+        return new Promise((res) => {
+          const inp = document.createElement("input");
+          inp.type = "color";
+          inp.style.display = "none";
+          document.body.appendChild(inp);
+          inp.addEventListener("change", () => {
+            res({ ok: true, text: inp.value });
+            inp.remove();
+          });
+          inp.click();
+        });
+      }
     }
     return { ok: false, text: "" };
   }

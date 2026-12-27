@@ -3,7 +3,7 @@
 ## round-trips reads and dialogs. The interpreter, files, databases and
 ## modules stay native on the server.
 
-import std/[json, tables, strutils, net, syncio]
+import std/[json, tables, strutils, net, syncio, os]
 import sepl/ast
 import sepl/websock
 
@@ -13,6 +13,7 @@ var gSrv: WsServer = nil
 var gConnected = false
 var gBuffer: seq[JsonNode] = @[]      # commands sent before the browser is ready
 var gPageHtml = ""
+var gUploadPaths: Table[int, string]  # dialog id -> uploaded file path
 var gOpenWindows: seq[string] = @[]
 var gCurrentWin = ""
 var gLastMenuLabel = ""
@@ -80,8 +81,31 @@ proc dispatchMsg(m: JsonNode, waitId: int, found: var JsonNode) =
     if m.getOrDefault("id").getInt(-1) == waitId:
       found = m.getOrDefault("value")
   of "dialogr", "msgboxr":
-    if m.getOrDefault("id").getInt(-1) == waitId:
+    let id = m.getOrDefault("id").getInt(-1)
+    if t == "dialogr" and gUploadPaths.hasKey(id):
+      # a file picked in the browser: answer with the resolved server path
+      m["text"] = %gUploadPaths[id]
+      gUploadPaths.del(id)
+    if id == waitId:
       found = m
+  of "upload":
+    # the browser picked a file: keep its content on the server side
+    let id = m.getOrDefault("id").getInt(-1)
+    let fname = m.getOrDefault("name").getStr("")
+    let content = m.getOrDefault("content").getStr("")
+    if fname.len > 0:
+      var path = ""
+      if fileExists(fname):
+        path = absolutePath(fname)
+      else:
+        try:
+          createDir("sepl-uploads")
+          path = absolutePath("sepl-uploads" / fname)
+          writeFile(path, content)
+        except CatchableError:
+          path = ""
+      if path.len > 0:
+        gUploadPaths[id] = path
   of "event":
     if webFireWidgetEvent != nil:
       webFireWidgetEvent(m.getOrDefault("widget").getStr(""),
