@@ -1,11 +1,7 @@
 ## SEPL tree-walking interpreter — mirrors sepl.py's semantics.
 import std/[strutils, tables, sequtils, math, os, osproc, unicode, json,
             algorithm, times, sets, options, random]
-import value, ast, sepl/parser
-when defined(windows):
-  import sepl/gui
-else:
-  import sepl/gui as gui
+import value, ast, sepl/parser, sepl/gui
 
 type
   SeplError* = object of CatchableError
@@ -551,6 +547,35 @@ proc eval(interp: SeplInterpreter, node: Node,
       return vkInt(gui.readControlCaret(cname, ReadCaret(node).part))
     else:
           raise seplError("GUI elements need the graphical runtime (Python)", node.line)
+  if node of GuiReadExpr:
+    let r = GuiReadExpr(node)
+    if not gui.webActive():
+      raise seplError("GUI elements need sepl --web", node.line)
+    var target = r.target
+    if target.len > 0 and not gui.nameKnown(target):
+      try:
+        let rv = interp.lookupVar(target, env, node.line)
+        if rv.kind == vkStr and gui.nameKnown(rv.s):
+          target = rv.s
+      except CatchableError: discard
+    var part = ""
+    if r.extra != nil:
+      part = toText(interp.eval(r.extra, env))
+    let v = gui.webReadAny(r.which, target, part)
+    if v.isNil: return vkNullValue()
+    case v.kind
+    of JInt: return vkInt(v.getInt())
+    of JFloat: return vkFloat(v.getFloat())
+    of JBool: return vkBool(v.getBool())
+    of JString: return vkStr(v.getStr())
+    of JArray:
+      var items: seq[SeplValue] = @[]
+      for it in v:
+        if it.kind == JString: items.add(vkStr(it.getStr()))
+        elif it.kind == JInt: items.add(vkInt(it.getInt()))
+        elif it.kind == JFloat: items.add(vkFloat(it.getFloat()))
+      return newList(items)
+    else: return vkNullValue()
   if node of QuestionDialog:
     when true:
       when not defined(windows):

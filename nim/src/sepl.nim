@@ -1,6 +1,6 @@
 ## SEPL — Simple English Programming Language (Nim runtime)
 ## Usage: sepl <script.se>
-##        sepl --js <script.se>   (write <script>.js and <script>.html)
+##        sepl --web [port] <script.se>   (GUI runs in a browser)
 
 import os
 import strutils
@@ -8,12 +8,6 @@ import sepl/lexer
 import sepl/parser
 import sepl/exec
 import sepl/ast
-import sepl/jsback
-import sepl/jscss
-import sepl/jsruntime
-import sepl/jsruntime2
-import sepl/jsruntime3
-import sepl/jsglue
 import sepl/webpage
 import sepl/webgui
 
@@ -26,40 +20,58 @@ proc showParseError(e: ref SeplParseError, path: string) =
   echo "  " & e.msgValue
   if e.correction.len > 0:
     echo "  Did you mean: " & e.correction & "?"
-  quit(1)
 
-proc runJsBackend(program: seq[Node], path: string) =
-  let js = translateToJs(program)
-  let dir = parentDir(absolutePath(path))
-  let name = splitFile(path).name
-  let base = if dir.len > 0: dir / name else: name
-  let runtime = RUNTIME_JS & RUNTIME_JS2 & RUNTIME_JS3 & RUNTIME_JS_GLUE &
-    "\nvar SEPL = S;\n"
-  let jsPath = base & ".js"
-  let htmlPath = base & ".html"
-  writeFile(jsPath, runtime & "\n" & js & "\n")
-  let page = PAGE_TMPL
-    .replace("@@CSS@@", RUNTIME_CSS)
-    .replace("@@RUNTIME@@", runtime.replace("</script", "<\\/script"))
-    .replace("@@PROGRAM@@", js.replace("</script", "<\\/script"))
-  writeFile(htmlPath, page)
-  echo "Wrote " & jsPath
-  echo "Wrote " & htmlPath
-  echo "Open " & name & ".html in a browser to run the GUI."
-  echo "Or run it with Node: node " & name & ".js"
+proc needsGui(n: Node): bool =
+  ## does this statement use the GUI? (auto-starts the web server)
+  if n of CreateWindowStmt or n of GuiStmt or n of WhenStmt or
+      n of BindStmt or n of RunEventLoopStmt or n of EditorEditOpStmt or
+      n of EditorSelectRangeStmt or n of GoToLineStmt or
+      n of ShowWindowStmt or n of CloseWindowStmt or
+      n of SetWindowPropStmt or n of SetControlPropStmt or
+      n of SetWidgetFontStmt or n of SetWidgetColourStmt or
+      n of SetStatusFieldStmt or n of SetWindowLayoutStmt or
+      n of AutofitStmt or n of CenterWindowStmt or
+      n of CancelCloseStmt or n of RemoveTabStmt or
+      n of CopyToClipboardStmt or n of TimerStmt:
+    return true
+  if n of TaskDef:
+    for child in TaskDef(n).body:
+      if needsGui(child): return true
+  if n of IfStmt:
+    let i = IfStmt(n)
+    for (cond, body) in i.branches:
+      for child in body:
+        if needsGui(child): return true
+    for child in i.otherwise:
+      if needsGui(child): return true
+  if n of RepeatTimesStmt:
+    for child in RepeatTimesStmt(n).body:
+      if needsGui(child): return true
+  if n of RepeatWhileStmt:
+    for child in RepeatWhileStmt(n).body:
+      if needsGui(child): return true
+  if n of RepeatUntilStmt:
+    for child in RepeatUntilStmt(n).body:
+      if needsGui(child): return true
+  if n of ForEachStmt:
+    for child in ForEachStmt(n).body:
+      if needsGui(child): return true
+  if n of TryStmt:
+    let t = TryStmt(n)
+    for child in t.body:
+      if needsGui(child): return true
+    for child in t.handler:
+      if needsGui(child): return true
+  false
 
 proc main() =
-  var jsBackend = false
   var webBackend = false
   var webPort = 8765
   var argIdx = 1
   if paramCount() >= 1 and paramStr(1) == "--version":
     echo "SEPL (Nim) version 1.0"
     quit(0)
-  if paramCount() >= 1 and paramStr(1) == "--js":
-    jsBackend = true
-    argIdx = 2
-  elif paramCount() >= 1 and paramStr(1) == "--web":
+  if paramCount() >= 1 and paramStr(1) == "--web":
     webBackend = true
     argIdx = 2
     if paramCount() >= argIdx and paramStr(argIdx).len > 0 and
@@ -71,7 +83,6 @@ proc main() =
         discard
   if paramCount() < argIdx:
     stderr.writeLine "Usage: sepl <script.se>"
-    stderr.writeLine "       sepl --js <script.se>"
     stderr.writeLine "       sepl --web [port] <script.se>"
     quit(2)
   let path = paramStr(argIdx)
@@ -93,16 +104,21 @@ proc main() =
   except SeplParseError as e:
     showParseError(e, path)
 
-  if jsBackend:
-    runJsBackend(program, path)
-    quit(0)
-
   if webBackend:
     try:
       discard webGuiStart(webPort, buildWebPage())
     except CatchableError as e:
       stderr.writeLine "SEPL cannot start the web server: " & e.msg
       quit(1)
+  else:
+    for node in program:
+      if needsGui(node):
+        try:
+          discard webGuiStart(webPort, buildWebPage())
+        except CatchableError as e:
+          stderr.writeLine "SEPL cannot start the web server: " & e.msg
+          quit(1)
+        break
 
   var it = SeplInterpreter()
   it.scriptDir = scriptDir
@@ -125,10 +141,10 @@ proc main() =
          ": " & e.msg
     if e.correctionStr.len > 0:
       echo "  Did you mean: " & e.correctionStr & "?"
-    if webBackend:
+    if webgui.webGuiActive():
       webGuiStop()
     quit(1)
-  if webBackend:
+  if webgui.webGuiActive():
     webGuiStop()
 
 when isMainModule:
