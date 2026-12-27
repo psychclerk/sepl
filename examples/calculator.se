@@ -6,7 +6,7 @@ set its title to "Calculator"
 set its size to 340 by 460
 show calcWindow
 
-create a vertical layout called calcCol in calcWindow
+create a vertical layout called calcCol on calcWindow
 
 add a text box called displayBox to calcCol
 set displayBox font to "Consolas" size 16
@@ -14,7 +14,7 @@ set displayBox height to 44
 set displayBox editable to false       # display only: the user cannot type in it
 set displayBox text to "0" aligned right
 
-create a horizontal layout called rowClear in calcCol
+create a horizontal layout called rowClear on calcCol
 add a button called btnClear to rowClear
 set btnClear caption to "C"
 set btnClear width to 70
@@ -22,7 +22,7 @@ add a button called btnNegate to rowClear
 set btnNegate caption to "±"
 set btnNegate width to 70
 
-create a horizontal layout called row3 in calcCol
+create a horizontal layout called row3 on calcCol
 add a button called btn7 to row3
 set btn7 caption to "7"
 set btn7 width to 70
@@ -36,7 +36,7 @@ add a button called btnDivide to row3
 set btnDivide caption to "÷"
 set btnDivide width to 70
 
-create a horizontal layout called row2 in calcCol
+create a horizontal layout called row2 on calcCol
 add a button called btn4 to row2
 set btn4 caption to "4"
 set btn4 width to 70
@@ -50,7 +50,7 @@ add a button called btnMultiply to row2
 set btnMultiply caption to "×"
 set btnMultiply width to 70
 
-create a horizontal layout called row1 in calcCol
+create a horizontal layout called row1 on calcCol
 add a button called btn1 to row1
 set btn1 caption to "1"
 set btn1 width to 70
@@ -64,7 +64,7 @@ add a button called btnSubtract to row1
 set btnSubtract caption to "−"
 set btnSubtract width to 70
 
-create a horizontal layout called row0 in calcCol
+create a horizontal layout called row0 on calcCol
 add a button called btn0 to row0
 set btn0 caption to "0"
 set btn0 width to 70

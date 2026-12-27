@@ -645,11 +645,11 @@ Layouts stack things vertically, lay them out horizontally, use a grid,
 scroll, or make notebook tabs:
 
 ```sepl
-create a vertical layout called mainCol in mainWin
-create a horizontal layout called buttonRow in mainCol
-create a grid layout called formGrid in mainCol
-create a scrollable layout called scrollArea in mainCol
-create a tab layout called sections in mainCol
+create a vertical layout called mainCol on mainWin
+create a horizontal layout called buttonRow on mainCol
+create a grid layout called formGrid on mainCol
+create a scrollable layout called scrollArea on mainCol
+create a tab layout called sections on mainCol
 add a tab called tab1 saying "Details" to sections
 remove a tab called tab1 from sections     # remove one again
 ```
@@ -792,7 +792,7 @@ add a separator to mainToolbar
 
 add a statusbar called statusBar on mainWin with 2 fields
 set statusBar text to "Ready"
-set statusBar text to "Saved!" in field 2
+set statusBar text to "Saved!" on field 2
 say field 2 of statusBar             # read one field back
 set statusBar field widths to [-1, 120]
                                      # pixel widths; -1 fills the rest
@@ -979,14 +979,14 @@ set codeBox language to "python"      # sepl, python, plaintext, markdown
 set codeBox font to "Courier New" size 12
 say caret line in codeBox
 say caret column in codeBox
-go to line 10 in codeBox
-select from 1 to 10 in codeBox      # highlight a character range
-undo in codeBox
-redo in codeBox
-cut in codeBox
-copy in codeBox
-paste in codeBox
-select all in codeBox
+go to line 10 on codeBox
+select from 1 to 10 on codeBox      # highlight a character range
+undo on codeBox
+redo on codeBox
+cut on codeBox
+copy on codeBox
+paste on codeBox
+select all on codeBox
 ```
 
 ### The markdown viewer and web view
@@ -1387,11 +1387,11 @@ set its title to "___"
 show ___ as a dialog                    # waits until it is closed
 the dialog result                       # "ok", "cancel", "yes" or "no"
 
-create a vertical layout called ___ in ___
-create a horizontal layout called ___ in ___
-create a grid layout called ___ in ___
-create a scrollable layout called ___ in ___
-create a tab layout called ___ in ___
+create a vertical layout called ___ on ___
+create a horizontal layout called ___ on ___
+create a grid layout called ___ on ___
+create a scrollable layout called ___ on ___
+create a tab layout called ___ on ___
 add a tab called ___ saying "___" to ___
 remove a tab called ___ from ___
 set the scroll of ___ to ___ by ___     # scroll a scrollable layout
@@ -1493,9 +1493,9 @@ set ___ tooltip to "___"
 set ___ theme to "light" | "dark" | "monokai" | "qbasic"
 set ___ language to "sepl" | "python" | "plaintext" | "markdown"
 set the scroll of ___ to ___ by ___
-go to line ___ in ___
-select from ___ to ___ in ___           # highlight a character range
-undo in ___ | redo in ___ | cut in ___ | copy in ___ | paste in ___ | select all in ___
+go to line ___ on ___
+select from ___ to ___ on ___           # highlight a character range
+undo on ___ | redo on ___ | cut on ___ | copy on ___ | paste on ___ | select all on ___
 ```
 
 ### Events (use `when` for all widgets and windows)
@@ -1569,7 +1569,7 @@ set ___ tooltip to "___"                # hover text for a toolbar tool
 
 add a statusbar called ___ on ___ with ___ fields
 set ___ text to "___"
-set ___ text to "___" in field ___
+set ___ text to "___" on field ___
 field ___ of ___                       # read one field back
 set ___ field widths to [ ___, ___ ]   # pixel widths; -1 fills the rest
 ```

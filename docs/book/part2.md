@@ -110,7 +110,7 @@ set its title to "Calculator"
 set its size to 340 by 460
 show calcWindow
 
-create a vertical layout called calcCol in calcWindow
+create a vertical layout called calcCol on calcWindow
 
 add a text box called displayBox to calcCol
 set displayBox font to "Consolas" size 16
@@ -122,7 +122,7 @@ set displayBox text to aligned right
 vertical column:
 
 ```sepl
-create a horizontal layout called row3 in calcCol
+create a horizontal layout called row3 on calcCol
 add a button called btn7 to row3
 set btn7 caption to "7"
 set btn7 width to 70
@@ -243,24 +243,24 @@ set its size to 760 by 600
 create a statusbar called statusBar on mainWindow with 2 fields
 set statusBar text to "Ready."
 
-create a vertical layout called mainCol in mainWindow
-create a tab layout called mainTabs in mainCol
+create a vertical layout called mainCol on mainWindow
+create a tab layout called mainTabs on mainCol
 ```
 
 **Two tabs, each with a layout:**
 
 ```sepl
 add a tab called addTab saying "Add Task" to mainTabs
-create a vertical layout called addCol in addTab
+create a vertical layout called addCol on addTab
 
 add a tab called browseTab saying "Task List" to mainTabs
-create a vertical layout called browseCol in browseTab
+create a vertical layout called browseCol on browseTab
 ```
 
 **The input form on the first tab:**
 
 ```sepl
-create a horizontal layout called nameRow in addCol
+create a horizontal layout called nameRow on addCol
 add a label called nameLabel to nameRow
 set nameLabel caption to "Task: "
 add a text box called taskBox to nameRow
@@ -353,11 +353,11 @@ create a window called editorWindow
 set its title to "SEPL Editor"
 set its size to 900 by 600
 
-create a vertical layout called mainCol in editorWindow
+create a vertical layout called mainCol on editorWindow
 
-create a tab layout called fileTabs in mainCol
+create a tab layout called fileTabs on mainCol
 add a tab called firstTab saying "Untitled" to fileTabs
-create a vertical layout called firstTabCol in firstTab
+create a vertical layout called firstTabCol on firstTab
 add a code editor called edit1 to firstTabCol
 set edit1 theme to "light"
 currentEditor = "edit1"
@@ -390,12 +390,12 @@ lastSearch = ""
 define a task called openFind:
     create a window called findWindow
     set its title to "Find and Replace"
-    create a horizontal layout called findRow in findWindow
+    create a horizontal layout called findRow on findWindow
     add a label called findLabel to findRow
     set findLabel caption to "Find what: "
     add a text box called findBox to findRow
     set findBox text to lastSearch
-    create a horizontal layout called frRow in findWindow
+    create a horizontal layout called frRow on findWindow
     add a button called findNextBtn to frRow
     set findNextBtn caption to "Find next"
     show findWindow
@@ -407,11 +407,11 @@ define a task called doFind:
     hay = text in currentEditor
     pos = position(lastSearch, hay)
     if pos > 0:
-        go to line lineAt(hay, pos - 1) in currentEditor
+        go to line lineAt(hay, pos - 1) on currentEditor
 ```
 
 `position` gives the match as a character offset and `lineAt` turns that
-into a line number; `go to line N in currentEditor` moves the caret and
+into a line number; `go to line N on currentEditor` moves the caret and
 highlights the match — read `doFind` in `examples/editor.se` for the
 full version (it also searches from the caret and wraps around).
 
@@ -673,7 +673,7 @@ statements runs identically on both — that is the contract
 | `set <w> position to <x> by <y>` / `autofit the window <w>` | Placement |
 | `maximize/minimize/restore the window <w>` | Window state |
 | `add a statusbar called <s> on <w> with <n> fields` | Statusbar |
-| `set <s> text to <v> [in field <n>]` | Statusbar text |
+| `set <s> text to <v> [on field <n>]` | Statusbar text |
 | `add a menu called <m> saying "<t>"` | Menu |
 | `add a menu item saying "<t>" [with shortcut "<k>"] to <m>:` | Menu item |
 | `add a checkable/radio menu item ... to <m>:` | Tickable item |
@@ -682,7 +682,7 @@ statements runs identically on both — that is the contract
 | `add a submenu called <s> saying "<t>" to <m>` | Submenu |
 | `add a menu separator to <m>` | Separator |
 | `add a toolbar called <t> on <w>` + `add a tool ... to <t>:` | Toolbar |
-| `create a vertical/horizontal/grid layout called <l> in <parent>` | Layouts |
+| `create a vertical/horizontal/grid layout called <l> on <parent>` | Layouts |
 | `set its layout to <l>` | Use a layout |
 | `add a <control> [called <n>] [saying "<t>"] to <parent> [aligned <dir>]` | Controls |
 | `set <c> caption/text/value/items to <v>` | Control props |
@@ -703,8 +703,8 @@ statements runs identically on both — that is the contract
 | `when <c> is <event>:` / `bind <c> to <event>:` | Events |
 | `cancel the close` | Veto a window close |
 | `run the event loop` | Start the GUI |
-| `undo/redo/cut/copy/paste/select all in <editor>` | Editor ops |
-| `go to line <n> in <editor>` / `select from <a> to <b> in <editor>` | Caret + highlight |
+| `undo/redo/cut/copy/paste/select all on <editor>` | Editor ops |
+| `go to line <n> on <editor>` / `select from <a> to <b> on <editor>` | Caret + highlight |
 
 **Dialogs**
 

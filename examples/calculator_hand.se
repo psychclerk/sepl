@@ -18,13 +18,13 @@ add a menu item saying "&About" to helpMenu:
 add a statusbar called sBar on mainWin with 2 fields
 set sBar text to "Ready"
 
-create a vertical layout called mainCol in mainWin
+create a vertical layout called mainCol on mainWin
 
 add a text box called display to mainCol
 set display font to "Consolas" size 14
 set display text to "0" aligned right
 
-create a horizontal layout called firstRow in mainCol
+create a horizontal layout called firstRow on mainCol
 add a button called btnLtBracket to firstRow
 set btnLtBracket caption to "("
 add a button called btnRtBracket to firstRow
@@ -34,7 +34,7 @@ set btnPercent caption to "%"
 add a button called btnClear to firstRow
 set btnClear caption to "C"
 
-create a horizontal layout called secondRow in mainCol
+create a horizontal layout called secondRow on mainCol
 add a button called btn7 to secondRow
 set btn7 caption to "7"
 add a button called btn8 to secondRow
@@ -44,7 +44,7 @@ set btn9 caption to "9"
 add a button called btnDiv to secondRow
 set btnDiv caption to "/"
 
-create a horizontal layout called thirdRow in mainCol
+create a horizontal layout called thirdRow on mainCol
 add a button called btn4 to thirdRow
 set btn4 caption to "4"
 add a button called btn5 to thirdRow
@@ -54,7 +54,7 @@ set btn6 caption to "6"
 add a button called btnMult to thirdRow
 set btnMult caption to "*"
 
-create a horizontal layout called fourthRow in mainCol
+create a horizontal layout called fourthRow on mainCol
 add a button called btn1 to fourthRow
 set btn1 caption to "1"
 add a button called btn2 to fourthRow
@@ -64,7 +64,7 @@ set btn3 caption to "3"
 add a button called btnSub to fourthRow
 set btnSub caption to "-"
 
-create a horizontal layout called fifthRow in mainCol
+create a horizontal layout called fifthRow on mainCol
 add a button called btn0 to fifthRow
 set btn0 caption to "0"
 add a button called btnDot to fifthRow
@@ -217,28 +217,28 @@ define a task called pressDigit:
             equation = equation + d
             previous = "op"
         otherwise:
-            set sBar text to "Operator needs a number first" in field 2
+            set sBar text to "Operator needs a number first" on field 2
             return
     otherwise if d == "%":
         if previous == "number":
             equation = equation + d
             previous = "close"
         otherwise:
-            set sBar text to "% needs a number first" in field 2
+            set sBar text to "% needs a number first" on field 2
             return
     otherwise if d == "(":
         if previous == "start" or previous == "op":
             equation = equation + d
             previous = "start"
         otherwise:
-            set sBar text to "Cannot put ( here" in field 2
+            set sBar text to "Cannot put ( here" on field 2
             return
     otherwise if d == ")":
         if previous != "start" and previous != "op" and countOf(equation, "(") > countOf(equation, ")"):
             equation = equation + d
             previous = "close"
         otherwise:
-            set sBar text to "Cannot put ) here" in field 2
+            set sBar text to "Cannot put ) here" on field 2
             return
     otherwise:
         if previous == "result":
@@ -248,9 +248,9 @@ define a task called pressDigit:
             equation = equation + d
             previous = "number"
         otherwise:
-            set sBar text to "Press an operator first" in field 2
+            set sBar text to "Press an operator first" on field 2
             return
-    set sBar text to "Ready" in field 2
+    set sBar text to "Ready" on field 2
     showEquation()
 
 define a task called pressDot:
@@ -260,15 +260,15 @@ define a task called pressDot:
         equation = equation + "0."
         previous = "number"
     otherwise:
-        set sBar text to "Cannot put . here" in field 2
+        set sBar text to "Cannot put . here" on field 2
         return
-    set sBar text to "Ready" in field 2
+    set sBar text to "Ready" on field 2
     showEquation()
 
 define a task called pressClear:
     equation = ""
     previous = "start"
-    set sBar text to "Cleared" in field 2
+    set sBar text to "Cleared" on field 2
     showEquation()
 
 define a task called pressEqual:
@@ -278,10 +278,10 @@ define a task called pressEqual:
     equation = result
     if result == "Error":
         previous = "start"
-        set sBar text to "Invalid expression" in field 2
+        set sBar text to "Invalid expression" on field 2
     otherwise:
         previous = "result"
-        set sBar text to "Done" in field 2
+        set sBar text to "Done" on field 2
     showEquation()
 
 Note that ---------- wiring ----------

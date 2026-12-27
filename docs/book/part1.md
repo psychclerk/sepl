@@ -835,7 +835,7 @@ A statusbar shows one-line messages at the bottom of the window:
 ```sepl
 add a statusbar called statusBar on mainWin with 2 fields
 set statusBar text to "Ready."
-set statusBar text to "Extra info" in field 2
+set statusBar text to "Extra info" on field 2
 ```
 
 ## Chapter 17: Controls
@@ -958,14 +958,14 @@ Real windows need rows and columns. Layouts are invisible containers you
 stack controls inside:
 
 ```sepl
-create a vertical layout called mainCol in mainWin
+create a vertical layout called mainCol on mainWin
 set its layout to mainCol
 
-create a horizontal layout called row1 in mainCol
+create a horizontal layout called row1 on mainCol
 add a button called btn1 to row1
 add a button called btn2 to row1
 
-create a horizontal layout called row2 in mainCol
+create a horizontal layout called row2 on mainCol
 add a button called btn3 to row2
 add a button called btn4 to row2
 ```
@@ -975,7 +975,7 @@ column containing four horizontal rows of buttons. A `grid layout` places
 controls in table cells:
 
 ```sepl
-create a grid layout called formGrid in mainCol
+create a grid layout called formGrid on mainCol
 add a label called emailLabel to formGrid
 add a text box called emailBox to formGrid
 add a label called phoneLabel to formGrid
@@ -1141,10 +1141,10 @@ A tab layout fills a window with tabbed pages; everything else can be
 placed inside a page:
 
 ```sepl
-create a tab layout called mainTabs in mainCol
+create a tab layout called mainTabs on mainCol
 
 add a tab called controlsTab saying "Controls" to mainTabs
-create a vertical layout called controlsCol in controlsTab
+create a vertical layout called controlsCol on controlsTab
 add a heading saying "Input controls" to controlsCol
 
 add a tab called listsTab saying "Data" to mainTabs
@@ -1261,11 +1261,11 @@ set helpView text to "https://example.com"
 The code editor supports editor commands as statements:
 
 ```sepl
-undo in codeBox
-copy in codeBox
-paste in codeBox
-select all in codeBox
-go to line 42 in codeBox
+undo on codeBox
+copy on codeBox
+paste on codeBox
+select all on codeBox
+go to line 42 on codeBox
 ```
 
 ### Multiple windows
