@@ -6143,6 +6143,10 @@ class Interpreter:
             top = widget
             while top.GetParent() is not None:
                 top = top.GetParent()
+                # nested panels (rows inside tab pages) cache their best
+                # size at creation; without invalidating, MSW keeps the
+                # stale zero/min size and the row never shows
+                top.InvalidateBestSize()
             top.Layout()
         except RuntimeError:
             pass
