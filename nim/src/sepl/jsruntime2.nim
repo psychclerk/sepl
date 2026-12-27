@@ -169,8 +169,8 @@ Object.assign(S, {
     pages.appendChild(page);
     S.controls[name] = page;
     S.kinds[name] = "tabpage";
-    if (pages.querySelectorAll(".sepl-tabpage.active").length === 0)
-      S.selectTab(nb, tab, page);
+    // like wx AddPage(select=True): the new page becomes the current one
+    S.selectTab(nb, tab, page);
   },
   selectTab(nb, tab, page) {
     for (const t of nb.querySelectorAll(".sepl-tab")) t.classList.remove("active");
