@@ -1067,7 +1067,7 @@ Menus are declared, then filled with items. Each item gets its own block —
 its click handler:
 
 ```sepl
-add a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File" on mainWin
 
 add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
     set nameBox text to ""

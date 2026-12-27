@@ -1024,6 +1024,7 @@ class WhenChanged(Node):
 class MenuCreate(Node):
     name: str
     label: Optional[str] = None
+    win: Optional[str] = None
 
 
 @dataclass
@@ -2086,7 +2087,11 @@ class Parser:
             if self.match_keyword("saying"):
                 self.consume_keyword("saying")
                 label = self.expect("STRING").value
-            return MenuCreate(line, name, label)
+            win = None
+            if self.match_keyword("on"):
+                self.consume_keyword("on")
+                win = self.expect("IDENT").value
+            return MenuCreate(line, name, label, win)
         if self.match_keyword("a", "statusbar", "called"):
             self.consume_keyword("a", "statusbar", "called")
             name = self.expect_name().value
@@ -2242,7 +2247,11 @@ class Parser:
                 if self.match_keyword("saying"):
                     self.consume_keyword("saying")
                     label = self.expect("STRING").value
-                return MenuCreate(line, name, label)
+                win = None
+                if self.match_keyword("on"):
+                    self.consume_keyword("on")
+                    win = self.expect("IDENT").value
+                return MenuCreate(line, name, label, win)
             if self.match_keyword("a", "statusbar", "called"):
                 self.consume_keyword("a", "statusbar", "called")
                 name = self.expect_name().value
@@ -5813,7 +5822,11 @@ class Interpreter:
                 widget.SetForegroundColour(colour)
         elif isinstance(node, MenuCreate):
             self._ensure_app(node.line)
-            win = self._find_window((self._current_window_name() or "mainWindow"))
+            if node.win is not None:
+                win = self._find_window(node.win)
+            else:
+                win = self._find_window(
+                    (self._current_window_name() or "mainWindow"))
             menubar = win.GetMenuBar()
             if menubar is None:
                 menubar = wx.MenuBar()
