@@ -1969,6 +1969,22 @@ proc parseStatement*(p: var Parser): Node =
       p.consumeKeyword("the", "menu", "item")
       let m = p.expectName().text
       return GuiStmt(line: line, kind: "menuitemremove", a: m)
+    if t.text in ["hide", "focus", "destroy", "maximize", "minimize",
+                  "restore"] and p.peek(1).kind in {tkKeyword, tkIdent} and
+        not (p.peek(1).kind == tkOp and p.peek(1).text == "="):
+      discard p.advance()
+      if p.matchKeyword("the", "window"):
+        p.consumeKeyword("the", "window")
+      if p.matchKeyword("the", "control"):
+        p.consumeKeyword("the", "control")
+      let name = p.expectName().text
+      if t.text == "hide":
+        return GuiStmt(line: line, kind: "hide", a: name)
+      if t.text == "focus":
+        return GuiStmt(line: line, kind: "focus", a: name)
+      if t.text == "destroy":
+        return GuiStmt(line: line, kind: "destroy", a: name)
+      return GuiStmt(line: line, kind: "winstate", a: name, b: t.text)
     if t.text == "autofit" and p.peek(1).kind in {tkKeyword, tkIdent}:
       discard p.advance()
       if p.matchKeyword("the", "window"):

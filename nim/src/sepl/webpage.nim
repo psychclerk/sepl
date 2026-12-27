@@ -42,6 +42,9 @@ const WEB_DRIVER_JS* = r"""
       case "autofit": S.autofit(a); return;
       case "winlayout": S.winlayout(a, b); return;
       case "removetab": S.removeTab(b, a); return;
+      case "ctlprop":
+        S.ctlprop(a, b, extras.length > 0 ? extras[0] : c);
+        return;
       case "statusfield":
         S.statusfield(a, extras[0] === undefined ? "" : extras[0],
                       extras[1] === undefined ? 1 : extras[1]);
@@ -50,6 +53,18 @@ const WEB_DRIVER_JS* = r"""
         S.font(a, b, extras[0] === undefined ? 0 : extras[0],
                !!extras[1], !!extras[2]);
         return;
+      case "hide": S.hideControl(a); return;
+      case "showctl": S.showControl(a); return;
+      case "focus": S.focusControl(a); return;
+      case "destroy": S.destroyControl(a); return;
+      case "winstate": S.winState(a, b); return;
+      case "timer": {
+        if (b === "every") S.every(extras[0], a || "timer" + Math.random(),
+                                   handler);
+        else S.after(extras[0], handler);
+        return;
+      }
+      case "stoptimer": S.stopTimer(a); return;
       default:
         S.gui(kind, a, b, c, handler, ...extras);
     }
@@ -67,7 +82,8 @@ const WEB_DRIVER_JS* = r"""
       }
       case "menulabel": return S.lastMenuLabel;
     }
-    return null;
+    try { return S.read(what, name, part || null); }
+    catch (e) { return null; }
   }
 
   async function doDialog(m) {
@@ -120,6 +136,20 @@ const WEB_DRIVER_JS* = r"""
     Promise.resolve().then(async () => {
       switch (m.t) {
         case "gui": doGui(m); break;
+        case "wire": S.wire(m.a, m.extras && m.extras[0]); break;
+        case "hide": S.hideControl(m.a); break;
+        case "showctl": S.showControl(m.a); break;
+        case "focus": S.focusControl(m.a); break;
+        case "destroy": S.destroyControl(m.a); break;
+        case "stoptimer": S.stopTimer(m.a); break;
+        case "show": S.show(m.a); break;
+        case "doclose": origClosewin(m.a); break;
+        case "center": S.center(m.a); break;
+        case "autofit": S.autofit(m.a); break;
+        case "statusfield":
+          S.statusfield(m.a, m.extras && m.extras[0] || "",
+                        m.extras && m.extras[1] || 1);
+          break;
         case "read": {
           const v = readValue(m.what, m.name, m.part);
           __send({ t: "readr", id: m.id, value: v === undefined ? null : v });

@@ -110,6 +110,11 @@ Object.assign(S, {
     w.style.width = "auto";
     w.style.height = "auto";
   },
+  winState(name, state) {
+    S.winprops = S.winprops || {};
+    S.winprops[name] = S.winprops[name] || {};
+    S.winprops[name][S.text(state)] = true;
+  },
   cancelClose() { S.closeVeto = true; },
 
   // ---------- layouts ----------
@@ -405,7 +410,8 @@ Object.assign(S, {
       const open = ul.style.display === "none";
       ul.style.display = open ? "block" : "none";
       span.classList.toggle("open", open);
-      S.fire(name, open ? "expanded" : "collapsed");
+      S.fire(tree.dataset.seplTreeName || name,
+             open ? "expanded" : "collapsed");
       S.fire(tree.dataset.seplTreeName || name, "changed");
       S.lastTreeSelection = label;
     });
@@ -568,6 +574,7 @@ Object.assign(S, {
     el.appendChild(lab);
     el.addEventListener("click", () => { if (handler) await0(handler); });
     el.__label = label;
+    bar.appendChild(el);
     return el;
   },
   toolbarSeparator(name) {

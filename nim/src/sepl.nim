@@ -53,6 +53,9 @@ proc main() =
   var webBackend = false
   var webPort = 8765
   var argIdx = 1
+  if paramCount() >= 1 and paramStr(1) == "--version":
+    echo "SEPL (Nim) version 1.0"
+    quit(0)
   if paramCount() >= 1 and paramStr(1) == "--js":
     jsBackend = true
     argIdx = 2

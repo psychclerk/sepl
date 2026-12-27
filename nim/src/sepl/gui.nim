@@ -7,6 +7,9 @@ import std/[tables, strutils, os, unicode, sequtils]
 type NodeBody* = seq[Node]
 
 var SEPL_PADDING*: int = 4
+var gTooltip: HWND = HWND(0)
+
+proc fireTimer(wp: WPARAM)
 const BG_DEFAULT = rgb(240, 240, 240)
 
 # ------------------------------------------------------------------ DPI
@@ -88,6 +91,7 @@ type
     columnWidths*: seq[int]
     colCount*: int
     rowCount*: int
+    text*: string          # colorpicker: the last picked colour
 
   WinInfo* = ref object
     hwnd*: HWND
@@ -126,6 +130,8 @@ var
   gEvLoopHWND* = HWND(0)
   gInEventLoop = false
   gDialogAnswer* = ""
+
+proc colorPickerClick*(w: Widget)
 
 var seplRunBody*: proc(body: NodeBody) {.closure.}
 
@@ -307,8 +313,12 @@ proc bestSize(w: Widget): (int32, int32) =
       (int32(S(100)), int32(S(80)))
   of "separator":
     (int32(S(2)), int32(S(2)))
-  of "date picker", "time picker", "radio button":
+  of "radiobutton", "tristate", "datepicker", "timepicker":
     (int32(S(120)), int32(S(24)))
+  of "fontpicker":
+    (int32(S(140)), int32(S(24)))
+  of "colorpicker":
+    (int32(S(100)), int32(S(26)))
   else:
     (int32(S(100)), int32(S(26)))
 
@@ -552,6 +562,8 @@ proc addHandler*(widget, event: string, body: NodeBody) =
   if not gHandlers.hasKey(key):
     gHandlers[key] = @[]
   gHandlers[key].add(body)
+  if webgui.webGuiActive():
+    webgui.webWire(widget, event)
 
 # ---------------------------------------------------------------- screenshot hook
 proc saveBmp(hwnd: HWND, path: string) =
@@ -767,6 +779,8 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
     if int(wp) == 7777:
       if win != nil: shotTimer(win)
       return 0
+    fireTimer(wp)
+    return 0
   of WM_DPICHANGED:
     let newDpi = int32(LOWORD(wp))
     if newDpi > 0 and newDpi != gDpi:
@@ -811,8 +825,11 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
       let w = gWidgets.getOrDefault(name)
       if w != nil:
         if code == BN_CLICKED:
-          if w.kind == "checkbox":
+          if w.kind == "checkbox" or w.kind == "tristate":
             notifyChanged(name)
+          elif w.kind == "colorpicker":
+            colorPickerClick(w)
+            return 0
           fireHandlers(handlerKey(name, "clicked"))
         elif code == EN_CHANGE:
           fireHandlers(handlerKey(name, "textchanged"))
@@ -849,6 +866,12 @@ proc frameProc(h: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} 
         of "tree":
           if nmCode == TVN_SELCHANGEDW:
             notifyChanged(name)
+          elif nmCode == TVN_ITEMEXPANDEDW:
+            let act = cast[ptr UINT](cast[int](lp) + sizeof(NMHDR))[]
+            if int(act) == TVN_EXPANDED:
+              fireHandlers(handlerKey(name, "expanded"))
+            elif int(act) == TVN_COLLAPSED:
+              fireHandlers(handlerKey(name, "collapsed"))
         of "listview":
           if nmCode == LVN_ITEMCHANGED:
             notifyChanged(name)
@@ -928,7 +951,8 @@ proc ensureClasses() =
                                               ICC_UPDOWN_CLASS or
                                               ICC_TAB_CLASSES or
                                               ICC_LISTVIEW_CLASSES or
-                                              ICC_TREEVIEW_CLASSES))
+                                              ICC_TREEVIEW_CLASSES or
+                                              ICC_DATE_CLASSES))
   discard InitCommonControlsEx(addr icc)
   var wc: WNDCLASSW
   wc.hInstance = GetModuleHandleW(nil)
@@ -1392,12 +1416,39 @@ proc createControl*(kind, name, target, caption: string, fields: int): bool =
                         parent, HMENU(0), inst, nil)
     w = Widget(hwnd: h, kind: "separator", name: name, fg: -1, bg: -1)
     w.expand = true
-  of "date picker", "time picker", "radio button":
-    # fallback: plain edit (rarely used kinds)
-    h = CreateWindowExW(DWORD(WS_EX_CLIENTEDGE), newWideCString("EDIT"),
-                        newWideCString(""), stdStyle or DWORD(ES_AUTOHSCROLL),
+  of "radio button":
+    h = CreateWindowExW(0, newWideCString("BUTTON"), newWideCString(cap),
+                        stdStyle or DWORD(BS_AUTORADIOBUTTON or WS_TABSTOP),
+                        0, 0, 120, 22, parent, HMENU(id), inst, nil)
+    w = Widget(hwnd: h, kind: "radiobutton", name: name, fg: -1, bg: -1)
+  of "three state checkbox":
+    h = CreateWindowExW(0, newWideCString("BUTTON"), newWideCString(cap),
+                        stdStyle or DWORD(BS_AUTO3STATE or WS_TABSTOP),
+                        0, 0, 120, 22, parent, HMENU(id), inst, nil)
+    w = Widget(hwnd: h, kind: "tristate", name: name, fg: -1, bg: -1)
+  of "date picker", "time picker":
+    ensureClasses()
+    var style: DWORD = DWORD(WS_CHILD or WS_VISIBLE or WS_TABSTOP)
+    if kind == "time picker": style = style or DWORD(DTS_TIMEFORMAT)
+    h = CreateWindowExW(0, newWideCString(DATETIMEPICK_CLASSW),
+                        newWideCString(""), style,
                         0, 0, 120, 24, parent, HMENU(id), inst, nil)
-    w = Widget(hwnd: h, kind: "textbox", name: name, fg: -1, bg: -1)
+    w = Widget(hwnd: h, kind: if kind == "time picker": "timepicker"
+                              else: "datepicker", name: name, fg: -1, bg: -1)
+  of "font picker":
+    h = CreateWindowExW(0, newWideCString("COMBOBOX"), newWideCString(""),
+                        stdStyle or DWORD(WS_TABSTOP or CBS_DROPDOWNLIST or
+                                          CBS_HASSTRINGS),
+                        0, 0, 160, 240, parent, HMENU(id), inst, nil)
+    w = Widget(hwnd: h, kind: "fontpicker", name: name, fg: -1, bg: -1)
+    for fam in ["Arial", "Consolas", "Courier New", "Georgia", "Segoe UI",
+                "Tahoma", "Times New Roman", "Verdana"]:
+      discard SendMessageW(h, CB_ADDSTRING, 0, LPARAM(cast[int](wcPtr(fam))))
+  of "color picker":
+    h = CreateWindowExW(0, newWideCString("BUTTON"), newWideCString("Colour"),
+                        stdStyle or DWORD(WS_TABSTOP),
+                        0, 0, 100, 26, parent, HMENU(id), inst, nil)
+    w = Widget(hwnd: h, kind: "colorpicker", name: name, fg: -1, bg: -1)
   else:
     return false
   if w.font == 0:
@@ -1461,6 +1512,11 @@ proc recreateEditWithAlign(w: Widget) =
                          WPARAM(int(if w.font != 0: w.font else: ensureFont())), 1)
     subclassEdit(nh)
 
+proc setDateValue(h: HWND, s: string)
+proc setTimeValue(h: HWND, s: string)
+proc pickerValue*(w: Widget): string
+proc setTooltip*(name, tip: string): bool
+
 proc setControlProp*(name, prop, s: string, num: int): bool =
   if webgui.webGuiActive(): return webgui.setControlProp(name, prop, s, num)
   let w = findWidget(name)
@@ -1472,6 +1528,9 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
     if w.kind == "image":
       # set image from path
       discard setImage(w.name, s)
+    elif w.kind == "colorpicker":
+      w.text = s
+      setHwndText(w.hwnd, s)
     else:
       setHwndText(w.hwnd, s)
       if w.kind in ["label", "heading", "button", "checkbox"]:
@@ -1482,8 +1541,21 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
         fireHandlers(handlerKey(w.name, "textchanged"))
   of "value":
     case w.kind
-    of "checkbox":
+    of "checkbox", "radiobutton":
       discard SendMessageW(w.hwnd, BM_SETCHECK, WPARAM(num), 0)
+    of "tristate":
+      let state = if s == "unknown": 2 else: num
+      discard SendMessageW(w.hwnd, BM_SETCHECK, WPARAM(state), 0)
+    of "datepicker":
+      setDateValue(w.hwnd, s)
+    of "timepicker":
+      setTimeValue(w.hwnd, s)
+    of "fontpicker":
+      discard SendMessageW(w.hwnd, CB_SELECTSTRING, WPARAM(-1),
+                           LPARAM(wcPtr(s)))
+    of "colorpicker":
+      w.text = s
+      setHwndText(w.hwnd, s)
     of "slider":
       when defined(SEPLDBG):
         echo "slider setpos num=", num, " hwnd=", int(w.hwnd)
@@ -1569,6 +1641,15 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
     discard  # no-op (plain editor, no Scintilla syntax highlighting)
   of "gridlines":
     discard
+  of "editable":
+    if w.kind in ["textbox", "textarea", "codeeditor"]:
+      discard SendMessageW(w.hwnd, EM_SETREADONLY,
+                           WPARAM(if s.toLowerAscii() in ["true", "1", "yes"]:
+                                    0 else: 1), 0)
+    else:
+      return false
+  of "tooltip":
+    discard setTooltip(name, s)
   of "alignment", "textalign":
     w.align = s
     if w.kind in ["textbox", "textarea", "codeeditor"]:
@@ -2615,6 +2696,17 @@ proc readControlValueAny*(name: string): GuiVal =
   case w.kind
   of "checkbox":
     GuiVal(kind: guiValueBool, b: readValueBool(name))
+  of "radiobutton":
+    GuiVal(kind: guiValueBool,
+           b: int(SendMessageW(w.hwnd, BM_GETCHECK, 0, 0)) == BST_CHECKED)
+  of "tristate":
+    let st = int(SendMessageW(w.hwnd, BM_GETCHECK, 0, 0))
+    if st == BST_INDETERMINATE:
+      GuiVal(kind: guiValueStr, s: "unknown")
+    else:
+      GuiVal(kind: guiValueBool, b: st == BST_CHECKED)
+  of "datepicker", "timepicker", "fontpicker", "colorpicker":
+    GuiVal(kind: guiValueStr, s: pickerValue(w))
   of "slider", "spinner", "progressbar":
     GuiVal(kind: guiValueInt, i: int64(readValueNum(name)))
   of "dropdown", "listbox":
@@ -2655,6 +2747,226 @@ proc controlMenuLabelText*(): string =
   if webgui.webGuiActive(): return webgui.controlMenuLabelText()
   menuLabelText()
 
+# ---------------------------------------------------------------- widget flags / pickers
+proc setWidgetFlag*(name, prop: string, on: bool): bool =
+  ## widget-level `checked` (check boxes) and `enabled` (every widget)
+  if webgui.webGuiActive(): return webgui.setWidgetFlag(name, prop, on)
+  let w = findWidget(name)
+  if w == nil: return false
+  case prop
+  of "checked":
+    if w.kind in ["checkbox", "tristate", "radiobutton"]:
+      discard SendMessageW(w.hwnd, BM_SETCHECK,
+                           WPARAM(if on: BST_CHECKED else: BST_UNCHECKED), 0)
+      return true
+    false
+  of "enabled":
+    discard EnableWindow(w.hwnd, WINBOOL(on))
+    true
+  else: false
+
+proc setStatusbarWidths*(name: string, widths: seq[int]): bool =
+  if webgui.webGuiActive(): return webgui.setStatusbarWidths(name, widths)
+  let w = findWidget(name)
+  if w == nil or w.kind != "statusbar" or widths.len == 0: return false
+  var edges: seq[int32] = @[]
+  for wd in widths: edges.add(int32(wd))
+  discard SendMessageW(w.hwnd, SB_SETPARTS, WPARAM(edges.len),
+                       LPARAM(cast[int](addr edges[0])))
+  true
+
+proc setEditable*(name: string, editable: bool): bool =
+  if webgui.webGuiActive(): return webgui.setControlProp(name, "editable",
+                                                         if editable: "true" else: "false", 0)
+  let w = findWidget(name)
+  if w == nil: return false
+  if w.kind in ["textbox", "textarea", "codeeditor"]:
+    discard SendMessageW(w.hwnd, EM_SETREADONLY,
+                         WPARAM(if editable: 0 else: 1), 0)
+    return true
+  false
+
+proc setTooltip*(name, tip: string): bool =
+  if webgui.webGuiActive():
+    return webgui.setControlProp(name, "tooltip", tip, 0)
+  let w = findWidget(name)
+  if w == nil: return false
+  ensureClasses()
+  if gTooltip == 0:
+    gTooltip = CreateWindowExW(0, newWideCString(TOOLTIPS_CLASSW),
+                               newWideCString(""), DWORD(WS_POPUP or TTS_ALWAYSTIP),
+                               0, 0, 0, 0, HWND(0), HMENU(0),
+                               GetModuleHandleW(nil), nil)
+  if gTooltip == 0: return false
+  var ti: TOOLINFOW
+  ti.cbSize = UINT(sizeof(TOOLINFOW))
+  ti.hwnd = w.hwnd
+  ti.uFlags = UINT(TTF_SUBCLASS)
+  ti.lpszText = cast[ptr uint16](wcPtr(tip))
+  ti.uId = UINT_PTR(int(w.hwnd))
+  ti.rect = RECT(left: 0, top: 0, right: 2000, bottom: 2000)
+  discard SendMessageW(gTooltip, TTM_ADDTOOLW, 0, LPARAM(cast[int](addr ti)))
+  true
+
+proc setDateValue(h: HWND, s: string) =
+  ## set a date picker from "YYYY-MM-DD"
+  let parts = s.split("-")
+  if parts.len == 3:
+    var st: SYSTEMTIME
+    st.wYear = int16(parseInt(parts[0]))
+    st.wMonth = int16(parseInt(parts[1]))
+    st.wDay = int16(parseInt(parts[2]))
+    discard SendMessageW(h, DTM_SETSYSTEMTIME, WPARAM(GDT_VALID),
+                         LPARAM(cast[int](addr st)))
+
+proc setTimeValue(h: HWND, s: string) =
+  ## set a time picker from "HH:MM:SS"
+  let parts = s.split(":")
+  if parts.len >= 2:
+    var st: SYSTEMTIME
+    st.wHour = int16(parseInt(parts[0]))
+    st.wMinute = int16(parseInt(parts[1]))
+    st.wSecond = if parts.len > 2: int16(parseInt(parts[2])) else: 0
+    discard SendMessageW(h, DTM_SETSYSTEMTIME, WPARAM(GDT_VALID),
+                         LPARAM(cast[int](addr st)))
+
+proc pickerValue*(w: Widget): string =
+  ## value in X for the picker kinds
+  case w.kind
+  of "datepicker":
+    var st: SYSTEMTIME
+    if SendMessageW(w.hwnd, DTM_GETSYSTEMTIME, 0,
+                    LPARAM(cast[int](addr st))) == GDT_VALID:
+      $int(st.wYear) & "-" & toHex(int(st.wMonth), 2) & "-" &
+        toHex(int(st.wDay), 2)
+    else: ""
+  of "timepicker":
+    var st: SYSTEMTIME
+    if SendMessageW(w.hwnd, DTM_GETSYSTEMTIME, 0,
+                    LPARAM(cast[int](addr st))) == GDT_VALID:
+      toHex(int(st.wHour), 2) & ":" & toHex(int(st.wMinute), 2) & ":" &
+        toHex(int(st.wSecond), 2)
+    else: ""
+  of "fontpicker":
+    var buf = newWideCString("", 128)
+    let idx = SendMessageW(w.hwnd, CB_GETCURSEL, 0, 0)
+    if idx >= 0:
+      discard SendMessageW(w.hwnd, CB_GETLBTEXT, WPARAM(idx),
+                           LPARAM(cast[int](addr buf[0])))
+      $buf
+    else: ""
+  of "colorpicker":
+    w.text
+  else: ""
+
+proc colorPickerClick*(w: Widget) =
+  ## open the colour dialog and remember the choice
+  let picked = colorDialog()
+  if picked.len > 0:
+    w.text = picked
+    setHwndText(w.hwnd, picked)
+    fireHandlers(handlerKey(w.name, "changed"))
+
+# ---------------------------------------------------------------- hide/focus/destroy/window state
+proc hideControl*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.hideOrShow(name, false)
+  let w = findWidget(name)
+  if w != nil:
+    discard ShowWindow(w.hwnd, SW_HIDE)
+    return true
+  let win = findWindowInfo(name)
+  if win != nil:
+    discard ShowWindow(win.hwnd, SW_HIDE)
+    return true
+  false
+
+proc focusControl*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.focusControl(name)
+  let w = findWidget(name)
+  if w != nil:
+    discard SetFocus(w.hwnd)
+    return true
+  let win = findWindowInfo(name)
+  if win != nil:
+    discard SetFocus(win.hwnd)
+    return true
+  false
+
+proc destroyControl*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.destroyControl(name)
+  let w = findWidget(name)
+  if w != nil:
+    discard DestroyWindow(w.hwnd)
+    gWidgets.del(name)
+    gByHwnd.del(int(w.hwnd))
+    return true
+  let win = findWindowInfo(name)
+  if win != nil:
+    discard closeWindow(name)
+    return true
+  false
+
+proc applyWindowState*(name, state: string): bool =
+  if webgui.webGuiActive(): return webgui.windowState(name, state)
+  let win = findWindowInfo(name)
+  if win == nil: return false
+  let cmd = case state
+    of "maximize": SW_MAXIMIZE
+    of "minimize": SW_MINIMIZE
+    else: SW_RESTORE
+  discard ShowWindow(win.hwnd, int32(cmd))
+  true
+
+# ---------------------------------------------------------------- timers
+type
+  TimerEntry = object
+    ms: int
+    repeat: bool
+    body: NodeBody
+
+var gTimers: Table[UINT_PTR, TimerEntry]
+var gTimerNames: Table[string, UINT_PTR]
+var gTimerIdCounter: UINT_PTR = 100
+
+proc timerStart*(ms: int, name: string, repeat: bool, body: NodeBody): bool =
+  ## schedule a handler body; works on the desktop (WM_TIMER) and in the
+  ## browser (the page runs the timer and calls the handler back)
+  if webgui.webGuiActive():
+    return webgui.timerStart(ms, name, repeat, body)
+  let win = currentOrMainWin()
+  if win == nil or ms < 1: return false
+  inc(gTimerIdCounter)
+  let id = gTimerIdCounter
+  gTimers[id] = TimerEntry(ms: ms, repeat: repeat, body: body)
+  if name.len > 0: gTimerNames[name] = id
+  discard SetTimer(win.hwnd, UINT(id), UINT(ms), nil)
+  true
+
+proc stopTimer*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.stopTimer(name)
+  if not gTimerNames.hasKey(name): return false
+  let id = gTimerNames[name]
+  let win = currentOrMainWin()
+  if win != nil:
+    discard KillTimer(win.hwnd, UINT(id))
+  gTimers.del(id)
+  gTimerNames.del(name)
+  true
+
+proc fireTimer(wp: WPARAM) =
+  ## called from the frame proc when a sepl timer fires
+  if gTimers.hasKey(wp):
+    let entry = gTimers[wp]
+    if not entry.repeat:
+      let win = currentOrMainWin()
+      if win != nil: discard KillTimer(win.hwnd, UINT(wp))
+      gTimers.del(wp)
+      for n, id in gTimerNames:
+        if id == wp:
+          gTimerNames.del(n)
+          break
+    if seplRunBody != nil:
+      seplRunBody(entry.body)
 
 # ---------------------------------------------------------------- web bridge
 

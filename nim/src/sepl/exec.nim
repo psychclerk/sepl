@@ -791,7 +791,7 @@ proc execute*(interp: SeplInterpreter, node: Node,
       node of SetStatusFieldStmt or node of SetWindowLayoutStmt or
       node of AutofitStmt or node of CenterWindowStmt or
       node of CancelCloseStmt or node of RemoveTabStmt or
-      node of CopyToClipboardStmt:
+      node of CopyToClipboardStmt or node of TimerStmt:
     when defined(windows):
       if execGuiStmt(interp, node, env):
         return
