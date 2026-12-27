@@ -531,7 +531,9 @@ define a task called showGuiTree:
             skip this repetition
         if startsWith(t, "create") and contains(t, " called "):
             nm = gtFirstToken(gtAfter(t, "called "))
-            par = gtFirstToken(gtAfter(t, " in "))
+            par = gtFirstToken(gtAfter(t, " on "))
+            if par == "":
+                par = gtFirstToken(gtAfter(t, " in "))
             call gtAttach(nm, par, nm)
             skip this repetition
         if startsWith(t, "add a ") or startsWith(t, "add an "):
