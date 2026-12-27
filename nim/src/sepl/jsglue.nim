@@ -120,7 +120,7 @@ Object.assign(S, {
   gui(kind, a, b, c, handler, ...extras) {
     switch (kind) {
       case "layout": return S.layout(a, b, c);
-      case "menu": return S.menu(a, b);
+      case "menu": return S.menu(a, b, c);
       case "menuitem": {
         const name = extras[0] || "";
         const opt = extras[1] || "";

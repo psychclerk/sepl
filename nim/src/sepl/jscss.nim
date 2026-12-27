@@ -23,6 +23,12 @@ body {
   min-width: 200px;
   min-height: 120px;
 }
+/* the main window fills the whole browser window */
+.sepl-window.main {
+  left: 0 !important; top: 0 !important;
+  width: 100% !important; height: 100% !important;
+  border: none; border-radius: 0; box-shadow: none;
+}
 .sepl-window.visible { display: flex; }
 .sepl-titlebar {
   background: #2d3748;
@@ -88,7 +94,8 @@ body {
 }
 .sepl-tool:hover { background: #e2e8f0; border-color: #cbd5e0; }
 .sepl-toolsep { width: 1px; align-self: stretch; background: #ccc; margin: 2px 4px; }
-.sepl-content { flex: 1 1 auto; overflow: auto; display: flex; }
+/* a window's direct widgets stack vertically (like the desktop runtimes) */
+.sepl-content { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; }
 .sepl-statusbar {
   border-top: 1px solid #ccc;
   background: #eef0f3;
@@ -98,9 +105,18 @@ body {
 }
 .sepl-statusfield { padding: 4px 10px; border-right: 1px solid #ddd; overflow: hidden; white-space: nowrap; }
 .sepl-layout-v { display: flex; flex-direction: column; gap: 6px; padding: 6px; flex: 1; }
-.sepl-layout-h { display: flex; flex-direction: row; gap: 6px; padding: 6px; flex: 1; align-items: center; flex-wrap: wrap; }
+.sepl-layout-h { display: flex; flex-direction: row; gap: 6px; padding: 6px; flex: 1; align-items: stretch; flex-wrap: wrap; }
 .sepl-layout-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; padding: 6px; flex: 1; align-content: start; }
-.sepl-layout-scroll { overflow: auto; flex: 1; }
+.sepl-layout-scroll { overflow: auto; flex: 1; padding: 6px; }
+/* large widgets expand to fill the space left in their column/tab page */
+.sepl-layout-v > textarea, .sepl-layout-v > .sepl-listview,
+.sepl-layout-v > .sepl-tree, .sepl-layout-v > select.sepl-list,
+.sepl-layout-v > .sepl-codeeditor, .sepl-layout-v > .sepl-markdown,
+.sepl-layout-v > .sepl-webview,
+.sepl-tabpage > textarea, .sepl-tabpage > .sepl-listview,
+.sepl-tabpage > .sepl-tree, .sepl-tabpage > select.sepl-list,
+.sepl-tabpage > .sepl-codeeditor, .sepl-tabpage > .sepl-markdown,
+.sepl-tabpage > .sepl-webview { flex: 1 1 auto; min-height: 0; }
 .sepl-layout-tab { display: flex; flex-direction: column; flex: 1; background: #e8eaee; border: 1px solid #ccc; border-radius: 4px; min-height: 80px; }
 .sepl-tabstrip { display: flex; background: #d5d9df; border-bottom: 1px solid #bbb; flex: 0 0 auto; flex-wrap: wrap; }
 .sepl-tab {
