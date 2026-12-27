@@ -1392,6 +1392,7 @@ create a horizontal layout called ___ on ___
 create a grid layout called ___ on ___
 create a scrollable layout called ___ on ___
 create a tab layout called ___ on ___
+set ___ layout to ___                   # make a window use a layout
 add a tab called ___ saying "___" to ___
 remove a tab called ___ from ___
 set the scroll of ___ to ___ by ___     # scroll a scrollable layout
@@ -1413,7 +1414,7 @@ add a spinner called ___ to ___
 add a progress bar called ___ to ___
 add a list called ___ to ___
 add a list view called ___ to ___
-add a column saying "___" to ___
+add a column saying "___" to ___        # add: with width ___ for pixel width
 add a row with [ ___, ___ ] to ___
 add a tree called ___ to ___
 add a branch called ___ saying "___" to ___
@@ -1478,15 +1479,21 @@ set ___ text to ___ aligned right               # set it and align in one go
 set ___ caption to "___"
 set ___ value to ___
 set ___ items to [ ___, ___ ]
+set ___ image to "___"                  # change the picture an image shows
 set ___ value to ___                    # on a list view: selects that row
 set ___ row ___ to [ ___, ___ ]         # replace a list view row's columns
 remove row ___ from ___                 # remove one row/item
 insert "___" into ___ at ___            # insert an item at a position
 sort ___ by column ___                  # sort a list view by a column
+set ___ "___" column width to ___       # a list view's column width in pixels
+                                        # -1 auto-fits the content
+set ___ grid lines to on | off          # list view row/column lines
 set ___ title to "___"                  # the current tab's caption
 set ___ font to "___" size ___ bold italic   # bold and italic are optional
 set ___ background to "___"
 set ___ color to "___"                  # the text color
+set ___ width to ___                    # widget size in pixels
+set ___ height to ___
 set ___ enabled to ___                  # grey out / re-enable any widget
 set ___ editable to ___                 # read-only text box/area (false = no typing)
 set ___ tooltip to "___"
@@ -1564,6 +1571,8 @@ value in ___                            # the check state of a checkable item
 add a toolbar called ___ on ___
 add a tool called ___ saying "___" with icon "___" to ___:
       ___
+add a tool called ___ saying "___" with icon "___" with shortcut "___" to ___:
+      ___
 add a separator to ___
 set ___ tooltip to "___"                # hover text for a toolbar tool
 
@@ -1591,6 +1600,8 @@ ask for a number called ___             # into the named variable
 ask for a boolean called ___
 the file to open                        # returns the picked path
 the file to save
+the folder to choose                    # returns the picked folder
+the color to choose                     # returns "#RRGGBB"
 show an info saying "___"
 show a warning saying "___"
 show an error saying "___"
