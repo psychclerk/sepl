@@ -1668,6 +1668,15 @@ class Parser:
                     if self.match_keyword("at", "the", "mouse"):
                         self.consume_keyword("at", "the", "mouse")
                     return ShowMenuPopup(line, menu)
+                # "show the <window>" (an optional "the"/"window" before
+                # the name); the bare "show <window>" form still works
+                if (self.peek().type == "KEYWORD"
+                        and str(self.peek().value).lower() == "the"):
+                    self.advance()
+                    if (self.peek().type == "KEYWORD"
+                            and str(self.peek().value).lower() == "window"
+                            and self.peek(1).type in ("IDENT", "KEYWORD")):
+                        self.advance()
                 name = self.expect_name().value
                 if self.match_keyword("as", "a", "dialog"):
                     self.consume_keyword("as", "a", "dialog")
