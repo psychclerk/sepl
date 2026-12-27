@@ -1,0 +1,77 @@
+//! SEPL — standalone console runtime in Rust.
+//!
+//! Usage:
+//!   sepl <script.se>          run a SEPL program (console language)
+//!   sepl --version            print the version
+
+mod ast;
+mod builtins;
+mod interp;
+mod interp_eval;
+mod lexer;
+mod parser;
+mod parser_expr;
+mod value;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        eprintln!("SEPL console runtime (Rust)");
+        eprintln!("Usage: sepl <script.se>");
+        eprintln!("       sepl --version");
+        return ExitCode::from(2);
+    }
+    if args[0] == "--version" {
+        println!("sepl console runtime {} (Rust)", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let path = &args[0];
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => {
+            eprintln!("SEPL cannot find the file '{}'", path);
+            return ExitCode::from(1);
+        }
+    };
+    let stmts = match parser::parse_source(&src) {
+        Ok(s) => s,
+        Err(e) => {
+            println!();
+            println!("SEPL cannot read that line.");
+            if e.line > 0 {
+                println!("  In {} on line {}", path, e.line);
+            }
+            println!("  {}", e.msg);
+            if !e.correction.is_empty() {
+                println!("  Did you mean: {}?", e.correction);
+            }
+            return ExitCode::from(1);
+        }
+    };
+    let script_dir = PathBuf::from(path)
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut interp = interp::Interp::new(script_dir);
+    match interp.run(&stmts) {
+        Ok(()) => match interp.exit_code {
+            Some(c) if c != 0 => ExitCode::from(c as u8),
+            _ => ExitCode::SUCCESS,
+        },
+        Err(e) => {
+            println!();
+            println!("SEPL error.");
+            if e.line > 0 {
+                println!("  In {} on line {}", path, e.line);
+            }
+            println!("  {}", e.msg);
+            if !e.correction.is_empty() {
+                println!("  Did you mean: {}?", e.correction);
+            }
+            ExitCode::from(1)
+        }
+    }
+}

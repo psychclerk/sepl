@@ -1,0 +1,822 @@
+//! The SEPL console interpreter: environments, control flow, tasks,
+//! classes, modules, file-backed databases and the mini SQL dialect.
+
+use crate::ast::*;
+use crate::builtins;
+use crate::value::{truthy, to_text, type_name, values_eq, Dict, SeplModule, Value};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+#[derive(Debug, Clone)]
+pub struct SeplError {
+    pub msg: String,
+    pub line: usize,
+    pub correction: String,
+}
+
+impl SeplError {
+    pub fn runtime(msg: impl Into<String>) -> Self {
+        SeplError { msg: msg.into(), line: 0, correction: String::new() }
+    }
+    pub fn with_correction(mut self, c: impl Into<String>) -> Self {
+        self.correction = c.into();
+        self
+    }
+    pub fn at(mut self, line: usize) -> Self {
+        if self.line == 0 {
+            self.line = line;
+        }
+        self
+    }
+    /// Same as `.at(line)` for call sites written on the error value itself.
+    pub fn at_err(self, line: usize) -> Self {
+        self.at(line)
+    }
+}
+
+pub struct Environment {
+    pub vars: HashMap<String, Value>,
+    pub parent: Option<Rc<RefCell<Environment>>>,
+}
+
+pub fn say_out(
+    text: &str,
+    color: Option<&str>,
+    _buf: &mut Vec<String>,
+    newline: bool,
+    _env: &Env,
+    _interp: &mut Interp,
+    _line: usize,
+) -> Result<(), SeplError> {
+    let end = if newline { "\n" } else { "" };
+    match color.and_then(ansi_color_name) {
+        Some(code) => print!("\x1b[{}m{}\x1b[0m{}", code, text, end),
+        None => print!("{}{}", text, end),
+    }
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    Ok(())
+}
+
+fn ansi_color_name(name: &str) -> Option<u8> {
+    builtins::ansi_color(name)
+}
+
+pub type Env = Rc<RefCell<Environment>>;
+
+pub struct Database {
+    pub path: PathBuf,
+    pub tables: HashMap<String, Table>,
+#[allow(dead_code)]
+    pub current: bool,
+}
+
+pub struct Table {
+    pub columns: Vec<(String, String, bool)>,
+    pub rows: Vec<BTreeMap<String, Value>>,
+}
+
+pub struct Interp {
+    pub globals: Env,
+    pub modules: HashMap<String, Rc<SeplModule>>,
+    pub databases: HashMap<String, Rc<RefCell<Database>>>,
+    pub current_db: Option<String>,
+    pub script_dir: PathBuf,
+    pub query_result: Value,
+    pub exit_code: Option<i32>,
+}
+
+pub enum Flow {
+    Normal,
+    Skip,
+    Stop,
+    Return(Value),
+}
+
+impl Interp {
+    pub fn new(script_dir: PathBuf) -> Self {
+        Interp {
+            globals: Rc::new(RefCell::new(Environment { vars: HashMap::new(), parent: None })),
+            modules: HashMap::new(),
+            databases: HashMap::new(),
+            current_db: None,
+            script_dir,
+            query_result: Value::Nothing,
+            exit_code: None,
+        }
+    }
+
+    pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), SeplError> {
+        for s in stmts {
+            self.exec(s, self.globals.clone())?;
+            if self.exit_code.is_some() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn env_get_pub(env: &Env, name: &str) -> Option<Value> {
+        Self::env_get(env, name)
+    }
+
+    pub fn env_set_pub(env: &Env, name: &str, value: Value) {
+        Self::env_set(env, name, value);
+    }
+
+    fn env_get(env: &Env, name: &str) -> Option<Value> {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            if let Some(v) = e.borrow().vars.get(name) {
+                return Some(v.clone());
+            }
+            cur = e.borrow().parent.clone();
+        }
+        None
+    }
+
+    fn env_set(env: &Env, name: &str, value: Value) {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            if e.borrow().vars.contains_key(name) {
+                e.borrow_mut().vars.insert(name.to_string(), value);
+                return;
+            }
+            let parent = e.borrow().parent.clone();
+            cur = parent;
+        }
+        env.borrow_mut().vars.insert(name.to_string(), value);
+    }
+
+    pub fn exec_block(&mut self, body: &[Stmt], env: &Env) -> Result<Flow, SeplError> {
+        for s in body {
+            match self.exec(s, env.clone())? {
+                Flow::Normal => {}
+                other => return Ok(other),
+            }
+            if self.exit_code.is_some() {
+                return Ok(Flow::Stop);
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    pub fn exec(&mut self, stmt: &Stmt, env: Env) -> Result<Flow, SeplError> {
+        match stmt {
+            Stmt::Program(name, _) => {
+                Self::env_set(&env, "__program__", Value::Text(name.clone()));
+                Ok(Flow::Normal)
+            }
+            Stmt::Assign { name, value, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                Self::env_set(&env, name, v);
+                Ok(Flow::Normal)
+            }
+            Stmt::AttrAssign { obj, prop, value, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let target = Self::env_get(&env, obj)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", obj)).at_err(*line))?;
+                match target {
+                    Value::Object(o) => {
+                        o.borrow_mut().props.insert(prop.clone(), v);
+                    }
+                    Value::Dict(d) => {
+                        d.borrow_mut().set(Value::Text(prop.clone()), v);
+                    }
+                    other => {
+                        return Err(SeplError::runtime(format!(
+                            "Cannot set a property on {}",
+                            type_name(&other)
+                        )).at_err(*line))
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Say { value, color, color_expr, ending, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let mut text = to_text(&v);
+                let ansi: Option<u8> = if let Some(c) = color {
+                    color_code(c)
+                } else if let Some(ce) = color_expr {
+                    let cv = self.eval(ce, env.clone()).at_err(*line)?;
+                    let name = to_text(&cv);
+                    Some(color_code(&name).ok_or_else(|| {
+                        SeplError::runtime(format!("'{}' is not a color name", name)).at_err(*line)
+                    })?)
+                } else {
+                    None
+                };
+                let end = match ending {
+                    Some(e) => to_text(&self.eval(e, env.clone()).at_err(*line)?),
+                    None => "\n".to_string(),
+                };
+                match ansi {
+                    Some(code) => print!("\x1b[{}m{}\x1b[0m{}", code, text, end),
+                    None => {
+                        text.push_str(&end);
+                        print!("{}", text);
+                    }
+                }
+                let _ = std::io::stdout().flush();
+                Ok(Flow::Normal)
+            }
+            Stmt::Cls(_) => {
+                print!("\x1b[2J\x1b[H");
+                let _ = std::io::stdout().flush();
+                Ok(Flow::Normal)
+            }
+            Stmt::If { branches, otherwise, .. } => {
+                for (cond, body) in branches {
+                    let c = self.eval(cond, env.clone()).at_err(0)?;
+                    if truthy(&c) {
+                        return self.exec_block(body, &env);
+                    }
+                }
+                if let Some(ob) = otherwise {
+                    return self.exec_block(ob, &env);
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::RepeatTimes { count, body, line } => {
+                let n = self.eval(count, env.clone()).at_err(*line)?;
+                let n = match n {
+                    Value::Int(i) => i,
+                    Value::Float(f) => f as i128,
+                    other => {
+                        return Err(SeplError::runtime(format!(
+                            "'repeat' needs a number of times, not {}",
+                            type_name(&other)
+                        )).at_err(*line))
+                    }
+                };
+                for _ in 0..n.max(0) {
+                    match self.exec_block(body, &env)? {
+                        Flow::Normal => {}
+                        Flow::Skip => continue,
+                        Flow::Stop => break,
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::RepeatWhile { cond, body, .. } => {
+                loop {
+                    let c = self.eval(cond, env.clone())?;
+                    if !truthy(&c) {
+                        break;
+                    }
+                    match self.exec_block(body, &env)? {
+                        Flow::Normal => {}
+                        Flow::Skip => continue,
+                        Flow::Stop => break,
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::RepeatUntil { cond, body, .. } => {
+                loop {
+                    match self.exec_block(body, &env)? {
+                        Flow::Normal => {}
+                        Flow::Skip => {}
+                        Flow::Stop => break,
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                    }
+                    let c = self.eval(cond, env.clone())?;
+                    if truthy(&c) {
+                        break;
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::ForEach { var, coll, body, line } => {
+                let c = self.eval(coll, env.clone()).at_err(*line)?;
+                let items: Vec<Value> = match &c {
+                    Value::List(l) => l.borrow().clone(),
+                    Value::Text(s) => {
+                        s.chars().map(|ch| Value::Text(ch.to_string())).collect()
+                    }
+                    Value::Dict(d) => d.borrow().entries.iter().map(|(k, _)| k.clone()).collect(),
+                    other => {
+                        return Err(SeplError::runtime(format!(
+                            "for each needs a list, text or dictionary, not {}",
+                            type_name(&other)
+                        )).at_err(*line))
+                    }
+                };
+                for item in items {
+                    Self::env_set(&env, var, item);
+                    match self.exec_block(body, &env)? {
+                        Flow::Normal => {}
+                        Flow::Skip => continue,
+                        Flow::Stop => break,
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Skip(_) => Ok(Flow::Skip),
+            Stmt::StopLoop(_) => Ok(Flow::Stop),
+            Stmt::Task(td) => {
+                Self::env_set(&env, &td.name, Value::Task(Rc::new(td.clone())));
+                Ok(Flow::Normal)
+            }
+            Stmt::Class(cd) => {
+                Self::env_set(&env, &cd.name, Value::Class(Rc::new(cd.clone())));
+                Ok(Flow::Normal)
+            }
+            Stmt::Return { value, line } => {
+                let v = match value {
+                    Some(e) => self.eval(e, env.clone()).at_err(*line)?,
+                    None => Value::Nothing,
+                };
+                Ok(Flow::Return(v))
+            }
+            Stmt::CallExprStmt { expr, line } => {
+                self.eval(expr, env.clone()).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::ListCreate { name, .. } => {
+                Self::env_set(&env, name, Value::List(Rc::new(RefCell::new(Vec::new()))));
+                Ok(Flow::Normal)
+            }
+            Stmt::DictCreate { name, .. } => {
+                Self::env_set(&env, name, Value::Dict(Rc::new(RefCell::new(Dict::new()))));
+                Ok(Flow::Normal)
+            }
+            Stmt::ListAdd { value, target, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let lst = Self::env_get(&env, target).ok_or_else(|| {
+                    SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line)
+                })?;
+                match lst {
+                    Value::List(l) => {
+                        l.borrow_mut().push(v);
+                        Ok(Flow::Normal)
+                    }
+                    other => Err(SeplError::runtime(format!(
+                        "Cannot add to {}",
+                        type_name(&other)
+                    )).at_err(*line)),
+                }
+            }
+            Stmt::ListInsert { value, target, pos, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let lst = Self::env_get(&env, target)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line))?;
+                if let Value::List(l) = lst {
+                    let idx = match pos {
+                        Some(p) => {
+                            let pv = self.eval(&p, env.clone()).at_err(*line)?;
+                            num_of(&pv).map_err(|e| e.at_err(*line))? as usize
+                        }
+                        None => 0,
+                    };
+                    let idx = idx.min(l.borrow().len());
+                    l.borrow_mut().insert(idx, v);
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!(
+                        "insert() needs a list named '{}'",
+                        target
+                    )).at_err(*line))
+                }
+            }
+            Stmt::ListSetItem { list, index, value, line } => {
+                let idx = self.eval(index, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let lst = Self::env_get(&env, list)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", list)).at_err(*line))?;
+                if let Value::List(l) = lst {
+                    let i = num_of(&idx).map_err(|e| e.at_err(*line))? as i128 - 1;
+                    let len = l.borrow().len() as i128;
+                    if i < 0 || i >= len {
+                        return Err(SeplError::runtime(format!(
+                            "Item {} is outside the list (it has {} items)",
+                            i + 1,
+                            len
+                        )).at_err(*line));
+                    }
+                    l.borrow_mut()[i as usize] = v;
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a list", list)).at_err(*line))
+                }
+            }
+            Stmt::ListRemove { value, index, target, line } => {
+                let lst = Self::env_get(&env, target)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line))?;
+                if let Value::List(l) = lst {
+                    if let Some(v) = value {
+                        let v = self.eval(v, env.clone()).at_err(*line)?;
+                        let mut found = false;
+                        l.borrow_mut().retain(|item| {
+                            if !found && values_eq(item, &v) {
+                                found = true;
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                        if !found {
+                            return Err(SeplError::runtime(format!(
+                                "'{}' does not contain that item",
+                                target
+                            )).at_err(*line));
+                        }
+                    } else if let Some(ix) = index {
+                        let i = self.eval(ix, env.clone()).at_err(*line)?;
+                        let i = num_of(&i).map_err(|e| e.at_err(*line))? as i128 - 1;
+                        let len = l.borrow().len() as i128;
+                        if i < 0 || i >= len {
+                            return Err(SeplError::runtime(format!(
+                                "Row {} is outside the list (it has {} items)",
+                                i + 1,
+                                len
+                            )).at_err(*line));
+                        }
+                        l.borrow_mut().remove(i as usize);
+                    }
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a list", target)).at_err(*line))
+                }
+            }
+            Stmt::ListClear { target, line } => {
+                let lst = Self::env_get(&env, target)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line))?;
+                if let Value::List(l) = lst {
+                    l.borrow_mut().clear();
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a list", target)).at_err(*line))
+                }
+            }
+            Stmt::ListSort { target, by_column, line } => {
+                let lst = Self::env_get(&env, target)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line))?;
+                let col = match by_column {
+                    Some(c) => {
+                        let cv = self.eval(c, env.clone()).at_err(*line)?;
+                        Some(num_of(&cv).map_err(|e| e.at_err(*line))? as i128 - 1)
+                    }
+                    None => None,
+                };
+                if let Value::List(l) = lst {
+                    let mut items = l.borrow().clone();
+                    match col {
+                        Some(ci) => items.sort_by(|a, b| match (a, b) {
+                            (Value::Dict(da), Value::Dict(db)) => {
+                                let av = da
+                                    .borrow()
+                                    .entries
+                                    .get(ci as usize)
+                                    .map(|(_, v)| v.clone())
+                                    .unwrap_or(Value::Nothing);
+                                let bv = db
+                                    .borrow()
+                                    .entries
+                                    .get(ci as usize)
+                                    .map(|(_, v)| v.clone())
+                                    .unwrap_or(Value::Nothing);
+                                compare_values(&av, &bv).unwrap_or(std::cmp::Ordering::Equal)
+                            }
+                            _ => std::cmp::Ordering::Equal,
+                        }),
+                        None => items.sort_by(|a, b| {
+                            compare_values(a, b).unwrap_or(std::cmp::Ordering::Equal)
+                        }),
+                    }
+                    *l.borrow_mut() = items;
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a list", target)).at_err(*line))
+                }
+            }
+            Stmt::ListReverse { target, line } => {
+                let lst = Self::env_get(&env, target)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", target)).at_err(*line))?;
+                if let Value::List(l) = lst {
+                    l.borrow_mut().reverse();
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a list", target)).at_err(*line))
+                }
+            }
+            Stmt::DictSet { key, dict, value, line } => {
+                let k = self.eval(key, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let d = Self::env_get(&env, dict)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", dict)).at_err(*line))?;
+                if let Value::Dict(dv) = d {
+                    dv.borrow_mut().set(crate::value::dict_key_value(&k), v);
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a dictionary", dict)).at_err(*line))
+                }
+            }
+            Stmt::DictAddEntry { key, value, dict, line } => {
+                let k = self.eval(key, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let d = Self::env_get(&env, dict)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", dict)).at_err(*line))?;
+                if let Value::Dict(dv) = d {
+                    dv.borrow_mut().set(crate::value::dict_key_value(&k), v);
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a dictionary", dict)).at_err(*line))
+                }
+            }
+            Stmt::DictRemove { key, dict, line } => {
+                let k = self.eval(key, env.clone()).at_err(*line)?;
+                let d = Self::env_get(&env, dict)
+                    .ok_or_else(|| SeplError::runtime(format!("'{}' is not defined", dict)).at_err(*line))?;
+                if let Value::Dict(dv) = d {
+                    dv.borrow_mut().remove(&crate::value::dict_key_value(&k));
+                    Ok(Flow::Normal)
+                } else {
+                    Err(SeplError::runtime(format!("'{}' is not a dictionary", dict)).at_err(*line))
+                }
+            }
+            Stmt::FileWrite { value, path, append, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let p = self.eval(path, env.clone()).at_err(*line)?;
+                let p = PathBuf::from(to_text(&p));
+                let content = to_text(&v);
+                let result = if *append {
+                    use std::fs::OpenOptions;
+                    OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&p)
+                        .and_then(|mut f| f.write_all(content.as_bytes()))
+                } else {
+                    std::fs::write(&p, content)
+                };
+                result
+                    .map_err(|_| SeplError::runtime(format!("Cannot write the file '{}'", p.display())).at_err(*line))?;
+                Ok(Flow::Normal)
+            }
+            Stmt::UseModule { name, line } => {
+                self.load_module(name).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::ImportModule { name, alias, line } => {
+                let m = builtins::python_module(name)
+                    .map_err(|e| e.at_err(*line))?;
+                let key = alias.clone().unwrap_or_else(|| name.clone());
+                self.modules.insert(key.clone(), match &m {
+                    Value::Module(mm) => mm.clone(),
+                    _ => unreachable!(),
+                });
+                Self::env_set(&env, &key, m);
+                Ok(Flow::Normal)
+            }
+            Stmt::FromImport { module, names, star, line } => {
+                let m = builtins::python_module(module).map_err(|e| e.at_err(*line))?;
+                if let Value::Module(mm) = &m {
+                    if *star {
+                        for (fname, fval) in &mm.values {
+                            Self::env_set(&env, fname, fval.clone());
+                        }
+                        for fname in mm.tasks.keys() {
+                            Self::env_set(
+                                &env,
+                                fname,
+                                Value::Module(Rc::new(SeplModule {
+                                    name: format!("{}.{}", mm.name, fname),
+                                    tasks: {
+                                        let mut t = BTreeMap::new();
+                                        t.insert(
+                                            fname.clone(),
+                                            mm.tasks.get(fname).unwrap().clone(),
+                                        );
+                                        t
+                                    },
+                                    values: BTreeMap::new(),
+                                })),
+                            );
+                        }
+                    } else {
+                        for (n, alias) in names {
+                            let known = mm.tasks.contains_key(n)
+                                || mm.values.contains_key(n)
+                                || n == &mm.name;
+                            if !known {
+                                return Err(SeplError::runtime(format!(
+                                    "The module '{}' does not have '{}'",
+                                    module, n
+                                )).at_err(*line));
+                            }
+                            let key = alias.clone().unwrap_or_else(|| n.clone());
+                            if n == &mm.name {
+                                Self::env_set(&env, &key, Value::Module(mm.clone()));
+                                continue;
+                            }
+                            Self::env_set(
+                                &env,
+                                &key,
+                                Value::Module(Rc::new(SeplModule {
+                                    name: format!("{}.{}", mm.name, n),
+                                    tasks: {
+                                        let mut t = BTreeMap::new();
+                                        if let Some(td) = mm.tasks.get(n) {
+                                            t.insert(n.clone(), td.clone());
+                                        }
+                                        t
+                                    },
+                                    values: {
+                                        let mut v = BTreeMap::new();
+                                        if let Some(val) = mm.values.get(n) {
+                                            v.insert(n.clone(), val.clone());
+                                        }
+                                        v
+                                    },
+                                })),
+                            );
+                        }
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Try { body, handler_var, handler, line } => {
+                let snapshot_env = env.clone();
+                match self.exec_block(body, &env) {
+                    Ok(_) => Ok(Flow::Normal),
+                    Err(e) => {
+                        let e = e.at_err(*line);
+                        if let Some(var) = handler_var {
+                            snapshot_env
+                                .borrow_mut()
+                                .vars
+                                .insert(var.clone(), Value::Text(e.msg.clone()));
+                        }
+                        if handler.is_empty() {
+                            return Ok(Flow::Normal);
+                        }
+                        self.exec_block(handler, &snapshot_env)
+                    }
+                }
+            }
+            Stmt::Raise { message, line } => {
+                let m = self.eval(message, env.clone()).at_err(*line)?;
+                Err(SeplError::runtime(to_text(&m)).at_err(*line))
+            }
+            Stmt::ObjectCreate { class, name, args, kwargs, line } => {
+                let mut kw_vals: Vec<(String, Value)> = Vec::new();
+                for (k, e) in kwargs {
+                    let v = self.eval(e, env.clone()).at_err(*line)?;
+                    kw_vals.push((k.clone(), v));
+                }
+                let mut arg_vals: Vec<Value> = Vec::with_capacity(args.len());
+                for a in args {
+                    arg_vals.push(self.eval(a, env.clone()).at_err(*line)?);
+                }
+                let cval = self.eval(&Expr::Ident(class.clone()), env.clone()).at_err(*line)?;
+                let cd = match cval {
+                    Value::Class(c) => c,
+                    other => {
+                        return Err(SeplError::runtime(format!(
+                            "'{}' is not a class (it is a {})",
+                            class,
+                            type_name(&other)
+                        )).at_err(*line))
+                    }
+                };
+                let obj = self.instantiate(&cd, arg_vals, kw_vals, env.clone(), *line)?;
+                Self::env_set(&env, name, Value::Object(obj));
+                Ok(Flow::Normal)
+            }
+            Stmt::CreateTable { table, db, columns, line } => {
+                self.db_create_table(table, db, columns).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::InsertRecord { table, db, fields, line } => {
+                self.db_insert(table, db, fields, env.clone()).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::DeleteRecords { table, db, where_, line } => {
+                self.db_delete(table, db, where_, env.clone()).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::UpdateRecords { table, db, sets, where_, line } => {
+                self.db_update(table, db, sets, where_, env.clone()).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::AddColumn { table, db, name, ctype, line } => {
+                let dbc = self.get_db(db).at_err(*line)?;
+                {
+                    let mut b = dbc.borrow_mut();
+                    let t = b.tables.get_mut(table).ok_or_else(|| {
+                        SeplError::runtime(format!(
+                            "The database has no table called '{}'",
+                            table
+                        ))
+                        .at_err(*line)
+                    })?;
+                    t.columns.push((name.clone(), ctype.clone(), false));
+                    for row in t.rows.iter_mut() {
+                        row.entry(name.clone()).or_insert(Value::Nothing);
+                    }
+                }
+                self.save_db(&dbc).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::CloseDatabase { name, line } => {
+                if let Some(db) = self.databases.remove(name) {
+                    self.save_db(&db).at_err(*line)?;
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Gui { what, line, .. } => Err(SeplError::runtime(format!(
+                "'{}' needs a screen; the console runtime cannot show a GUI",
+                gui_what(what)
+            ))
+            .with_correction("Run this program with the desktop or web runtime")
+            .at_err(*line)),
+            Stmt::RunEventLoop { line, .. } => Err(SeplError::runtime(
+                "'run the event loop' needs a screen; the console runtime cannot show a GUI",
+            )
+            .with_correction("Run this program with the desktop or web runtime")
+            .at_err(*line)),
+            Stmt::CopyToClipboard { value, line } => {
+                let _ = self.eval(value, env.clone()).at_err(*line)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::Exit { code, line } => {
+                let c = match code {
+                    Some(e) => {
+                        let v = self.eval(e, env.clone()).at_err(*line)?;
+                        num_of(&v).map_err(|er| er.at_err(*line))? as i32
+                    }
+                    None => 0,
+                };
+                self.exit_code = Some(c);
+                Ok(Flow::Stop)
+            }
+            Stmt::Wait { seconds, line } => {
+                let v = self.eval(seconds, env.clone()).at_err(*line)?;
+                let s = num_of(&v).map_err(|e| e.at_err(*line))?;
+                std::thread::sleep(std::time::Duration::from_secs_f64(s.max(0.0)));
+                Ok(Flow::Normal)
+            }
+        }
+    }
+}
+
+fn gui_what(what: &str) -> String {
+    match what {
+        "window" => "create a window".to_string(),
+        w if w.starts_with("ctl:") => format!("add a {}", &w[4..]),
+        "setProp" | "setIts" | "setWinProp" => "set a widget property".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn color_code(name: &str) -> Option<u8> {
+    builtins::ansi_color(name)
+}
+
+fn num_of(v: &Value) -> Result<f64, SeplError> {
+    match v {
+        Value::Int(i) => Ok(*i as f64),
+        Value::Float(f) => Ok(*f),
+        other => Err(SeplError::runtime(format!(
+            "Expected a number, got {}",
+            type_name(other)
+        ))),
+    }
+}
+
+pub fn compare_values(a: &Value, b: &Value) -> Result<std::cmp::Ordering, SeplError> {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
+        (Value::Text(x), Value::Text(y)) => Ok(x.cmp(y)),
+        (Value::Bool(x), Value::Bool(y)) => Ok(x.cmp(y)),
+        _ => {
+            let an = num_of(a).ok();
+            let bn = num_of(b).ok();
+            match (an, bn) {
+                (Some(x), Some(y)) => Ok(x.partial_cmp(&y).unwrap_or(Ordering::Equal)),
+                _ => Err(SeplError::runtime(format!(
+                    "Cannot compare {} with {}",
+                    type_name(a),
+                    type_name(b)
+                ))),
+            }
+        }
+    }
+}
+
+pub trait AtErr<T> {
+    fn at_err(self, line: usize) -> Result<T, SeplError>;
+}
+
+impl<T> AtErr<T> for Result<T, SeplError> {
+    fn at_err(self, line: usize) -> Result<T, SeplError> {
+        self.map_err(|e| e.at(line))
+    }
+}

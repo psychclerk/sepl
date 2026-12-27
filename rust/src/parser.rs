@@ -1,0 +1,1390 @@
+//! Recursive-descent parser for SEPL statements (console subset), plus
+//! enough GUI/database statement shapes that GUI and database programs
+//! parse and then fail with a friendly, catchable runtime error.
+
+use crate::ast::*;
+use crate::lexer::{lex, word_is, Tok, Token};
+use crate::lexer::tok_text;
+use std::fs;
+
+#[derive(Debug)]
+pub struct SeplParseError {
+    pub msg: String,
+    pub line: usize,
+    #[allow(dead_code)]
+    pub source: String,
+    pub correction: String,
+}
+
+pub struct Parser {
+    pub tokens: Vec<Token>,
+    pub pos: usize,
+}
+
+pub type PResult<T> = Result<T, SeplParseError>;
+
+#[allow(dead_code)]
+pub fn parse_file(path: &str) -> PResult<Vec<Stmt>> {
+    let src = fs::read_to_string(path).map_err(|_| SeplParseError {
+        msg: format!("Cannot find the file '{}'", path),
+        line: 0,
+        source: String::new(),
+        correction: "Check the path and try again".into(),
+    })?;
+    parse_source(&src)
+}
+
+pub fn parse_source(src: &str) -> PResult<Vec<Stmt>> {
+    let tokens = lex(src).map_err(|e| SeplParseError {
+        msg: e.msg,
+        line: e.line,
+        source: e.source,
+        correction: e.correction,
+    })?;
+    let mut p = Parser { tokens, pos: 0 };
+    let mut stmts = Vec::new();
+    while !p.at_eof_block() {
+        stmts.push(p.parse_statement()?);
+    }
+    Ok(stmts)
+}
+
+impl Parser {
+    pub fn tok(&self) -> &Token {
+        &self.tokens[self.pos.min(self.tokens.len() - 1)]
+    }
+    pub fn peek(&self, off: usize) -> &Token {
+        &self.tokens[(self.pos + off).min(self.tokens.len() - 1)]
+    }
+    pub fn advance(&mut self) -> Token {
+        let t = self.tok().clone();
+        if self.pos < self.tokens.len() - 1 {
+            self.pos += 1;
+        }
+        t
+    }
+    pub fn line(&self) -> usize {
+        self.tok().line
+    }
+    pub fn at_eof_block(&self) -> bool {
+        matches!(self.tok().tok, Tok::Eof)
+    }
+    pub fn err(&self, msg: &str, correction: &str) -> SeplParseError {
+        SeplParseError {
+            msg: msg.to_string(),
+            line: self.line(),
+            source: String::new(),
+            correction: correction.to_string(),
+        }
+    }
+    pub fn match_kw(&mut self, words: &[&str]) -> bool {
+        for (i, w) in words.iter().enumerate() {
+            if !word_is(self.peek(i), w) {
+                return false;
+            }
+        }
+        true
+    }
+    pub fn consume_kw(&mut self, words: &[&str]) -> PResult<()> {
+        if self.match_kw(words) {
+            for _ in words {
+                self.advance();
+            }
+            Ok(())
+        } else {
+            Err(self.err(
+                &format!("Expected '{}'", words.join(" ")),
+                "This line does not read like SEPL",
+            ))
+        }
+    }
+    pub fn expect_op(&mut self, op: &str) -> PResult<()> {
+        if let Tok::Op(v) = &self.tok().tok {
+            if v == op {
+                self.advance();
+                return Ok(());
+            }
+        }
+        Err(self.err(
+            &format!("Expected '{}'", op),
+            "Check the punctuation on this line",
+        ))
+    }
+    pub fn expect_ident(&mut self) -> PResult<String> {
+        match &self.tok().tok {
+            Tok::Ident(s) | Tok::Keyword(s) => {
+                let name = s.clone();
+                self.advance();
+                Ok(name)
+            }
+            _ => Err(self.err(
+                "Expected a name",
+                "Names start with a letter and use letters, digits or _",
+            )),
+        }
+    }
+    pub fn expect_name(&mut self) -> PResult<String> {
+        self.expect_ident()
+    }
+
+    fn parse_block(&mut self) -> PResult<Vec<Stmt>> {
+        if let Tok::Op(v) = &self.tok().tok {
+            if v == ":" {
+                self.advance();
+            }
+        }
+        if !matches!(self.tok().tok, Tok::Indent) {
+            return Err(self.err(
+                "Expected an indented block",
+                "Indent the lines after a line ending in ':' by 4 spaces",
+            ));
+        }
+        self.advance();
+        let mut body = Vec::new();
+        loop {
+            match &self.tok().tok {
+                Tok::Dedent => {
+                    self.advance();
+                    break;
+                }
+                Tok::Eof => break,
+                _ => body.push(self.parse_statement()?),
+            }
+        }
+        Ok(body)
+    }
+
+    pub fn parse_statement(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        let tok = self.tok().clone();
+        match &tok.tok {
+            Tok::Keyword(k) => match k.as_str() {
+                "create" => self.parse_create(),
+                "define" => self.parse_define(),
+                "say" => self.parse_say(),
+                "cls" => {
+                    self.advance();
+                    Ok(Stmt::Cls(line))
+                }
+                "if" => self.parse_if(),
+                "repeat" => self.parse_repeat(),
+                "for" => self.parse_foreach(),
+                "skip" => {
+                    self.advance();
+                    if self.match_kw(&["this", "repetition"]) {
+                        self.advance();
+                        self.advance();
+                    }
+                    Ok(Stmt::Skip(line))
+                }
+                "stop" => {
+                    self.advance();
+                    if self.match_kw(&["the", "timer"]) {
+                        self.advance();
+                        self.advance();
+                        let _ = self.expect_ident()?;
+                        return Ok(Stmt::Gui { what: "stopTimer".into(), detail: vec![], line });
+                    }
+                    if self.match_kw(&["repeating"]) {
+                        self.advance();
+                    }
+                    Ok(Stmt::StopLoop(line))
+                }
+                "return" => {
+                    self.advance();
+                    if matches!(self.tok().tok, Tok::Dedent | Tok::Eof)
+                        || self.tok().line != line
+                    {
+                        return Ok(Stmt::Return { value: None, line });
+                    }
+                    let e = self.parse_expression()?;
+                    Ok(Stmt::Return { value: Some(e), line })
+                }
+                "call" => {
+                    self.advance();
+                    let e = self.parse_expression()?;
+                    Ok(Stmt::CallExprStmt { expr: e, line })
+                }
+                "try" => self.parse_try(),
+                "raise" => self.parse_raise(),
+                "ask" => {
+                    let e = self.parse_primary_ask()?;
+                    Ok(Stmt::CallExprStmt { expr: e, line })
+                }
+                "use" => {
+                    self.advance();
+                    self.consume_kw(&["the"])?;
+                    let name = self.expect_ident()?;
+                    self.consume_kw(&["module"])?;
+                    Ok(Stmt::UseModule { name, line })
+                }
+                "import" => {
+                    self.advance();
+                    let name = self.expect_ident()?;
+                    let mut alias = None;
+                    if self.match_kw(&["as"]) {
+                        self.advance();
+                        alias = Some(self.expect_ident()?);
+                    }
+                    Ok(Stmt::ImportModule { name, alias, line })
+                }
+                "from" => self.parse_from_import(),
+                "write" => {
+                    self.advance();
+                    let value = self.parse_expression()?;
+                    self.consume_kw(&["to", "the", "file"])?;
+                    let path = self.parse_expression()?;
+                    Ok(Stmt::FileWrite { value, path, append: false, line })
+                }
+                "append" => {
+                    self.advance();
+                    let value = self.parse_expression()?;
+                    self.consume_kw(&["to", "the", "file"])?;
+                    let path = self.parse_expression()?;
+                    Ok(Stmt::FileWrite { value, path, append: true, line })
+                }
+                "give" => Err(self.err(
+                    "'give it a property called' must be inside a class",
+                    "Class bodies start with 'define a class called ...:'",
+                )),
+                "constructor" => Err(self.err(
+                    "A constructor must be inside a class",
+                    "Define the class first with 'define a class called ...:'",
+                )),
+                "query" | "find" | "open" | "convert" | "read" | "value" | "text" => {
+                    let e = self.parse_expression()?;
+                    Ok(Stmt::CallExprStmt { expr: e, line })
+                }
+                "when" => self.parse_when(),
+                "bind" => {
+                    self.advance();
+                    let _w = self.expect_ident()?;
+                    self.consume_kw(&["to"])?;
+                    let _e = self.expect_ident()?;
+                    let _body = self.parse_block()?;
+                    Ok(Stmt::Gui { what: "bind".into(), detail: vec![], line })
+                }
+                "show" => {
+                    self.advance();
+                    if self.match_kw(&["an", "info", "saying"])
+                        || self.match_kw(&["a", "warning", "saying"])
+                        || self.match_kw(&["an", "error", "saying"])
+                    {
+                        let _ = self.parse_expression()?;
+                        return Ok(Stmt::Gui { what: "msgbox".into(), detail: vec![], line });
+                    }
+                    if self.match_kw(&["the", "busy", "cursor"])
+                        || self.match_kw(&["the", "normal", "cursor"])
+                    {
+                        self.advance();
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::Gui { what: "cursor".into(), detail: vec![], line });
+                    }
+                    if self.match_kw(&["the", "window"]) {
+                        self.advance();
+                        self.advance();
+                    } else if self.match_kw(&["the"]) && !matches!(&self.peek(1).tok, Tok::Op(_)) {
+                        self.advance();
+                    }
+                    let _ = self.expect_name()?;
+                    if self.match_kw(&["as", "a", "dialog"]) {
+                        self.advance();
+                        self.advance();
+                        self.advance();
+                    }
+                    Ok(Stmt::Gui { what: "show".into(), detail: vec![], line })
+                }
+                "hide" => {
+                    self.advance();
+                    if self.match_kw(&["the", "window"]) {
+                        self.advance();
+                        self.advance();
+                    } else if self.match_kw(&["the"]) {
+                        self.advance();
+                    }
+                    let _ = self.expect_name()?;
+                    Ok(Stmt::Gui { what: "hide".into(), detail: vec![], line })
+                }
+                "focus" | "destroy" => {
+                    self.advance();
+                    if self.match_kw(&["the", "window"]) {
+                        self.advance();
+                        self.advance();
+                    } else if self.match_kw(&["the"]) {
+                        self.advance();
+                    }
+                    let _ = self.expect_name()?;
+                    Ok(Stmt::Gui { what: k.clone().into(), detail: vec![], line })
+                }
+                "run" => {
+                    self.advance();
+                    self.consume_kw(&["the", "event", "loop"])?;
+                    if self.match_kw(&["for"]) {
+                        self.advance();
+                        let _ = self.expect_ident()?;
+                    }
+                    Ok(Stmt::RunEventLoop { window: None, line })
+                }
+                "copy" => {
+                    self.advance();
+                    let value = self.parse_expression()?;
+                    self.consume_kw(&["to", "the", "clipboard"])?;
+                    Ok(Stmt::CopyToClipboard { value, line })
+                }
+                "close" => {
+                    self.advance();
+                    if self.match_kw(&["the", "database"]) {
+                        self.advance();
+                        self.advance();
+                        let name = self.expect_ident()?;
+                        return Ok(Stmt::CloseDatabase { name, line });
+                    }
+                    self.consume_kw(&["the", "window"])?;
+                    let _ = self.expect_name()?;
+                    Ok(Stmt::Gui { what: "closeWindow".into(), detail: vec![], line })
+                }
+                "center" => {
+                    self.advance();
+                    self.consume_kw(&["the", "window"])?;
+                    let _ = self.expect_name()?;
+                    Ok(Stmt::Gui { what: "center".into(), detail: vec![], line })
+                }
+                "maximize" | "minimize" | "restore" | "autofit" => {
+                    self.advance();
+                    if self.match_kw(&["the", "window"]) {
+                        self.advance();
+                        self.advance();
+                    }
+                    let _ = self.expect_name()?;
+                    Ok(Stmt::Gui { what: format!("{}Window", k), detail: vec![], line })
+                }
+                "sort" => {
+                    self.advance();
+                    let target = self.expect_ident()?;
+                    let mut by_column = None;
+                    if self.match_kw(&["by", "column"]) {
+                        self.advance();
+                        self.advance();
+                        by_column = Some(self.parse_expression()?);
+                    }
+                    Ok(Stmt::ListSort { target, by_column, line })
+                }
+                "reverse" => {
+                    self.advance();
+                    let target = self.expect_ident()?;
+                    Ok(Stmt::ListReverse { target, line })
+                }
+                "clear" => {
+                    self.advance();
+                    let target = self.expect_ident()?;
+                    Ok(Stmt::ListClear { target, line })
+                }
+                "set" => self.parse_set(),
+                "add" => self.parse_add(),
+                "remove" => self.parse_remove(),
+                "insert" => {
+                    self.advance();
+                    let value = self.parse_expression()?;
+                    self.consume_kw(&["into"])?;
+                    let target = self.expect_ident()?;
+                    let mut pos = None;
+                    if self.match_kw(&["at"]) {
+                        self.advance();
+                        pos = Some(self.parse_expression()?);
+                    }
+                    Ok(Stmt::ListInsert { value, target, pos, line })
+                }
+                _ => Err(self.err(
+                    &format!("SEPL cannot read the word '{}'", k),
+                    "Check the spelling of this statement",
+                )),
+            },
+            Tok::Ident(name) => {
+                let name = name.clone();
+                let lower = name.to_lowercase();
+                if lower == "update" || lower == "delete" || lower == "change" {
+                    return self.parse_db_change();
+                }
+                self.advance();
+                if let Tok::Op(v) = &self.tok().tok {
+                    if v == "=" {
+                        self.advance();
+                        let value = self.parse_expression()?;
+                        return Ok(Stmt::Assign { name, value, line });
+                    }
+                    if v == "." {
+                        self.advance();
+                        let prop = self.expect_ident()?;
+                        if let Tok::Op(v2) = &self.tok().tok {
+                            if v2 == "=" {
+                                self.advance();
+                                let value = self.parse_expression()?;
+                                return Ok(Stmt::AttrAssign { obj: name, prop, value, line });
+                            }
+                        }
+                        self.pos -= 3;
+                        let e = self.parse_expression()?;
+                        return Ok(Stmt::CallExprStmt { expr: e, line });
+                    }
+                    if v == "(" {
+                        self.pos -= 1;
+                        let e = self.parse_expression()?;
+                        return Ok(Stmt::CallExprStmt { expr: e, line });
+                    }
+                }
+                Err(self.err(
+                    &format!("SEPL cannot read the line starting with '{}'", name),
+                    "Statements start with a word like say, set, add, if or repeat",
+                ))
+            }
+            _ => Err(self.err(
+                "SEPL cannot read this line",
+                "Statements start with a word like say, set, add, if or repeat",
+            )),
+        }
+    }
+
+    fn parse_say(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        let value = self.parse_expression()?;
+        let mut color = None;
+        let mut color_expr = None;
+        if self.match_kw(&["in"]) {
+            let nxt = self.peek(1).tok.clone();
+            match nxt {
+                Tok::Keyword(c) => {
+                    if crate::builtins::ansi_color(&c).is_some() {
+                        self.advance();
+                        color = Some(tok_text(&self.advance()));
+                    }
+                }
+                Tok::Ident(_) | Tok::Str(_) | Tok::Int(_) | Tok::Float(_) => {
+                    self.advance();
+                    color_expr = Some(self.parse_expression()?);
+                }
+                Tok::Op(o) if o == "(" => {
+                    self.advance();
+                    color_expr = Some(self.parse_expression()?);
+                }
+                _ => {}
+            }
+        }
+        let mut ending = None;
+        if word_is(self.tok(), "end") && word_is(self.peek(1), "with") {
+            self.advance();
+            self.advance();
+            ending = Some(self.parse_expression()?);
+        }
+        Ok(Stmt::Say { value, color, color_expr, ending, line })
+    }
+
+    fn parse_if(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        let cond = self.parse_expression()?;
+        let body = self.parse_block()?;
+        let mut branches = vec![(cond, body)];
+        while self.match_kw(&["otherwise", "if"]) {
+            self.advance();
+            self.advance();
+            let c = self.parse_expression()?;
+            let b = self.parse_block()?;
+            branches.push((c, b));
+        }
+        let mut otherwise = None;
+        if self.match_kw(&["otherwise"]) {
+            self.advance();
+            otherwise = Some(self.parse_block()?);
+        }
+        Ok(Stmt::If { branches, otherwise, line })
+    }
+
+    fn parse_repeat(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["while"]) {
+            self.advance();
+            let cond = self.parse_expression()?;
+            let body = self.parse_block()?;
+            return Ok(Stmt::RepeatWhile { cond, body, line });
+        }
+        if self.match_kw(&["until"]) {
+            self.advance();
+            let cond = self.parse_expression()?;
+            let body = self.parse_block()?;
+            return Ok(Stmt::RepeatUntil { cond, body, line });
+        }
+        let count = self.parse_expression()?;
+        self.consume_kw(&["times"])?;
+        let body = self.parse_block()?;
+        Ok(Stmt::RepeatTimes { count, body, line })
+    }
+
+    fn parse_foreach(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        self.advance();
+        let var = self.expect_name()?;
+        self.consume_kw(&["in"])?;
+        let coll = self.parse_expression()?;
+        let body = self.parse_block()?;
+        Ok(Stmt::ForEach { var, coll, body, line })
+    }
+
+    fn parse_try(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        let body = self.parse_block()?;
+        let mut handler_var = None;
+        let mut handler = Vec::new();
+        if self.match_kw(&["if", "an", "error", "occurs"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            if self.match_kw(&["as"]) {
+                self.advance();
+                handler_var = Some(self.expect_ident()?);
+            }
+            handler = self.parse_block()?;
+        }
+        Ok(Stmt::Try { body, handler_var, handler, line })
+    }
+
+    fn parse_raise(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        self.consume_kw(&["an", "error", "saying"])?;
+        let msg = self.parse_expression()?;
+        Ok(Stmt::Raise { message: msg, line })
+    }
+
+    fn parse_define(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["a", "task", "called"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let name = self.expect_ident()?;
+            let mut params = Vec::new();
+            if let Tok::Op(v) = &self.tok().tok {
+                if v == ":" {
+                    self.advance();
+                }
+            }
+            if matches!(self.tok().tok, Tok::Indent) {
+                self.advance();
+                while word_is(self.tok(), "receive") {
+                    self.advance();
+                    loop {
+                        let pname = self.expect_name()?;
+                        let mut default = None;
+                        if self.match_kw(&["with", "default", "value"]) {
+                            self.advance();
+                            self.advance();
+                            self.advance();
+                            default = Some(self.parse_expression()?);
+                        }
+                        params.push(Param { name: pname, default });
+                        if let Tok::Op(v) = &self.tok().tok {
+                            if v == "," {
+                                self.advance();
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+                }
+                let mut body = Vec::new();
+                while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                    body.push(self.parse_statement()?);
+                }
+                if matches!(self.tok().tok, Tok::Dedent) {
+                    self.advance();
+                }
+                return Ok(Stmt::Task(TaskDef { name, params, body }));
+            }
+            return Ok(Stmt::Task(TaskDef { name, params, body: vec![] }));
+        }
+        if self.match_kw(&["a", "class", "called"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let name = self.expect_ident()?;
+            let mut parent = None;
+            if self.match_kw(&["extends"]) {
+                self.advance();
+                parent = Some(self.expect_ident()?);
+            }
+            if let Tok::Op(v) = &self.tok().tok {
+                if v == ":" {
+                    self.advance();
+                }
+            }
+            let mut properties = Vec::new();
+            let mut constructor = None;
+            let mut methods = Vec::new();
+            if matches!(self.tok().tok, Tok::Indent) {
+                self.advance();
+                while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                    if self.match_kw(&["give", "it", "a", "property", "called"]) {
+                        for _ in 0..5 {
+                            self.advance();
+                        }
+                        properties.push(self.expect_ident()?);
+                    } else if self.match_kw(&["constructor"]) {
+                        self.advance();
+                        let mut params = Vec::new();
+                        if let Tok::Op(v) = &self.tok().tok {
+                            if v == ":" {
+                                self.advance();
+                            }
+                        }
+                        if matches!(self.tok().tok, Tok::Indent) {
+                            self.advance();
+                            while word_is(self.tok(), "receive") {
+                                self.advance();
+                                loop {
+                                    let pname = self.expect_name()?;
+                                    let mut default = None;
+                                    if self.match_kw(&["with", "default", "value"]) {
+                                        self.advance();
+                                        self.advance();
+                                        self.advance();
+                                        default = Some(self.parse_expression()?);
+                                    }
+                                    params.push(Param { name: pname, default });
+                                    if let Tok::Op(v) = &self.tok().tok {
+                                        if v == "," {
+                                            self.advance();
+                                            continue;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            let mut body = Vec::new();
+                            while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                                body.push(self.parse_statement()?);
+                            }
+                            if matches!(self.tok().tok, Tok::Dedent) {
+                                self.advance();
+                            }
+                            constructor = Some((params, body));
+                        }
+                    } else if self.match_kw(&["define", "a", "task", "called"]) {
+                        let t = self.parse_define()?;
+                        if let Stmt::Task(td) = t {
+                            methods.push(td);
+                        }
+                    } else {
+                        return Err(self.err(
+                            "A class body holds properties, a constructor and tasks",
+                            "Use 'give it a property called ...', 'constructor:' or 'define a task called ...'",
+                        ));
+                    }
+                }
+                if matches!(self.tok().tok, Tok::Dedent) {
+                    self.advance();
+                }
+            }
+            return Ok(Stmt::Class(ClassDef { name, parent, properties, constructor, methods }));
+        }
+        // define <value> as <name>  (a constant)
+        let value = self.parse_expression()?;
+        self.consume_kw(&["as"])?;
+        let cname = self.expect_ident()?;
+        Ok(Stmt::Assign { name: cname, value, line })
+    }
+
+    fn parse_when(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["the", "app", "is", "idle"]) {
+            for _ in 0..4 {
+                self.advance();
+            }
+            let _body = self.parse_block()?;
+            return Ok(Stmt::Gui { what: "idle".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["files", "are", "dropped", "on"]) {
+            for _ in 0..4 {
+                self.advance();
+            }
+            let _ = self.expect_name()?;
+            let _body = self.parse_block()?;
+            return Ok(Stmt::Gui { what: "dropped".into(), detail: vec![], line });
+        }
+        let _ = self.expect_name()?;
+        self.consume_kw(&["is"])?;
+        let _evt = self.expect_name()?;
+        let _body = self.parse_block()?;
+        Ok(Stmt::Gui { what: "when".into(), detail: vec![], line })
+    }
+
+    fn parse_create(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["a", "program", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let name = self.expect_ident()?;
+            return Ok(Stmt::Program(name, line));
+        }
+        if self.match_kw(&["a", "list", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let name = self.expect_ident()?;
+            return Ok(Stmt::ListCreate { name, line });
+        }
+        if self.match_kw(&["a", "dictionary", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let name = self.expect_ident()?;
+            return Ok(Stmt::DictCreate { name, line });
+        }
+        if self.match_kw(&["a", "window", "called"]) || self.match_kw(&["a", "dialog", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let name = self.expect_ident()?;
+            if self.match_kw(&["as", "a", "dialog"]) {
+                self.advance();
+                self.advance();
+                self.advance();
+            }
+            return Ok(Stmt::Gui { what: "window".into(), detail: vec![name], line });
+        }
+        for lt in ["vertical", "horizontal", "grid", "scrollable", "tab"] {
+            if self.match_kw(&["a", lt, "layout", "called"]) {
+                for _ in 0..4 {
+                    self.advance();
+                }
+                let name = self.expect_ident()?;
+                if self.match_kw(&["on"]) || self.match_kw(&["in"]) {
+                    self.advance();
+                    let _ = self.expect_name()?;
+                }
+                return Ok(Stmt::Gui {
+                    what: format!("{}Layout", lt),
+                    detail: vec![name],
+                    line,
+                });
+            }
+        }
+        if self.match_kw(&["a", "table", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let table = self.expect_ident()?;
+            self.consume_kw(&["in"])?;
+            let db = self.expect_ident()?;
+            self.expect_op(":")?;
+            let mut columns = Vec::new();
+            if matches!(self.tok().tok, Tok::Indent) {
+                self.advance();
+                while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                    self.consume_kw(&["add"])?;
+                    if self.match_kw(&["a"]) {
+                        self.advance();
+                    } else {
+                        self.consume_kw(&["an"])?;
+                    }
+                    let ctype = self.expect_ident()?;
+                    self.consume_kw(&["column", "called"])?;
+                    let cname = self.expect_ident()?;
+                    let mut pk = false;
+                    if self.match_kw(&["as", "the", "primary", "key"]) {
+                        for _ in 0..4 {
+                            self.advance();
+                        }
+                        pk = true;
+                    }
+                    columns.push((cname, ctype, pk));
+                }
+                if matches!(self.tok().tok, Tok::Dedent) {
+                    self.advance();
+                }
+            }
+            return Ok(Stmt::CreateTable { table, db, columns, line });
+        }
+        if self.match_kw(&["a"]) || self.match_kw(&["an"]) {
+            self.advance();
+            let class = self.expect_ident()?;
+            if self.match_kw(&["called"]) {
+                self.advance();
+                let name = self.expect_ident()?;
+                let mut args = Vec::new();
+                let mut kwargs = Vec::new();
+                if let Tok::Op(o) = &self.tok().tok {
+                    if o == "(" {
+                        let (a, kw) = self.parse_call_arguments()?;
+                        args = a;
+                        kwargs = kw;
+                    }
+                }
+                return Ok(Stmt::ObjectCreate { class, name, args, kwargs, line });
+            }
+        }
+        Err(self.err(
+            "SEPL cannot read this 'create' line",
+            "Try: create a list called x / create a window called w",
+        ))
+    }
+
+    fn parse_add(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["a", "new"]) {
+            self.advance();
+            self.advance();
+            let table;
+            let db;
+            if word_is(self.tok(), "record") && word_is(self.peek(1), "to") {
+                self.advance();
+                self.advance();
+                table = self.expect_ident()?;
+                self.consume_kw(&["in"])?;
+                db = self.expect_ident()?;
+            } else {
+                table = self.expect_ident()?;
+                self.consume_kw(&["to"])?;
+                db = self.expect_ident()?;
+            }
+            let mut fields = Vec::new();
+            if self.match_kw(&["with"]) {
+                self.advance();
+                loop {
+                    let k = self.expect_ident()?;
+                    self.expect_op("=")?;
+                    let v = self.parse_expression()?;
+                    fields.push((k, v));
+                    if let Tok::Op(v2) = &self.tok().tok {
+                        if v2 == "," {
+                            self.advance();
+                            continue;
+                        }
+                    }
+                    break;
+                }
+            }
+            if self.match_kw(&["in"]) {
+                self.advance();
+                let _ = self.expect_ident()?;
+            }
+            if let Tok::Op(o) = &self.tok().tok {
+                if o == ":" {
+                    self.advance();
+                    if matches!(self.tok().tok, Tok::Indent) {
+                        self.advance();
+                        while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                            let k = self.expect_ident()?;
+                            self.expect_op("=")?;
+                            let v = self.parse_expression()?;
+                            fields.push((k, v));
+                        }
+                        if matches!(self.tok().tok, Tok::Dedent) {
+                            self.advance();
+                        }
+                    }
+                }
+            }
+            return Ok(Stmt::InsertRecord { table, db, fields, line });
+        }
+        if self.match_kw(&["a", "row", "with"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let row_expr = self.parse_expression()?;
+            self.consume_kw(&["to"])?;
+            let target = self.expect_ident()?;
+            return Ok(Stmt::ListAdd { value: row_expr, target, line });
+        }
+        if self.match_kw(&["key"]) {
+            self.advance();
+            let k = self.parse_expression()?;
+            self.consume_kw(&["with", "value"])?;
+            let v = self.parse_expression()?;
+            self.consume_kw(&["to"])?;
+            let dvar = self.expect_ident()?;
+            return Ok(Stmt::DictAddEntry { key: k, value: v, dict: dvar, line });
+        }
+        if self.match_kw(&["a", "menu", "called"]) || self.match_kw(&["an", "menu", "called"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let name = self.expect_ident()?;
+            if self.match_kw(&["saying"]) {
+                self.advance();
+                let _ = self.parse_expression()?;
+            }
+            if self.match_kw(&["on"]) {
+                self.advance();
+                let _ = self.expect_name()?;
+            }
+            return Ok(Stmt::Gui { what: "menu".into(), detail: vec![name], line });
+        }
+        if self.match_kw(&["a", "submenu", "called"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let _name = self.expect_ident()?;
+            if self.match_kw(&["saying"]) {
+                self.advance();
+                let _ = self.parse_expression()?;
+            }
+            self.consume_kw(&["to"])?;
+            let _ = self.expect_name()?;
+            return Ok(Stmt::Gui { what: "submenu".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "checkable", "menu", "item"])
+            || self.match_kw(&["a", "radio", "menu", "item"])
+            || self.match_kw(&["a", "menu", "item"])
+        {
+            while !self.at_stmt_end()
+                && !self.match_kw(&["to"])
+            {
+                self.advance();
+            }
+            if self.match_kw(&["to"]) {
+                self.advance();
+                let _ = self.expect_name()?;
+            }
+            let _body = self.parse_block()?;
+            return Ok(Stmt::Gui { what: "menuItem".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "menu", "separator"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            self.consume_kw(&["to"])?;
+            let _ = self.expect_name()?;
+            return Ok(Stmt::Gui { what: "menuSeparator".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "toolbar", "called"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let _ = self.expect_ident()?;
+            if self.match_kw(&["on"]) {
+                self.advance();
+                let _ = self.expect_name()?;
+            }
+            return Ok(Stmt::Gui { what: "toolbar".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "tool", "called"]) {
+            while !self.at_stmt_end() && !self.match_kw(&["to"]) {
+                self.advance();
+            }
+            if self.match_kw(&["to"]) {
+                self.advance();
+                let _ = self.expect_name()?;
+            }
+            let _body = self.parse_block()?;
+            return Ok(Stmt::Gui { what: "tool".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "statusbar", "called"]) {
+            while !self.at_stmt_end() && !self.match_kw(&["on"]) {
+                self.advance();
+            }
+            if self.match_kw(&["on"]) {
+                self.advance();
+                let _ = self.expect_name()?;
+            }
+            return Ok(Stmt::Gui { what: "statusbar".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "separator"]) {
+            for _ in 0..2 {
+                self.advance();
+            }
+            self.consume_kw(&["to"])?;
+            let _ = self.expect_name()?;
+            return Ok(Stmt::Gui { what: "separator".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "tab", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let _ = self.expect_ident()?;
+            if self.match_kw(&["saying"]) {
+                self.advance();
+                let _ = self.parse_expression()?;
+            }
+            self.consume_kw(&["to"])?;
+            let _ = self.expect_name()?;
+            return Ok(Stmt::Gui { what: "tab".into(), detail: vec![], line });
+        }
+        if (self.match_kw(&["a"]) || self.match_kw(&["an"]))
+            && matches!(&self.peek(1).tok, Tok::Keyword(_) | Tok::Ident(_))
+        {
+            self.advance();
+            let mut ctl = tok_text(self.tok());
+            self.advance();
+            // control names run several words: "text box", "progress bar"...
+            if word_is(self.tok(), "column") && word_is(self.peek(1), "called") {
+                self.advance();
+                self.advance();
+                let cname = self.expect_ident()?;
+                self.consume_kw(&["to"])?;
+                let table = self.expect_ident()?;
+                self.consume_kw(&["in"])?;
+                let db = self.expect_ident()?;
+                return Ok(Stmt::AddColumn { table, db, name: cname, ctype: ctl, line });
+            }
+            let multi_start = self.pos;
+            while matches!(&self.tok().tok, Tok::Keyword(_) | Tok::Ident(_))
+                && !self.match_kw(&["called"])
+                && !self.match_kw(&["saying"])
+                && !self.match_kw(&["to"])
+                && !self.at_stmt_end()
+            {
+                ctl.push(' ');
+                ctl.push_str(&tok_text(self.tok()));
+                self.advance();
+            }
+            if self.match_kw(&["called"]) {
+                self.advance();
+                let _ = self.expect_ident()?;
+                if self.match_kw(&["saying"]) {
+                    self.advance();
+                    let _ = self.parse_expression()?;
+                }
+                self.consume_kw(&["to"])?;
+                let _ = self.expect_name()?;
+                return Ok(Stmt::Gui { what: format!("ctl:{}", ctl), detail: vec![], line });
+            }
+            if self.match_kw(&["saying"]) {
+                self.advance();
+                let _ = self.parse_expression()?;
+                if self.match_kw(&["with", "width"]) {
+                    self.advance();
+                    self.advance();
+                    let _ = self.parse_expression()?;
+                }
+                self.consume_kw(&["to"])?;
+                let _ = self.expect_name()?;
+                return Ok(Stmt::Gui { what: format!("ctl:{}", ctl), detail: vec![], line });
+            }
+            self.pos = multi_start;
+        }
+        let val = self.parse_expression()?;
+        self.consume_kw(&["to"])?;
+        let target = self.expect_ident()?;
+        Ok(Stmt::ListAdd { value: val, target, line })
+    }
+
+    fn at_stmt_end(&self) -> bool {
+        match &self.tok().tok {
+            Tok::Eof | Tok::Dedent | Tok::Indent => true,
+            Tok::Op(v) if v == ":" => true,
+            _ => self.tok().line != self.tokens[self.pos.saturating_sub(1)].line,
+        }
+    }
+
+    fn parse_remove(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["key"]) {
+            self.advance();
+            // consume STRING/NUMBER directly to avoid the "key from dict" read
+            let k = match self.tok().tok.clone() {
+                Tok::Str(s) => {
+                    self.advance();
+                    Expr::Str(s)
+                }
+                Tok::Int(i) => {
+                    self.advance();
+                    Expr::Int(i)
+                }
+                Tok::Float(f) => {
+                    self.advance();
+                    Expr::Float(f)
+                }
+                _ => self.parse_expression()?,
+            };
+            self.consume_kw(&["from"])?;
+            let dvar = self.expect_ident()?;
+            return Ok(Stmt::DictRemove { key: k, dict: dvar, line });
+        }
+        if self.match_kw(&["row"]) {
+            self.advance();
+            let idx = self.parse_expression()?;
+            self.consume_kw(&["from"])?;
+            let target = self.expect_ident()?;
+            return Ok(Stmt::ListRemove { value: None, index: Some(idx), target, line });
+        }
+        if self.match_kw(&["item"]) {
+            self.advance();
+            let v = self.parse_expression()?;
+            self.consume_kw(&["from"])?;
+            let target = self.expect_ident()?;
+            return Ok(Stmt::ListRemove { value: Some(v), index: None, target, line });
+        }
+        if self.match_kw(&["the", "menu", "item"]) {
+            for _ in 0..4 {
+                self.advance();
+            }
+            let _ = self.expect_name()?;
+            return Ok(Stmt::Gui { what: "removeMenuItem".into(), detail: vec![], line });
+        }
+        if self.match_kw(&["a", "tab", "called"]) {
+            for _ in 0..3 {
+                self.advance();
+            }
+            let _ = self.expect_ident()?;
+            self.consume_kw(&["from"])?;
+            let _ = self.expect_ident()?;
+            return Ok(Stmt::Gui { what: "removeTab".into(), detail: vec![], line });
+        }
+        // a string/number literal first (avoids the "key from dict" read)
+        let v = match self.tok().tok.clone() {
+            Tok::Str(_) | Tok::Int(_) | Tok::Float(_) => {
+                let t = self.advance();
+                let text = crate::lexer::tok_text(&t);
+                match t.tok {
+                    Tok::Str(_) => Expr::Str(text),
+                    Tok::Int(i) => Expr::Int(i),
+                    _ => Expr::Float(text.parse().unwrap_or(0.0)),
+                }
+            }
+            _ => self.parse_expression()?,
+        };
+        self.consume_kw(&["from"])?;
+        let target = self.expect_ident()?;
+        Ok(Stmt::ListRemove { value: Some(v), index: None, target, line })
+    }
+
+    fn parse_set(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        if self.match_kw(&["item"]) {
+            self.advance();
+            let idx = self.parse_expression()?;
+            self.consume_kw(&["in"])?;
+            let lst = self.expect_ident()?;
+            self.consume_kw(&["to"])?;
+            let val = self.parse_expression()?;
+            return Ok(Stmt::ListSetItem { list: lst, index: idx, value: val, line });
+        }
+        if matches!(self.tok().tok, Tok::Str(_) | Tok::Int(_) | Tok::Float(_)) {
+            let key = self.parse_expression()?;
+            self.consume_kw(&["in"])?;
+            let dvar = self.expect_ident()?;
+            self.consume_kw(&["to"])?;
+            let val = self.parse_expression()?;
+            return Ok(Stmt::DictSet { key, dict: dvar, value: val, line });
+        }
+        if self.match_kw(&["its"]) {
+            self.advance();
+            let prop = tok_text(self.tok());
+            self.advance();
+            if prop == "size" || prop == "position" {
+                self.consume_kw(&["to"])?;
+                let _w = self.parse_expression()?;
+                self.consume_kw(&["by"])?;
+                let _h = self.parse_expression()?;
+            } else {
+                self.consume_kw(&["to"])?;
+                let _ = self.parse_expression()?;
+            }
+            return Ok(Stmt::Gui { what: "setIts".into(), detail: vec![prop], line });
+        }
+        let name = self.expect_ident()?;
+        if self.match_kw(&["layout", "to"]) {
+            self.advance();
+            self.advance();
+            let _ = self.expect_ident()?;
+            return Ok(Stmt::Gui { what: "setLayout".into(), detail: vec![name], line });
+        }
+        let prop = tok_text(self.tok());
+        self.advance();
+        if matches!(prop.as_str(), "size" | "position") {
+            self.consume_kw(&["to"])?;
+            let _w = self.parse_expression()?;
+            self.consume_kw(&["by"])?;
+            let _h = self.parse_expression()?;
+            return Ok(Stmt::Gui { what: "setWinProp".into(), detail: vec![name, prop], line });
+        }
+        if matches!(prop.as_str(), "min" | "max") {
+            self.consume_kw(&["size", "to"])?;
+            let _w = self.parse_expression()?;
+            self.consume_kw(&["by"])?;
+            let _h = self.parse_expression()?;
+            return Ok(Stmt::Gui { what: "setWinProp".into(), detail: vec![name, prop], line });
+        }
+        if self.match_kw(&["field", "widths", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let _ = self.parse_expression()?;
+            return Ok(Stmt::Gui {
+                what: "setProp".into(),
+                detail: vec![name, "fieldwidths".into()],
+                line,
+            });
+        }
+        if word_is(self.tok(), "row") {
+            if let Tok::Int(_) = self.peek(1).tok {
+                self.advance();
+                let _row = self.parse_expression()?;
+                self.consume_kw(&["to"])?;
+                let _val = self.parse_expression()?;
+                return Ok(Stmt::Gui { what: "setRow".into(), detail: vec![name], line });
+            }
+        }
+        if word_is(self.tok(), "column") {
+            if let Tok::Str(_) = self.peek(1).tok {
+                self.advance();
+                let _ = self.parse_expression()?;
+                self.consume_kw(&["to"])?;
+                let _val = self.parse_expression()?;
+                return Ok(Stmt::Gui { what: "setColWidth".into(), detail: vec![name], line });
+            }
+        }
+        self.consume_kw(&["to"])?;
+        let _val = self.parse_expression()?;
+        if prop == "font" && word_is(self.tok(), "size") {
+            self.advance();
+            let _ = self.parse_expression()?;
+            while self.match_kw(&["bold"]) || self.match_kw(&["italic"]) {
+                self.advance();
+            }
+        }
+        Ok(Stmt::Gui { what: "setProp".into(), detail: vec![name, prop], line })
+    }
+
+    fn parse_db_change(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        let verb = tok_text(self.tok()).to_lowercase();
+        self.advance();
+        if verb == "change" {
+            self.consume_kw(&["the"])?;
+            let table = self.expect_ident()?;
+            if let Tok::Op(v) = &self.tok().tok {
+                if v == "." {
+                    self.advance();
+                }
+            }
+            let fld = self.expect_ident()?;
+            self.consume_kw(&["to"])?;
+            let val = self.parse_expression()?;
+            return Ok(Stmt::UpdateRecords {
+                table,
+                db: "__current_db__".into(),
+                sets: vec![(fld, val)],
+                where_: None,
+                line,
+            });
+        }
+        if verb == "delete" {
+            if self.match_kw(&["file"]) {
+                self.advance();
+                let path = self.parse_expression()?;
+                return Ok(Stmt::CallExprStmt {
+                    expr: Expr::Call {
+                        name: "deleteFile".into(),
+                        args: vec![path],
+                        kwargs: vec![],
+                        line,
+                    },
+                    line,
+                });
+            }
+            self.consume_kw(&["records"])?;
+            self.consume_kw(&["from"])?;
+            let table = self.expect_ident()?;
+            self.consume_kw(&["in"])?;
+            let db = self.expect_ident()?;
+            let mut where_ = None;
+            if self.match_kw(&["where"]) {
+                self.advance();
+                let col = self.expect_ident()?;
+                let op = tok_text(self.tok());
+                self.advance();
+                let val = self.parse_expression()?;
+                where_ = Some((col, op, val));
+            }
+            return Ok(Stmt::DeleteRecords { table, db, where_, line });
+        }
+        let mut all_records = false;
+        if self.match_kw(&["all"]) {
+            self.advance();
+            self.consume_kw(&["records"])?;
+            all_records = true;
+        }
+        if self.match_kw(&["in"]) {
+            self.advance();
+        }
+        let table = self.expect_ident()?;
+        self.consume_kw(&["in"])?;
+        let db = self.expect_ident()?;
+        self.expect_op(":")?;
+        let mut sets = Vec::new();
+        let mut where_ = None;
+        if matches!(self.tok().tok, Tok::Indent) {
+            self.advance();
+            while !matches!(self.tok().tok, Tok::Dedent | Tok::Eof) {
+                self.consume_kw(&["set"])?;
+                let field = self.expect_ident()?;
+                self.expect_op("=")?;
+                let val = self.parse_expression()?;
+                sets.push((field, val));
+                if self.match_kw(&["where"]) {
+                    self.advance();
+                    let col = self.expect_ident()?;
+                    let op = tok_text(self.tok());
+                    self.advance();
+                    let val = self.parse_expression()?;
+                    where_ = Some((col, op, val));
+                }
+            }
+            if matches!(self.tok().tok, Tok::Dedent) {
+                self.advance();
+            }
+        }
+        if !all_records && where_.is_none() {
+            return Err(self.err(
+                "'update' without a where condition would change every record",
+                "Add a where condition, or say 'update all records'",
+            ));
+        }
+        Ok(Stmt::UpdateRecords { table, db, sets, where_, line })
+    }
+
+    fn parse_from_import(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        let module = self.expect_ident()?;
+        self.consume_kw(&["import"])?;
+        if let Tok::Op(v) = &self.tok().tok {
+            if v == "*" {
+                self.advance();
+                return Ok(Stmt::FromImport { module, names: vec![], star: true, line });
+            }
+        }
+        let mut names = Vec::new();
+        loop {
+            let n = self.expect_ident()?;
+            let mut alias = None;
+            if self.match_kw(&["as"]) {
+                self.advance();
+                alias = Some(self.expect_ident()?);
+            }
+            names.push((n, alias));
+            if let Tok::Op(v) = &self.tok().tok {
+                if v == "," {
+                    self.advance();
+                    continue;
+                }
+            }
+            break;
+        }
+        Ok(Stmt::FromImport { module, names, star: false, line })
+    }
+}
