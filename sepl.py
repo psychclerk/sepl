@@ -6140,14 +6140,21 @@ class Interpreter:
 
     def _relayout_top(self, widget) -> None:
         try:
-            top = widget
-            while top.GetParent() is not None:
-                top = top.GetParent()
-                # nested panels (rows inside tab pages) cache their best
-                # size at creation; without invalidating, MSW keeps the
-                # stale zero/min size and the row never shows
-                top.InvalidateBestSize()
-            top.Layout()
+            chain = []
+            w = widget
+            while w is not None:
+                chain.append(w)
+                w = w.GetParent()
+            # nested panels (rows inside tab pages) cache their best size
+            # at creation; without invalidating, MSW keeps the stale
+            # zero/min size and the row never shows
+            for win in chain:
+                win.InvalidateBestSize()
+            # lay out every level explicitly, top down: Layout() only
+            # sizes this window's own sizer, it does not recursively
+            # re-layout children on all platforms
+            for win in reversed(chain):
+                win.Layout()
         except RuntimeError:
             pass
         except Exception:
