@@ -824,7 +824,7 @@ if guiAvailable:
     add a button called guiRowButton to guiRow
     add a label called guiRowLabel to guiRow
     set guiRowLabel caption to "in a row"
-    add a menu called guiMenu saying "&File"
+    add a menu called guiMenu saying "&File" on guiTestWindow
     add a menu item saying "&New" with shortcut "Ctrl+N" to guiMenu:
         say "new chosen"
     add a menu separator to guiMenu

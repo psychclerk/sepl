@@ -447,7 +447,7 @@ define a task called showFindReplace:
 
 # ---- menus ----
 
-add a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File" on editorWindow
 add a menu item saying "&New tab" with shortcut "Ctrl+N" to fileMenu:
     call actionNew()
 add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
@@ -463,7 +463,7 @@ add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     call actionExit()
 
-add a menu called editMenu saying "&Edit"
+add a menu called editMenu saying "&Edit" on editorWindow
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
     undo in currentEditor
 add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
@@ -481,7 +481,7 @@ add a menu separator to editMenu
 add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
     call showFindReplace()
 
-add a menu called runMenu saying "&Run"
+add a menu called runMenu saying "&Run" on editorWindow
 add a menu item saying "&Run" with shortcut "Alt+R" to runMenu:
     call actionRun()
 add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
@@ -489,7 +489,7 @@ add a menu item saying "Run with &JIT" with shortcut "Ctrl+J" to runMenu:
 add a menu item saying "Run &Silent" with shortcut "Alt+S" to runMenu:
     call actionRunSilent()
 
-add a menu called viewMenu saying "&View"
+add a menu called viewMenu saying "&View" on editorWindow
 add a menu item saying "&Light theme" to viewMenu:
     set currentEditor theme to "light"
 add a menu item saying "&Dark theme" to viewMenu:
@@ -515,7 +515,7 @@ add a menu item saying "&Plain text" to viewMenu:
 add a menu item saying "&Markdown highlighting" to viewMenu:
     set currentEditor language to "markdown"
 
-add a menu called helpMenu saying "&Help"
+add a menu called helpMenu saying "&Help" on editorWindow
 add a menu item saying "&About" to helpMenu:
     show an info saying "SEPL Editor Pro\n\nA multi-tab code editor written in SEPL itself.\nPowered by the SEPL GUI API."
 
