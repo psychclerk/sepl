@@ -123,6 +123,12 @@ Object.assign(S, {
           const idx = pages.indexOf(el);
           if (idx >= 0)
             nb.querySelectorAll(".sepl-tab")[idx].textContent = S.text(value);
+        } else if (kind === "layout" && el.classList.contains("sepl-layout-tab")) {
+          const pages = [...el.querySelectorAll(".sepl-tabpage")];
+          const active = el.querySelector(".sepl-tabpage.active");
+          const idx = Math.max(0, pages.indexOf(active));
+          const tabs = el.querySelectorAll(".sepl-tab");
+          if (tabs[idx]) tabs[idx].textContent = S.text(value);
         }
         break;
       }

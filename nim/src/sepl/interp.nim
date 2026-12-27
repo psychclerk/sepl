@@ -1243,10 +1243,12 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
                       "': the file does not exist", line)
     let dir = splitFile(target).dir
     when defined(windows):
-      # open a new console running the script (cmd /k keeps it open)
+      # open a new console running the script (cmd /k keeps it open);
+      # pass an argument list: quoting the whole /c string would escape
+      # the embedded quotes as \" which cmd.exe cannot parse
       discard startProcess("cmd.exe", dir,
-                           ["/c", "start \"\" cmd /k \"" &
-                            getAppFilename() & "\" \"" & target & "\""])
+                           ["/c", "start", "", "cmd", "/k",
+                            getAppFilename(), target])
     else:
       discard startProcess(getAppFilename(), dir, [target])
     return vkStr("")
@@ -1293,7 +1295,9 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
   of "openInBrowser":
     let url = toText(arg(0))
     when defined(windows):
-      discard startProcess("cmd.exe", "", ["/c", "start \"\" \"" & url & "\""])
+      # rundll32 avoids cmd.exe quoting problems with embedded quotes
+      discard startProcess("rundll32.exe", "",
+                           ["url.dll,FileProtocolHandler", url])
     elif defined(macosx):
       discard startProcess("open", "", [url])
     else:
@@ -1308,13 +1312,10 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
       raise seplError("Cannot run '" & toText(arg(0)) &
                       "': the file does not exist", line)
     let dir = splitFile(target).dir
-    when defined(windows):
-      discard startProcess("cmd.exe", dir,
-                           ["/c", "\"" & getAppFilename() & "\" \"" &
-                            target & "\" > NUL 2>&1"])
-    else:
-      discard startProcess(getAppFilename(), dir, [target],
-                           options = {poDaemon})
+    # CREATE_NO_WINDOW on Windows (like sepl.py's _launch_silent),
+    # a new session on POSIX
+    discard startProcess(getAppFilename(), dir, [target],
+                         options = {poDaemon})
     return vkStr("")
   of "randomInteger":
     let lo = int(arg(0).asFloat())
