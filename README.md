@@ -601,6 +601,8 @@ set mainWin position to 100 by 50      # move it (left, top)
 autofit the window mainWin             # resize to fit the contents
 maximize the window mainWin            # also: minimize the window, restore the window
 hide the window mainWin                # show it again with: show mainWin
+hide btnGo                             # widgets too (also: focus, destroy)
+set sb field widths to [200, -1]       # statusbar column widths
 show mainWin                            # windows start hidden
 run the event loop                      # keeps the app open
 
@@ -1000,6 +1002,15 @@ python sepl.py program.se          # run normally
 python sepl.py --jit program.se    # compile to Python first, then run
 python sepl.py --debug program.se  # show full Python tracebacks on errors
 python sepl.py --version           # print the version (or: python sepl.py -V)
+```
+
+The Nim build takes the same scripts:
+
+```
+sepl program.se                    # run normally (Windows GUI)
+sepl --version                     # print the version
+sepl --js program.se               # translate to JavaScript, see below
+sepl --web [port] program.se       # run natively, GUI in a browser, see below
 ```
 
 `--jit` translates the SEPL program into a real Python file

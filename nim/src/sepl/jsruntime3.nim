@@ -24,6 +24,9 @@ Object.assign(S, {
           const t = el.firstChild;
           if (t) t.textContent = S.text(value).replace(/&(.)/, "$1");
         }
+        else if (kind === "statusbar") {
+          if (el.children[0]) el.children[0].textContent = S.text(value);
+        }
         else if (el.__labelSpan) el.__labelSpan.textContent = S.text(value);
         else el.textContent = S.text(value);
         break;
@@ -50,6 +53,9 @@ Object.assign(S, {
           }
         }
         else if (kind === "radiobutton") el.checked = S.truth(value);
+        else if (kind === "date picker" || kind === "time picker" ||
+                 kind === "color picker" || kind === "font picker")
+          el.value = S.text(value);
         else if (kind === "slider" || kind === "spinner" || kind === "progressbar")
           el.value = S.toNum(value);
         else if (kind === "dropdown") {
@@ -96,12 +102,16 @@ Object.assign(S, {
         break;
       }
       case "enabled": {
-        el.disabled = !S.truth(value);
-        el.classList.toggle("disabled", !S.truth(value));
+        const v = (typeof value === "boolean") ? value :
+          (value === true || value === 1 || S.text(value) === "true");
+        el.disabled = !v;
+        el.classList.toggle("disabled", !v);
         break;
       }
       case "editable": {
-        el.readOnly = !S.truth(value);
+        const v = (typeof value === "boolean") ? value :
+          (value === true || value === 1 || S.text(value) === "true");
+        el.readOnly = !v;
         el.style.background = el.readOnly ? "#eee" : "";
         break;
       }

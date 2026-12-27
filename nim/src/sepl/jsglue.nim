@@ -230,6 +230,11 @@ Object.assign(S, {
         return S.scaleImage(a, extras[0], extras[1]);
       case "focusnav": return S.focusNav(a, extras[0]);
       case "cursor": return S.busyCursor(extras[0]);
+      case "hide": return S.hideControl(a);
+      case "showctl": return S.showControl(a);
+      case "focus": return S.focusControl(a);
+      case "destroy": return S.destroyControl(a);
+      case "winstate": return S.winState(a, b);
       default: {
         let k = kind;
         if (k === "radio button") k = "radiobutton";

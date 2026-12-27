@@ -1,7 +1,7 @@
 ## SEPL tree-walking interpreter — mirrors sepl.py's semantics.
 import std/[strutils, tables, sequtils, math, os, osproc, unicode, json,
             algorithm, times, sets, options, random]
-import value, ast
+import value, ast, sepl/parser
 when defined(windows):
   import sepl/gui
 else:
@@ -1224,6 +1224,58 @@ proc callStdlib*(interp: SeplInterpreter, name: string,
                             getAppFilename() & "\" \"" & target & "\""])
     else:
       discard startProcess(getAppFilename(), dir, [target])
+    return vkStr("")
+  of "runProgram", "runJIT":
+    # run another SEPL file in this process with a fresh interpreter,
+    # like sepl.py's execute_file(restore_cwd=True) / jit_execute_file
+    let target = absolutePath(toText(arg(0)))
+    if not fileExists(target):
+      raise seplError("Cannot run '" & toText(arg(0)) &
+                      "': the file does not exist", line)
+    let prevCwd = getCurrentDir()
+    try:
+      setCurrentDir(splitFile(target).dir)
+      let src = readFile(target)
+      let prog = parseProgram(src)
+      var child = SeplInterpreter()
+      child.scriptDir = splitFile(target).dir
+      child.stdoutFn = interp.stdoutFn
+      child.stdinFn = interp.stdinFn
+      for node in prog:
+        child.execute(node, child.globals)
+    finally:
+      try: setCurrentDir(prevCwd)
+      except CatchableError: discard
+    return vkStr("")
+  of "getEnvironment":
+    return vkStr(getEnv(toText(arg(0))))
+  of "listDirectory":
+    var path = toText(arg(0))
+    if path.len == 0: path = "."
+    var names: seq[string] = @[]
+    for kind, entry in walkDir(path):
+      names.add(entry.lastPathPart)
+    names.sort()
+    var items: seq[SeplValue] = @[]
+    for n in names: items.add(vkStr(n))
+    return newList(items)
+  of "lineAt":
+    # 1-based line number of the character at 0-based position pos
+    let s = toText(arg(0))
+    let pos = int(arg(1).asFloat())
+    let upto = clamp(pos, 0, s.len)
+    return vkInt(s[0 ..< upto].count('\n') + 1)
+  of "openInBrowser":
+    let url = toText(arg(0))
+    when defined(windows):
+      discard startProcess("cmd.exe", "", ["/c", "start \"\" \"" & url & "\""])
+    elif defined(macosx):
+      discard startProcess("open", "", [url])
+    else:
+      try:
+        discard startProcess("xdg-open", "", [url])
+      except CatchableError:
+        discard
     return vkStr("")
   of "runProgramSilent":
     let target = absolutePath(toText(arg(0)))

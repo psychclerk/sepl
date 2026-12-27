@@ -203,7 +203,6 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
     let v = interp.eval(s.value, env)
     case s.prop
     of "checked", "enabled":
-      # named menu items (no widget with that name)
       var miName = ctl
       if not gui.isMenuItem(miName):
         try:
@@ -214,9 +213,11 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
         if not gui.setMenuItemProp(miName, s.prop, truthy(v)):
           raise seplError("Menu item '" & miName & "' not found", node.line)
         return true
+      # widget level: checkboxes accept checked, every widget accepts enabled
+      if gui.setWidgetFlag(ctl, s.prop, truthy(v)):
+        return true
       raise seplError("Control '" & s.control &
-                      "' is not a menu item (checked/enabled only work on " &
-                      "named menu items)", node.line)
+                      "' does not support '" & s.prop & "'", node.line)
     of "width", "height":
       if not gui.setControlProp(ctl, s.prop, "", valToInt(v)):
         if not gui.setLayoutProp(ctl, s.prop, valToInt(v)):
@@ -300,6 +301,15 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
         width = valToInt(interp.eval(g.extra[0], env))
       if not gui.addListColumn(resolveCtl(interp, env, g.b), g.a, width):
         raise seplError("Control '" & g.b & "' is not a list view", node.line)
+    of "statusbarwidths":
+      let v = interp.eval(g.extra[0], env)
+      if v.kind != vkList:
+        raise seplError("'field widths' needs a list", node.line)
+      var widths: seq[int] = @[]
+      for item in v.l[]:
+        widths.add(valToInt(item))
+      if not gui.setStatusbarWidths(resolveCtl(interp, env, g.a), widths):
+        raise seplError("Control '" & g.a & "' is not a statusbar", node.line)
     of "colwidth":
       let lbl = g.b
       let lblFixed = if lbl.len >= 2 and lbl[0] == '"' and lbl[^1] == '"':
@@ -330,9 +340,23 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
       else:
         if not gui.createControl("separator", "", g.a, "", 0):
           raise seplError("Cannot add a separator to '" & g.a & "'", node.line)
+    of "hide":
+      if not gui.hideControl(resolveCtl(interp, env, g.a)):
+        raise seplError("Nothing called '" & g.a & "' to hide", node.line)
+    of "focus":
+      if not gui.focusControl(resolveCtl(interp, env, g.a)):
+        raise seplError("Nothing called '" & g.a & "' to focus", node.line)
+    of "destroy":
+      if not gui.destroyControl(resolveCtl(interp, env, g.a)):
+        raise seplError("Nothing called '" & g.a & "' to destroy", node.line)
+    of "winstate":
+      if not gui.applyWindowState(resolveCtl(interp, env, g.a), g.b):
+        raise seplError("No window called '" & g.a & "'", node.line)
     of "button", "label", "heading", "textbox", "textarea",
        "checkbox", "dropdown", "listbox", "slider", "spinner", "progressbar",
        "listview", "tree", "codeeditor", "markdownviewer", "webview", "image",
+       "radio button", "date picker", "time picker", "font picker",
+       "color picker", "three state checkbox",
        "statusbar", "toolbar":
       # control add: a=name, b=target, c=align, extra=[caption, icon...]
       # names and targets may be variables holding the actual name
@@ -379,6 +403,21 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
   if node of BindStmt:
     let s = BindStmt(node)
     gui.addHandler(resolveCtl(interp, env, s.widget), s.event, s.body)
+    return true
+
+  if node of TimerStmt:
+    let s = TimerStmt(node)
+    if s.tkind == "stop":
+      if not gui.stopTimer(s.name):
+        raise seplError("No timer called '" & s.name & "'", node.line)
+      return true
+    let scale = case s.unit
+      of "millisecond", "milliseconds": 1
+      of "minute", "minutes": 60000
+      else: 1000
+    let ms = int(valToInt(interp.eval(s.duration, env)) * scale)
+    if not gui.timerStart(ms, s.name, s.tkind == "every", s.body):
+      raise seplError("Timers need a window and the event loop", node.line)
     return true
 
   if node of RunEventLoopStmt:

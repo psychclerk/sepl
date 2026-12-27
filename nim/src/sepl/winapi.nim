@@ -23,6 +23,7 @@ type
   COLORREF* = int32  # 0x00bbggrr
   LPCVOID* = pointer
   LPVOID* = pointer
+  UINT_PTR* = int
   FARPROC* = pointer
   HTREEITEM* = distinct int
   HANDLE* = int
@@ -224,6 +225,7 @@ const
   CB_RESETCONTENT* = 0x014B
   CB_GETLBTEXT* = 0x0148
   CB_GETLBTEXTLEN* = 0x0149
+  CB_SELECTSTRING* = 0x014D
   CBN_SELCHANGE* = 1
   LB_ADDSTRING* = 0x0180
   LB_INSERTSTRING* = 0x0181
@@ -1188,3 +1190,51 @@ when not defined(windows):
   proc GlobalAlloc*(flags: UINT, bytes: int): HANDLE = default(HANDLE)
   proc GlobalLock*(mem: HANDLE): LPVOID = default(LPVOID)
   proc GlobalUnlock*(mem: HANDLE): WINBOOL = default(WINBOOL)
+
+const
+  BST_UNCHECKED* = 0
+  BST_INDETERMINATE* = 2
+  SW_MAXIMIZE* = 3
+  SW_MINIMIZE* = 6
+  SW_RESTORE* = 9
+  TTM_ADDTOOLW* = WM_USER + 50
+  TTF_SUBCLASS* = 0x0010
+  TOOLTIPS_CLASSW* = "tooltips_class32"
+  ICC_DATE_CLASSES* = 0x00000100
+  DTM_GETSYSTEMTIME* = 0x1001
+  DTM_SETSYSTEMTIME* = 0x1002
+  GDT_VALID* = 0
+  DTS_TIMEFORMAT* = 0x0009
+  TVN_ITEMEXPANDEDW* = TVN_FIRST - 6
+  TVN_EXPANDED* = 2
+  TVN_COLLAPSED* = 1
+
+type
+  SYSTEMTIME* = object
+    wYear*: int16
+    wMonth*: int16
+    wDayOfWeek*: int16
+    wDay*: int16
+    wHour*: int16
+    wMinute*: int16
+    wSecond*: int16
+    wMilliseconds*: int16
+
+  TOOLINFOW* = object
+    cbSize*: UINT
+    uFlags*: UINT
+    hwnd*: HWND
+    uId*: UINT_PTR
+    rect*: RECT
+    hinst*: HINSTANCE
+    lpszText*: ptr uint16
+    lParam*: LPVOID
+
+
+const
+  BS_AUTORADIOBUTTON* = 0x0009
+  BS_AUTO3STATE* = 0x0006
+  DATETIMEPICK_CLASSW* = "SysDateTimePick32"
+
+
+const TTS_ALWAYSTIP* = 0x0001

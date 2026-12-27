@@ -270,11 +270,12 @@ proc removeTab*(tabLayoutName, pageName: string): bool =
 # ---------- controls ----------
 proc createControl*(kind, name, target, caption: string, fields: int): bool =
   if not gWebNames.hasKey(target): return false
-  gWebNames[name] = kind
+  let k = if kind == "listbox": "list" else: kind
+  gWebNames[name] = k
   var extras: seq[JsonNode] = @[]
   if caption.len > 0:
     extras.add(%caption)
-  opGui(kind, name, target, "", extras)
+  opGui(k, name, target, "", extras)
   true
 
 proc setControlProp*(name, prop, s: string, num: int): bool =
@@ -284,7 +285,8 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
     return false
   if prop == "items":
     return false
-  opGui("ctlprop", name, prop, s)
+  let val = if s.len == 0 and num != 0: $num else: s
+  opGui("ctlprop", name, prop, val)
   true
 
 proc addControlItems*(name: string, items: seq[string]): bool =
@@ -582,3 +584,55 @@ proc webRunEventLoop*(winName: string) =
 
 proc webQuitLoop*() =
   gQuit = true
+
+proc setWidgetFlag*(name, prop: string, on: bool): bool =
+  if not gWebNames.hasKey(name): return false
+  var extras: seq[JsonNode] = @[%on]
+  opGui("ctlprop", name, prop, "", extras)
+  true
+
+proc setStatusbarWidths*(name: string, widths: seq[int]): bool =
+  if not gWebNames.hasKey(name): return false
+  var arr = newJArray()
+  for w in widths: arr.add(%w)
+  opGui("statusbarwidths", name, "", "", @[arr])
+  true
+
+proc hideOrShow*(name: string, show: bool): bool =
+  if not gWebNames.hasKey(name): return false
+  opSimple(if show: "showctl" else: "hide", name)
+  true
+
+proc focusControl*(name: string): bool =
+  if not gWebNames.hasKey(name): return false
+  opSimple("focus", name)
+  true
+
+proc destroyControl*(name: string): bool =
+  if not gWebNames.hasKey(name): return false
+  discard webCloseWindow(name)
+  true
+
+proc windowState*(name, state: string): bool =
+  if not (gWebNames.hasKey(name) and gWebNames[name] == "window"): return false
+  opGui("winstate", name, state, "")
+  true
+
+proc timerStart*(ms: int, name: string, repeat: bool, body: NodeBody): bool =
+  ## timers run in the browser: the page schedules them and calls the
+  ## handler id back, so the body still executes on the server
+  var handlerId = nextId()
+  gWebHandlers["h" & $handlerId] = body
+  gWebHandlerLabels["h" & $handlerId] = if name.len > 0: name else: "timer"
+  var extras: seq[JsonNode] = @[%ms, %repeat]
+  opGui("timer", name, if repeat: "every" else: "after", "", extras,
+        handlerId)
+  true
+
+proc stopTimer*(name: string): bool =
+  opSimple("stoptimer", name)
+  true
+
+proc webWire*(widget, event: string) =
+  ## tell the browser to forward this widget/event pair to the server
+  opSimple("wire", widget, @[%event])
