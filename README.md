@@ -1099,6 +1099,13 @@ What this means:
   the browser page renders them on top of the DOM, and reports clicks, edits and other events back.
 - `text in X`, `value in X` and friends round-trip to the browser, so
   handlers can read exactly what the user sees.
+- File and folder dialogs use the browser's own pickers: **Open** shows the
+  file picker — if a file of that name exists next to the program it opens
+  that, otherwise the picked file is uploaded and kept under
+  `sepl-uploads/`; **Save** (Chromium) uses the browser's save picker and
+  the program writes the picked name next to the program. `ask`/message
+  boxes use the browser's `prompt`/`confirm` and dialogs; the color picker
+  uses the browser's color input.
 - Files, databases and `runProgram` operate on the machine running sepl,
   not the browser — the browser never touches the disk.
 - The server binds to `127.0.0.1` only and serves a single client; it is
