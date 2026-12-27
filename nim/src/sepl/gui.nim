@@ -1,6 +1,7 @@
 ## SEPL GUI engine: a Win32 backend mirroring the Python (wx) semantics.
 import winapi
 import sepl/ast
+import sepl/webgui
 import std/[tables, strutils, os, unicode, sequtils]
 
 type NodeBody* = seq[Node]
@@ -540,7 +541,9 @@ proc currentOrMainWin*(): WinInfo =
     return v
   nil
 
-proc gCurrentWindowName*(): string = gCurrentWindow
+proc gCurrentWindowName*(): string =
+  if webgui.webGuiActive(): return webgui.webCurrentWindowName()
+  gCurrentWindow
 
 proc addHandler*(widget, event: string, body: NodeBody) =
   let key = handlerKey(widget.toLowerAscii(), event.toLowerAscii())
@@ -946,6 +949,9 @@ proc ensureClasses() =
 
 # ---------------------------------------------------------------- window creation
 proc createWindow*(name: string) =
+  if webgui.webGuiActive():
+    webgui.createWindow(name)
+    return
   ensureClasses()
   let inst = GetModuleHandleW(nil)
   let h = CreateWindowExW(DWORD(0), newWideCString("SEPLFRAME"),
@@ -972,6 +978,7 @@ proc createWindow*(name: string) =
   win.root = root
 
 proc showWindowSafe*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.showWindowSafe(name)
   let win = findWindowInfo(name)
   if win == nil: return false
   discard ShowWindow(win.hwnd, SW_SHOW)
@@ -980,6 +987,7 @@ proc showWindowSafe*(name: string): bool =
   true
 
 proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
+  if webgui.webGuiActive(): return webgui.setWindowProp(name, prop, s, a, b)
   let win = findWindowInfo(name)
   if win == nil: return false
   case prop
@@ -1010,6 +1018,7 @@ proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
   true
 
 proc setLayoutProp*(name, prop: string, num: int): bool =
+  if webgui.webGuiActive(): return webgui.setLayoutProp(name, prop, num)
   if not gLayouts.hasKey(name): return false
   let lay = gLayouts[name]
   if lay.kind == "tab": return false
@@ -1024,6 +1033,9 @@ proc setLayoutProp*(name, prop: string, num: int): bool =
   true
 
 proc centerWindow*(name: string) =
+  if webgui.webGuiActive():
+    webgui.centerWindow(name)
+    return
   let win = findWindowInfo(name)
   if win == nil: return
   var r: RECT
@@ -1037,6 +1049,9 @@ proc centerWindow*(name: string) =
                        SWP_NOSIZE or SWP_NOZORDER)
 
 proc autofitWindow*(name: string) =
+  if webgui.webGuiActive():
+    webgui.autofitWindow(name)
+    return
   ## resize the window to fit its content (approximate min layout size)
   let win = findWindowInfo(name)
   if win == nil or win.root == nil: return
@@ -1094,12 +1109,14 @@ proc autofitWindow*(name: string) =
   reflowWindow(win)
 
 proc closeWindow*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.webCloseWindow(name)
   let win = findWindowInfo(name)
   if win == nil: return false
   discard PostMessageW(win.hwnd, WM_CLOSE, 0, 0)
   true
 
 proc setWindowLayoutRoot*(winName, layoutName: string): bool =
+  if webgui.webGuiActive(): return webgui.setWindowLayoutRoot(winName, layoutName)
   let win = findWindowInfo(winName)
   if win == nil or not gLayouts.hasKey(layoutName): return false
   win.root = gLayouts[layoutName]
@@ -1117,6 +1134,7 @@ proc findTargetLayout*(target: string): Layout =
   nil
 
 proc createLayout*(kind, name, parent: string): bool =
+  if webgui.webGuiActive(): return webgui.createLayout(kind, name, parent)
   ## kind: vertical/horizontal/grid/scrollable/tab ; parent: layout or window
   ensureClasses()
   let inst = GetModuleHandleW(nil)
@@ -1230,6 +1248,7 @@ proc joinTarget*(target: string, w: Widget, expand: bool): bool =
   true
 
 proc createControl*(kind, name, target, caption: string, fields: int): bool =
+  if webgui.webGuiActive(): return webgui.createControl(kind, name, target, caption, fields)
   ## kind: button/label/textbox/textarea/checkbox/dropdown/listbox/slider/
   ##       spinner/progressbar/listview/tree/codeeditor/markdownviewer/
   ##       webview/image/separator/heading
@@ -1443,6 +1462,7 @@ proc recreateEditWithAlign(w: Widget) =
     subclassEdit(nh)
 
 proc setControlProp*(name, prop, s: string, num: int): bool =
+  if webgui.webGuiActive(): return webgui.setControlProp(name, prop, s, num)
   let w = findWidget(name)
   if w == nil: return false
   when defined(SEPLDBG):
@@ -1558,6 +1578,7 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
   true
 
 proc addControlItems*(name: string, items: seq[string]): bool =
+  if webgui.webGuiActive(): return webgui.addControlItems(name, items)
   let w = findWidget(name)
   if w == nil: return false
   case w.kind
@@ -1649,6 +1670,7 @@ proc loadBitmapFromFile*(path: string): HANDLE =
   hb
 
 proc setImage*(name, path: string): bool =
+  if webgui.webGuiActive(): return webgui.setImage(name, path)
   let w = findWidget(name)
   if w == nil or w.kind != "image": return false
   let hb = loadBitmapFromFile(path)
@@ -1751,6 +1773,9 @@ proc readCaretColumn*(name: string): int =
   int(LOWORD(pos)) - int(lineStart) + 1
 
 proc gotoLine*(name: string, lineNo: int) =
+  if webgui.webGuiActive():
+    webgui.gotoLine(name, lineNo)
+    return
   let w = findWidget(name)
   if w == nil: return
   let idx = SendMessageW(w.hwnd, EM_LINEINDEX, WPARAM(lineNo - 1), 0)
@@ -1759,12 +1784,16 @@ proc gotoLine*(name: string, lineNo: int) =
   discard SetFocus(w.hwnd)
 
 proc selectRange*(name: string, a, b: int) =
+  if webgui.webGuiActive():
+    webgui.selectRange(name, a, b)
+    return
   let w = findWidget(name)
   if w == nil: return
   discard SendMessageW(w.hwnd, EM_SETSEL, WPARAM(a - 1), LPARAM(b))
   discard SendMessageW(w.hwnd, EM_SCROLLCARET, 0, 0)
 
 proc editorOp*(name, op: string): bool =
+  if webgui.webGuiActive(): return webgui.editorOp(name, op)
   let w = findWidget(name)
   if w == nil: return false
   case op
@@ -1795,6 +1824,7 @@ proc setModified*(name: string, flag: bool) =
 
 # ---------------------------------------------------------------- tabs
 proc addTab*(tabLayoutName, pageName, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addTab(tabLayoutName, pageName, label)
   ## a tab page: a panel parented to the tab control, hidden until selected
   ensureClasses()
   if not gLayouts.hasKey(tabLayoutName): return false
@@ -1828,6 +1858,7 @@ proc addTab*(tabLayoutName, pageName, label: string): bool =
   true
 
 proc removeTab*(tabLayoutName, pageName: string): bool =
+  if webgui.webGuiActive(): return webgui.removeTab(tabLayoutName, pageName)
   if not gLayouts.hasKey(tabLayoutName): return false
   let lay = gLayouts[tabLayoutName]
   let nb = gWidgets.getOrDefault(tabLayoutName)
@@ -1846,6 +1877,7 @@ proc removeTab*(tabLayoutName, pageName: string): bool =
 
 # ---------------------------------------------------------------- statusbar
 proc addStatusbar*(winName, name: string, fields: int): bool =
+  if webgui.webGuiActive(): return webgui.addStatusbar(winName, name, fields)
   let win = findWindowInfo(winName)
   if win == nil: return false
   ensureClasses()
@@ -1862,6 +1894,7 @@ proc addStatusbar*(winName, name: string, fields: int): bool =
   true
 
 proc setStatusText*(name, text: string, field: int): bool =
+  if webgui.webGuiActive(): return webgui.setStatusText(name, text, field)
   let w = findWidget(name)
   if w == nil or w.kind != "statusbar": return false
   let f = if field > 0: field - 1 else: 0
@@ -1937,6 +1970,7 @@ proc ensureMenuBar(win: WinInfo): HMENU =
   win.menuBar
 
 proc addMenu*(winName, menuName, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addMenu(winName, menuName, label)
   let win = findWindowInfo(winName)
   if win == nil: return false
   let mb = ensureMenuBar(win)
@@ -1965,6 +1999,7 @@ proc addMenuItem*(menuName, label, shortcut: string): bool =
 
 proc addMenuItemEx*(menuName, name, label, shortcut: string,
                     checkable: bool, body: NodeBody): bool =
+  if webgui.webGuiActive(): return webgui.addMenuItemEx(menuName, name, label, shortcut, checkable, body)
   ## add a menu item with an optional SEPL name and check mark; the name
   ## makes it addressable for `set X checked/enabled to` and `value in X`
   if not gMenus.hasKey(menuName): return false
@@ -1980,11 +2015,13 @@ proc addMenuItemEx*(menuName, name, label, shortcut: string,
   true
 
 proc addMenuSeparator*(menuName: string): bool =
+  if webgui.webGuiActive(): return webgui.addMenuSeparator(menuName)
   if not gMenus.hasKey(menuName): return false
   discard AppendMenuW(gMenus[menuName], UINT(MF_SEPARATOR), 0, nil)
   true
 
 proc clearMenuItems*(menuName: string): bool =
+  if webgui.webGuiActive(): return webgui.clearMenuItems(menuName)
   ## remove every item from a menu (`clear the menu M`) and forget the
   ## named menu items that lived in it, as the Python runtime does
   if not gMenus.hasKey(menuName): return false
@@ -2008,6 +2045,7 @@ proc clearMenuItems*(menuName: string): bool =
   true
 
 proc addSubmenu*(menuName, subName, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addSubmenu(menuName, subName, label)
   if not gMenus.hasKey(menuName): return false
   let popup = CreatePopupMenu()
   discard AppendMenuW(gMenus[menuName], UINT(MF_POPUP), UINT(int(popup)),
@@ -2024,9 +2062,12 @@ proc addMenuItemHandler*(menuName, label, shortcut: string,
   gMenuHandlers[id] = body
   true
 
-proc isMenuItem*(name: string): bool = gMenuItemIds.hasKey(name)
+proc isMenuItem*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.isMenuItem(name)
+  gMenuItemIds.hasKey(name)
 
 proc setMenuItemProp*(name, prop: string, on: bool): bool =
+  if webgui.webGuiActive(): return webgui.setMenuItemProp(name, prop, on)
   ## check/uncheck or enable/disable a named menu item
   if not gMenuItemIds.hasKey(name): return false
   let id = UINT(gMenuItemIds[name])
@@ -2044,6 +2085,7 @@ proc setMenuItemProp*(name, prop: string, on: bool): bool =
   true
 
 proc menuItemChecked*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.menuItemChecked(name)
   if not gMenuItemIds.hasKey(name): return false
   let id = UINT(gMenuItemIds[name])
   let state = GetMenuState(gMenuItemMenu[name], id, UINT(MF_BYCOMMAND))
@@ -2066,10 +2108,13 @@ proc dispatchMenuCommand*(id: int): bool =
     return true
   false
 
-proc menuLabelText*(): string = gLastMenuText
+proc menuLabelText*(): string =
+  if webgui.webGuiActive(): return webgui.controlMenuLabelText()
+  gLastMenuText
 
 # ---------------------------------------------------------------- toolbar
 proc addToolbar*(winName, name: string): bool =
+  if webgui.webGuiActive(): return webgui.addToolbar(winName, name)
   let win = findWindowInfo(winName)
   if win == nil: return false
   ensureClasses()
@@ -2087,6 +2132,7 @@ proc addToolbar*(winName, name: string): bool =
   true
 
 proc addTool*(tbName, name, label, shortcut: string, body: NodeBody): bool =
+  if webgui.webGuiActive(): return webgui.addTool(tbName, name, label, shortcut, body)
   if not gToolbars.hasKey(tbName): return false
   let tb = gToolbars[tbName]
   let id = nextId()
@@ -2116,6 +2162,7 @@ proc addTool*(tbName, name, label, shortcut: string, body: NodeBody): bool =
 proc toolbars*(): Table[string, HWND] = gToolbars
 
 proc addToolbarSeparator*(tbName: string): bool =
+  if webgui.webGuiActive(): return webgui.addToolbarSeparator(tbName)
   if not gToolbars.hasKey(tbName): return false
   let tb = gToolbars[tbName]
   var btn: TBBUTTON
@@ -2302,6 +2349,7 @@ proc inputDialog*(prompt, title: string, kind: string,
     ModalResult(ok: false, text: "")
 
 proc msgBox*(text, kind: string): string =
+  if webgui.webGuiActive(): return webgui.msgBox(text, kind)
   var flags: UINT = UINT(MB_OK or MB_ICONINFORMATION)
   case kind
   of "warning": flags = UINT(MB_OK or MB_ICONWARNING)
@@ -2384,6 +2432,9 @@ proc pump*(): bool =
 
 proc runEventLoop*(winName: string) =
   ## show the window and run the message loop until it is closed
+  if webgui.webGuiActive():
+    webgui.webRunEventLoop(winName)
+    return
   var name = winName
   if name.len == 0:
     let cur = currentOrMainWin()
@@ -2404,6 +2455,9 @@ proc runEventLoop*(winName: string) =
   gEvLoopHWND = HWND(0)
 
 proc quitLoop*() =
+  if webgui.webGuiActive():
+    webgui.webQuitLoop()
+    return
   PostQuitMessage(0)
 
 
@@ -2415,6 +2469,7 @@ var gBranchTree: Table[string, string]  # branch name -> tree name
 proc addTreeLeaf*(treeName, parentName, label: string): bool
 
 proc addTreeLeafAt*(target, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addTreeLeafAt(target, label)
   ## target is a branch name (leaf under it) or a tree name (leaf at root)
   var treeName = target
   var parentName = ""
@@ -2424,6 +2479,7 @@ proc addTreeLeafAt*(target, label: string): bool =
   addTreeLeaf(treeName, parentName, label)
 
 proc addTreeBranch*(treeName, branchName, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addTreeBranch(treeName, branchName, label)
   let w = findWidget(treeName)
   if w == nil or w.kind != "tree": return false
   var it: TVITEMW
@@ -2441,6 +2497,7 @@ proc addTreeBranch*(treeName, branchName, label: string): bool =
   true
 
 proc addTreeLeaf*(treeName, parentName, label: string): bool =
+  if webgui.webGuiActive(): return webgui.addTreeLeaf(treeName, parentName, label)
   let w = findWidget(treeName)
   if w == nil or w.kind != "tree": return false
   var it: TVITEMW
@@ -2457,6 +2514,7 @@ proc addTreeLeaf*(treeName, parentName, label: string): bool =
   true
 
 proc addListColumn*(name, label: string, width: int): bool =
+  if webgui.webGuiActive(): return webgui.addListColumn(name, label, width)
   let w = findWidget(name)
   when defined(SEPLDBG):
     echo "addListColumn name=", name, " found=", w != nil,
@@ -2479,6 +2537,7 @@ proc addListColumn*(name, label: string, width: int): bool =
   true
 
 proc addListRow*(name: string, values: seq[string]): bool =
+  if webgui.webGuiActive(): return webgui.addListRow(name, values)
   let w = findWidget(name)
   if w == nil or w.kind != "listview": return false
   var lv: LVITEMW
@@ -2500,6 +2559,7 @@ proc addListRow*(name: string, values: seq[string]): bool =
   true
 
 proc setListColumnWidth*(name, label: string, width: int): bool =
+  if webgui.webGuiActive(): return webgui.setListColumnWidth(name, label, width)
   let w = findWidget(name)
   if w == nil or w.kind != "listview": return false
   for i, c in w.columns:
@@ -2510,6 +2570,7 @@ proc setListColumnWidth*(name, label: string, width: int): bool =
   false
 
 proc setWidgetFont*(name, fontName: string, size: int, bold, italic: bool): bool =
+  if webgui.webGuiActive(): return webgui.setWidgetFont(name, fontName, size, bold, italic)
   let w = findWidget(name)
   if w == nil: return false
   applyFont(w, fontName, size, bold, italic)
@@ -2538,9 +2599,17 @@ type
     i*: int64
     b*: bool
 
-proc readControlText*(name: string): string = readText(name)
+proc readControlText*(name: string): string =
+  if webgui.webGuiActive(): return webgui.readControlText(name)
+  readText(name)
 
 proc readControlValueAny*(name: string): GuiVal =
+  if webgui.webGuiActive():
+    let (k, sv, iv, bv) = webgui.webReadValue(name)
+    case k
+    of "bool": return GuiVal(kind: guiValueBool, b: bv)
+    of "int": return GuiVal(kind: guiValueInt, i: int64(iv))
+    else: return GuiVal(kind: guiValueStr, s: sv)
   let w = findWidget(name)
   if w == nil: return GuiVal(kind: guiValueStr, s: "")
   case w.kind
@@ -2553,14 +2622,19 @@ proc readControlValueAny*(name: string): GuiVal =
   else:
     GuiVal(kind: guiValueStr, s: hwndText(w.hwnd))
 
-proc readControlSelection*(name: string): string = readSelection(name)
+proc readControlSelection*(name: string): string =
+  if webgui.webGuiActive(): return webgui.readControlSelection(name)
+  readSelection(name)
 
 proc readControlCaret*(name: string, part: string = "line"): int =
+  if webgui.webGuiActive(): return webgui.readControlCaret(name, part)
   if part == "column":
     return readCaretColumn(name)
   readCaretLine(name)
 
-proc controlMessageBox*(text, kind: string): string = msgBox(text, kind)
+proc controlMessageBox*(text, kind: string): string =
+  if webgui.webGuiActive(): return webgui.controlMessageBox(text, kind)
+  msgBox(text, kind)
 
 proc controlInputDialog*(prompt, kind: string,
                          choices: seq[string]): ModalResult =
@@ -2568,7 +2642,64 @@ proc controlInputDialog*(prompt, kind: string,
   if kind == "long text": k = "longtext"
   inputDialog(prompt, "SEPL", k, choices)
 
-proc controlFileDialog*(save: bool): string = fileDialog(save)
-proc controlFolderDialog*(): string = folderDialog()
-proc controlColorDialog*(): string = colorDialog()
-proc controlMenuLabelText*(): string = menuLabelText()
+proc controlFileDialog*(save: bool): string =
+  if webgui.webGuiActive(): return webgui.controlFileDialog(save)
+  fileDialog(save)
+proc controlFolderDialog*(): string =
+  if webgui.webGuiActive(): return webgui.controlFolderDialog()
+  folderDialog()
+proc controlColorDialog*(): string =
+  if webgui.webGuiActive(): return webgui.controlColorDialog()
+  colorDialog()
+proc controlMenuLabelText*(): string =
+  if webgui.webGuiActive(): return webgui.controlMenuLabelText()
+  menuLabelText()
+
+
+# ---------------------------------------------------------------- web bridge
+
+proc webActive*(): bool = webgui.webGuiActive()
+
+proc nameKnown*(name: string): bool =
+  ## does any GUI object (control, window, layout, menu item, toolbar) use
+  ## this name — in either backend
+  if webgui.webGuiActive(): return webgui.webNameExists(name)
+  findWidget(name) != nil or findWindowInfo(name) != nil or
+  gLayouts.hasKey(name)
+
+proc isToolbarName*(name: string): bool =
+  if webgui.webGuiActive(): return webgui.webIsToolbar(name)
+  gToolbars.hasKey(name)
+
+proc requestCancelClose*() =
+  if webgui.webGuiActive():
+    webgui.requestCancelClose()
+  else:
+    gCancelCloseFlag = true
+
+proc setClipboard*(text: string) =
+  ## copy text to the system clipboard (Win32) or the browser (web mode)
+  if webgui.webGuiActive():
+    webgui.setClipboard(text)
+    return
+  when defined(windows):
+    discard OpenClipboard(HWND(0))
+    discard EmptyClipboard()
+    let wide = newWideCString(text)
+    let bytes = (wide.len + 1) * 2
+    let h = GlobalAlloc(GMEM_MOVEABLE, UINT(bytes))
+    if h != HANDLE(0):
+      let p = GlobalLock(h)
+      if p != nil:
+        copyMem(p, unsafeAddr wide[0], bytes)
+        discard GlobalUnlock(h)
+        discard SetClipboardData(CF_UNICODETEXT, h)
+    discard CloseClipboard()
+
+proc bindWebBridge*() =
+  ## give the web backend the callbacks it needs into the interpreter
+  if webgui.webRunNodeBody != nil: return
+  webgui.webRunNodeBody = proc(body: NodeBody) =
+    if seplRunBody != nil: seplRunBody(body)
+  webgui.webFireWidgetEvent = proc(widget, event: string) =
+    fireHandlers(handlerKey(widget.toLowerAscii(), event.toLowerAscii()))
