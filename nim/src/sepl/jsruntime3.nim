@@ -75,7 +75,8 @@ Object.assign(S, {
                                 control + "'");
           S.selectLvRow(control, el.__rows[row]);
         }
-        else if (kind === "tab") {
+        else if (kind === "tab" ||
+                 (kind === "layout" && el.classList.contains("sepl-layout-tab"))) {
           const pages = [...el.querySelectorAll(".sepl-tabpage")];
           const idx = S.toNum(value) - 1;
           if (idx < 0 || idx >= pages.length)
