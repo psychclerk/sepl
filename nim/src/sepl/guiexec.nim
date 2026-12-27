@@ -34,6 +34,7 @@ proc guiEnsureBound(interp: SeplInterpreter,
   gGuiInterpRef = interp
   if gui.seplRunBody == nil:
     gui.seplRunBody = guiRunBody
+  gui.bindWebBridge()
 
 proc evalStr(interp: SeplInterpreter, n: Node,
              env: var OrderedTable[string, SeplValue]): string =
@@ -152,7 +153,12 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
     return true
 
   if node of CancelCloseStmt:
-    gui.gCancelCloseFlag = true
+    gui.requestCancelClose()
+    return true
+
+  if node of CopyToClipboardStmt:
+    let c = CopyToClipboardStmt(node)
+    gui.setClipboard(toText(interp.eval(c.value, env)))
     return true
 
   if node of RemoveTabStmt:
@@ -319,7 +325,7 @@ proc execGuiStmt(interp: SeplInterpreter, node: Node,
         raise seplError("Control '" & g.b & "' is not a tree or branch",
                         node.line)
     of "separator":
-      if gui.toolbars().hasKey(g.a):
+      if gui.isToolbarName(g.a):
         discard gui.addToolbarSeparator(g.a)
       else:
         if not gui.createControl("separator", "", g.a, "", 0):

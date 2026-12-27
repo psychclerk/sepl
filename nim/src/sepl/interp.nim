@@ -4,6 +4,8 @@ import std/[strutils, tables, sequtils, math, os, osproc, unicode, json,
 import value, ast
 when defined(windows):
   import sepl/gui
+else:
+  import sepl/gui as gui
 
 type
   SeplError* = object of CatchableError
@@ -470,35 +472,41 @@ proc eval(interp: SeplInterpreter, node: Node,
     else:
       raise seplError("Unknown conversion type '" & c.ttype & "'", node.line)
   if node of ReadControlText:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("GUI elements need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       var cname = ReadControlText(node).control
-      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+      if not gui.nameKnown(cname):
         try:
           let rv = interp.lookupVar(cname, env, node.line)
-          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
-                                   gui.findWindowInfo(rv.s) != nil):
+          if rv.kind == vkStr and gui.nameKnown(rv.s):
             cname = rv.s
         except CatchableError: discard
-      if gui.findWidget(cname) == nil:
+      if not gui.nameKnown(cname):
         raise seplError("Control '" & cname &
                         "' not found", node.line)
       return vkStr(gui.readControlText(cname))
     else:
           raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadControlValue:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("GUI elements need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       var cname = ReadControlValue(node).control
-      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+      if not gui.nameKnown(cname):
         try:
           let rv = interp.lookupVar(cname, env, node.line)
           if rv.kind == vkStr and (gui.isMenuItem(rv.s) or
-                                   gui.findWidget(rv.s) != nil or
-                                   gui.findWindowInfo(rv.s) != nil):
+                                   gui.nameKnown(rv.s)):
             cname = rv.s
         except CatchableError: discard
       if gui.isMenuItem(cname):
         return vkBool(gui.menuItemChecked(cname))
-      if gui.findWidget(cname) == nil:
+      if not gui.nameKnown(cname):
         raise seplError("Control '" & cname & "' not found", node.line)
       let cv = gui.readControlValueAny(cname)
       case cv.kind
@@ -508,37 +516,47 @@ proc eval(interp: SeplInterpreter, node: Node,
     else:
           raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadSelection:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("GUI elements need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       var cname = ReadSelection(node).control
-      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+      if not gui.nameKnown(cname):
         try:
           let rv = interp.lookupVar(cname, env, node.line)
-          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
-                                   gui.findWindowInfo(rv.s) != nil):
+          if rv.kind == vkStr and gui.nameKnown(rv.s):
             cname = rv.s
         except CatchableError: discard
-      if gui.findWidget(cname) == nil:
+      if not gui.nameKnown(cname):
         raise seplError("Control '" & cname & "' not found", node.line)
       return vkStr(gui.readControlSelection(cname))
     else:
           raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of ReadCaret:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("GUI elements need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       var cname = ReadCaret(node).control
-      if gui.findWidget(cname) == nil and gui.findWindowInfo(cname) == nil:
+      if not gui.nameKnown(cname):
         try:
           let rv = interp.lookupVar(cname, env, node.line)
-          if rv.kind == vkStr and (gui.findWidget(rv.s) != nil or
-                                   gui.findWindowInfo(rv.s) != nil):
+          if rv.kind == vkStr and gui.nameKnown(rv.s):
             cname = rv.s
         except CatchableError: discard
-      if gui.findWidget(cname) == nil:
+      if not gui.nameKnown(cname):
         raise seplError("Control '" & cname & "' not found", node.line)
       return vkInt(gui.readControlCaret(cname, ReadCaret(node).part))
     else:
           raise seplError("GUI elements need the graphical runtime (Python)", node.line)
   if node of QuestionDialog:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("Dialogs need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       let prompt = toText(interp.eval(QuestionDialog(node).prompt, env))
       return vkStr(gui.controlMessageBox(prompt, "question"))
     else:
@@ -562,7 +580,11 @@ proc eval(interp: SeplInterpreter, node: Node,
       else:
         interp.assignVar(d.target, vkStr(raw), env)
       return vkNullValue()
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("Dialogs need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       let prompt = toText(interp.eval(d.prompt, env))
       let res = gui.controlInputDialog(prompt, d.ttype, @[])
       if not res.ok:
@@ -580,7 +602,11 @@ proc eval(interp: SeplInterpreter, node: Node,
     else:
           raise seplError("Dialogs need the graphical runtime (Python)", node.line)
   if node of FileDialogExpr:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("File dialogs need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       case FileDialogExpr(node).dkind
       of "open": return vkStr(gui.controlFileDialog(false))
       of "save": return vkStr(gui.controlFileDialog(true))
@@ -590,7 +616,11 @@ proc eval(interp: SeplInterpreter, node: Node,
     else:
           raise seplError("File dialogs need the graphical runtime (Python)", node.line)
   if node of MenuLabelText:
-    when defined(windows):
+    when true:
+      when not defined(windows):
+        if not gui.webActive():
+          raise seplError("Menu items need the graphical runtime (Python) or sepl --web", node.line)
+    when true:
       return vkStr(gui.controlMenuLabelText())
     else:
           raise seplError("Menu items need the graphical runtime (Python)", node.line)

@@ -1114,6 +1114,35 @@ Browser differences from the desktop runtimes:
   and web view are minimal (the web view is an `<iframe>`).
 - Date, time, font and color pickers use the browser's native inputs.
 
+### Running with the GUI in a browser (`sepl --web`)
+
+`sepl --web` keeps the whole program running natively in the sepl process —
+real files on disk, file-backed databases, subprocesses, the full stdlib —
+and streams only the GUI to a thin client in your browser:
+
+```
+sepl --web examples/calculator.se
+sepl --web 9000 examples/calculator.se    # choose the port (default 8765)
+```
+
+This prints `SEPL web server running at http://localhost:8765` and waits for
+a browser. Open that address and the window appears; buttons, menus, edits
+and dialogs all work, but every handler runs on the server.
+
+What this means:
+
+- The GUI statements are translated into commands sent over a WebSocket;
+  the browser page renders them with the same DOM driver the `--js` backend
+  uses, and reports clicks, edits and other events back.
+- `text in X`, `value in X` and friends round-trip to the browser, so
+  handlers can read exactly what the user sees.
+- Files, databases and `runProgram` operate on the machine running sepl,
+  not the browser — the browser never touches the disk.
+- The server binds to `127.0.0.1` only and serves a single client; it is
+  meant for running your own programs locally, not for serving apps to
+  other machines.
+- If the port is busy, sepl tries the next nine ports automatically.
+
 ---
 
 ## 17. The programs in this repository
@@ -1122,7 +1151,7 @@ Browser differences from the desktop runtimes:
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
 | `sepl_ide.py` | The visual IDE (see section 20) |
-| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine); `sepl --js program.se` translates programs to JavaScript with the full GUI API on the DOM (see section 16) |
+| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine); `sepl --js program.se` translates programs to JavaScript with the full GUI API on the DOM, and `sepl --web program.se` runs the program natively while showing the GUI in a browser (see section 16) |
 | `examples/test.se` | The regression suite (400+ checks); run it after any change |
 | `test_sepl_gui.py` | GUI-layer test suite: windows, controls, layouts, events, dialogs, error paths — runs headless |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |

@@ -14,6 +14,9 @@ import sepl/jsruntime
 import sepl/jsruntime2
 import sepl/jsruntime3
 import sepl/jsglue
+import sepl/webpage
+import sepl/webgui
+
 
 proc showParseError(e: ref SeplParseError, path: string) =
   echo ""
@@ -47,13 +50,26 @@ proc runJsBackend(program: seq[Node], path: string) =
 
 proc main() =
   var jsBackend = false
+  var webBackend = false
+  var webPort = 8765
   var argIdx = 1
   if paramCount() >= 1 and paramStr(1) == "--js":
     jsBackend = true
     argIdx = 2
+  elif paramCount() >= 1 and paramStr(1) == "--web":
+    webBackend = true
+    argIdx = 2
+    if paramCount() >= argIdx and paramStr(argIdx).len > 0 and
+        allCharsInSet(paramStr(argIdx), Digits):
+      try:
+        webPort = parseInt(paramStr(argIdx))
+        inc(argIdx)
+      except CatchableError:
+        discard
   if paramCount() < argIdx:
     stderr.writeLine "Usage: sepl <script.se>"
     stderr.writeLine "       sepl --js <script.se>"
+    stderr.writeLine "       sepl --web [port] <script.se>"
     quit(2)
   let path = paramStr(argIdx)
   var src: string
@@ -78,6 +94,13 @@ proc main() =
     runJsBackend(program, path)
     quit(0)
 
+  if webBackend:
+    try:
+      discard webGuiStart(webPort, buildWebPage())
+    except CatchableError as e:
+      stderr.writeLine "SEPL cannot start the web server: " & e.msg
+      quit(1)
+
   var it = SeplInterpreter()
   it.scriptDir = scriptDir
   it.stdoutFn = proc(s: string) {.gcsafe.} =
@@ -99,7 +122,11 @@ proc main() =
          ": " & e.msg
     if e.correctionStr.len > 0:
       echo "  Did you mean: " & e.correctionStr & "?"
+    if webBackend:
+      webGuiStop()
     quit(1)
+  if webBackend:
+    webGuiStop()
 
 when isMainModule:
   main()

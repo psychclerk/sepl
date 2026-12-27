@@ -1,8 +1,7 @@
 ## Included after interp.nim: they are mutually recursive.
 include interp
 import sepl/parser
-when defined(windows):
-  include sepl/guiexec
+include sepl/guiexec
 
 
 # ---------------------------------------------------------------------------
@@ -791,10 +790,16 @@ proc execute*(interp: SeplInterpreter, node: Node,
       node of SetWidgetFontStmt or node of SetWidgetColourStmt or
       node of SetStatusFieldStmt or node of SetWindowLayoutStmt or
       node of AutofitStmt or node of CenterWindowStmt or
-      node of CancelCloseStmt or node of RemoveTabStmt:
+      node of CancelCloseStmt or node of RemoveTabStmt or
+      node of CopyToClipboardStmt:
     when defined(windows):
       if execGuiStmt(interp, node, env):
         return
+    else:
+      if gui.webActive():
+        if execGuiStmt(interp, node, env):
+          return
+        raise seplError("Unknown GUI statement", node.line)
     raise seplError("GUI features are not available in the Nim runtime yet",
                     node.line)
   # ---- database ----

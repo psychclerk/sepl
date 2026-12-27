@@ -552,79 +552,146 @@ type
     lbColor*: COLORREF
     lbHatch*: LPVOID
 
-proc RegisterClassW*(c: var WNDCLASSW): ATOM {.importc, dynlib: "user32", stdcall.}
-proc DefWindowProcW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, dynlib: "user32", stdcall.}
-proc CreateWindowExW*(ex: DWORD, cls, name: WideCString, style: DWORD, x, y, w, h: int32,
-                      parent: HWND, menu: HMENU, inst: HINSTANCE, param: LPVOID): HWND
-  {.importc, dynlib: "user32", stdcall.}
-proc DestroyWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc ShowWindow*(h: HWND, cmd: int32): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc UpdateWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc InvalidateRect*(h: HWND, r: ptr RECT, erase: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetMessageW*(m: ptr MSG, h: HWND, lo, hi: UINT): int32 {.importc, dynlib: "user32", stdcall.}
-proc TranslateMessage*(m: ptr MSG): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc DispatchMessageW*(m: ptr MSG): LRESULT {.importc, dynlib: "user32", stdcall.}
-proc CreateAcceleratorTableW*(a: ptr ACCEL, n: int32): HANDLE {.importc, dynlib: "user32", stdcall.}
-proc DestroyAcceleratorTable*(a: HANDLE): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc TranslateAcceleratorW*(h: HWND, t: HANDLE, m: ptr MSG): int32 {.importc, dynlib: "user32", stdcall.}
-proc PostQuitMessage*(code: int32) {.importc, dynlib: "user32", stdcall.}
-proc PostMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SendMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, dynlib: "user32", stdcall.}
-proc SetWindowTextW*(h: HWND, s: WideCString): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetWindowTextW*(h: HWND, buf: WideCString, max: int32): int32 {.importc, dynlib: "user32", stdcall.}
-proc GetWindowTextLengthW*(h: HWND): int32 {.importc, dynlib: "user32", stdcall.}
-proc MoveWindow*(h: HWND, x, y, cw, ch: int32, repaint: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SetWindowPos*(h: HWND, after: HWND, x, y, cw, ch: int32, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetClientRect*(h: HWND, r: ptr RECT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetWindowRect*(h: HWND, r: ptr RECT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc ScreenToClient*(h: HWND, p: ptr POINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc ClientToScreen*(h: HWND, p: ptr POINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc IsWindowVisible*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc IsWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SetFocus*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
-proc GetFocus*(): HWND {.importc, dynlib: "user32", stdcall.}
-proc GetParent*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
-proc SetParent*(child, parent: HWND): HWND {.importc, dynlib: "user32", stdcall.}
-proc MessageBoxW*(owner: HWND, text, caption: WideCString, flags: UINT): int32 {.importc, dynlib: "user32", stdcall.}
-proc GetSystemMetrics*(i: int32): int32 {.importc, dynlib: "user32", stdcall.}
-proc LoadCursorW*(inst: HINSTANCE, name: int): HCURSOR {.importc, dynlib: "user32", stdcall.}
-proc LoadImageW*(inst: HINSTANCE, name: WideCString, typ: UINT, cx, cy: int32, flags: UINT): HANDLE
-  {.importc, dynlib: "user32", stdcall.}
-proc GetDC*(h: HWND): HDC {.importc, dynlib: "user32", stdcall.}
-proc ReleaseDC*(h: HWND, dc: HDC): int32 {.importc, dynlib: "user32", stdcall.}
-proc BeginPaint*(h: HWND, ps: ptr PAINTSTRUCT): HDC {.importc, dynlib: "user32", stdcall.}
-proc EndPaint*(h: HWND, ps: ptr PAINTSTRUCT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc FillRect*(dc: HDC, r: ptr RECT, brush: HBRUSH): int32 {.importc, dynlib: "user32", stdcall.}
-proc SetTimer*(h: HWND, id: UINT, ms: UINT, fn: pointer): UINT {.importc, dynlib: "user32", stdcall.}
-proc KillTimer*(h: HWND, id: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetWindowLongPtrW*(h: HWND, i: int32): LPARAM {.importc: "GetWindowLongPtrW", dynlib: "user32", stdcall.}
-proc SetWindowLongPtrW*(h: HWND, i: int32, v: LPARAM): LPARAM {.importc: "SetWindowLongPtrW", dynlib: "user32", stdcall.}
-proc CallWindowProcW*(prev: LPARAM, h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT
-  {.importc, dynlib: "user32", stdcall.}
-proc CreateMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
-proc CreatePopupMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
-proc AppendMenuW*(m: HMENU, flags: UINT, id: UINT, s: WideCString): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc CheckMenuItem*(m: HMENU, id: UINT, flags: UINT): DWORD {.importc, dynlib: "user32", stdcall.}
-proc EnableMenuItem*(m: HMENU, id: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetMenuState*(m: HMENU, id: UINT, flags: UINT): UINT {.importc, dynlib: "user32", stdcall.}
-proc GetMenuItemCount*(m: HMENU): int32 {.importc, dynlib: "user32", stdcall.}
-proc GetMenuItemID*(m: HMENU, pos: int32): UINT {.importc, dynlib: "user32", stdcall.}
-proc DeleteMenu*(m: HMENU, uPosition: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SetMenu*(h: HWND, m: HMENU): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc DrawMenuBar*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetSubMenu*(m: HMENU, pos: int32): HMENU {.importc, dynlib: "user32", stdcall.}
-proc DestroyMenu*(m: HMENU): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc GetDlgItem*(h: HWND, id: int32): HWND {.importc, dynlib: "user32", stdcall.}
-proc EndDialog*(h: HWND, code: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc EnableWindow*(h: HWND, e: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SetForegroundWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
-proc SetActiveWindow*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
-proc GetKeyState*(k: int32): int16 {.importc, dynlib: "user32", stdcall.}
-proc GetWindowRect2*(h: HWND, r: ptr RECT): WINBOOL {.importc: "GetWindowRect", dynlib: "user32", stdcall.}
-proc AdjustWindowRectEx*(r: ptr RECT, style: DWORD, menu: WINBOOL, ex: DWORD): WINBOOL
-  {.importc, dynlib: "user32", stdcall.}
-proc GetClassNameW2*(h: HWND, buf: WideCString, max: int32): int32
-  {.importc: "GetClassNameW", dynlib: "user32", stdcall.}
+when defined(windows):
+  proc RegisterClassW*(c: var WNDCLASSW): ATOM {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DefWindowProcW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CreateWindowExW*(ex: DWORD, cls, name: WideCString, style: DWORD, x, y, w, h: int32,
+                        parent: HWND, menu: HMENU, inst: HINSTANCE, param: LPVOID): HWND
+    {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DestroyWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc ShowWindow*(h: HWND, cmd: int32): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc UpdateWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc InvalidateRect*(h: HWND, r: ptr RECT, erase: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetMessageW*(m: ptr MSG, h: HWND, lo, hi: UINT): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc TranslateMessage*(m: ptr MSG): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DispatchMessageW*(m: ptr MSG): LRESULT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CreateAcceleratorTableW*(a: ptr ACCEL, n: int32): HANDLE {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DestroyAcceleratorTable*(a: HANDLE): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc TranslateAcceleratorW*(h: HWND, t: HANDLE, m: ptr MSG): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc PostQuitMessage*(code: int32) {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc PostMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SendMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetWindowTextW*(h: HWND, s: WideCString): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetWindowTextW*(h: HWND, buf: WideCString, max: int32): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetWindowTextLengthW*(h: HWND): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc MoveWindow*(h: HWND, x, y, cw, ch: int32, repaint: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetWindowPos*(h: HWND, after: HWND, x, y, cw, ch: int32, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetClientRect*(h: HWND, r: ptr RECT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetWindowRect*(h: HWND, r: ptr RECT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc ScreenToClient*(h: HWND, p: ptr POINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc ClientToScreen*(h: HWND, p: ptr POINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc IsWindowVisible*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc IsWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetFocus*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetFocus*(): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetParent*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetParent*(child, parent: HWND): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc MessageBoxW*(owner: HWND, text, caption: WideCString, flags: UINT): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetSystemMetrics*(i: int32): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc LoadCursorW*(inst: HINSTANCE, name: int): HCURSOR {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc LoadImageW*(inst: HINSTANCE, name: WideCString, typ: UINT, cx, cy: int32, flags: UINT): HANDLE
+    {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetDC*(h: HWND): HDC {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc ReleaseDC*(h: HWND, dc: HDC): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc BeginPaint*(h: HWND, ps: ptr PAINTSTRUCT): HDC {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc EndPaint*(h: HWND, ps: ptr PAINTSTRUCT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc FillRect*(dc: HDC, r: ptr RECT, brush: HBRUSH): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetTimer*(h: HWND, id: UINT, ms: UINT, fn: pointer): UINT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc KillTimer*(h: HWND, id: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetWindowLongPtrW*(h: HWND, i: int32): LPARAM {.importc: "GetWindowLongPtrW", dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetWindowLongPtrW*(h: HWND, i: int32, v: LPARAM): LPARAM {.importc: "SetWindowLongPtrW", dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CallWindowProcW*(prev: LPARAM, h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT
+    {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CreateMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CreatePopupMenu*(): HMENU {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc AppendMenuW*(m: HMENU, flags: UINT, id: UINT, s: WideCString): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc CheckMenuItem*(m: HMENU, id: UINT, flags: UINT): DWORD {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc EnableMenuItem*(m: HMENU, id: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetMenuState*(m: HMENU, id: UINT, flags: UINT): UINT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetMenuItemCount*(m: HMENU): int32 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetMenuItemID*(m: HMENU, pos: int32): UINT {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DeleteMenu*(m: HMENU, uPosition: UINT, flags: UINT): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetMenu*(h: HWND, m: HMENU): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DrawMenuBar*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetSubMenu*(m: HMENU, pos: int32): HMENU {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc DestroyMenu*(m: HMENU): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetDlgItem*(h: HWND, id: int32): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc EndDialog*(h: HWND, code: LPARAM): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc EnableWindow*(h: HWND, e: WINBOOL): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetForegroundWindow*(h: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc SetActiveWindow*(h: HWND): HWND {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetKeyState*(k: int32): int16 {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetWindowRect2*(h: HWND, r: ptr RECT): WINBOOL {.importc: "GetWindowRect", dynlib: "user32", stdcall.}
+when defined(windows):
+  proc AdjustWindowRectEx*(r: ptr RECT, style: DWORD, menu: WINBOOL, ex: DWORD): WINBOOL
+    {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetClassNameW2*(h: HWND, buf: WideCString, max: int32): int32
+    {.importc: "GetClassNameW", dynlib: "user32", stdcall.}
 
 const GWLP_WNDPROC* = -4
 const GWL_ID* = -12
@@ -639,12 +706,18 @@ const MF_GRAYED* = 0x1
 const MF_BYCOMMAND* = 0x0
 const MF_BYPOSITION* = 0x400
 
-proc GetModuleHandleW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
-proc LoadLibraryW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
-proc GetProcAddress*(lib: HINSTANCE, name: cstring): pointer {.importc, dynlib: "kernel32", stdcall.}
-proc MulDiv*(a, b, c: int32): int32 {.importc, dynlib: "kernel32", stdcall.}
-proc GetDeviceCaps*(dc: HDC, index: int32): int32 {.importc, dynlib: "gdi32", stdcall.}
-proc SetProcessDPIAware*(): WINBOOL {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc GetModuleHandleW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
+when defined(windows):
+  proc LoadLibraryW*(name: WideCString): HINSTANCE {.importc, dynlib: "kernel32", stdcall.}
+when defined(windows):
+  proc GetProcAddress*(lib: HINSTANCE, name: cstring): pointer {.importc, dynlib: "kernel32", stdcall.}
+when defined(windows):
+  proc MulDiv*(a, b, c: int32): int32 {.importc, dynlib: "kernel32", stdcall.}
+when defined(windows):
+  proc GetDeviceCaps*(dc: HDC, index: int32): int32 {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc SetProcessDPIAware*(): WINBOOL {.importc, dynlib: "user32", stdcall.}
 
 const
   LOGPIXELSX* = 88
@@ -661,54 +734,74 @@ type
     bmBitsPixel*: int16
     bmBits*: pointer
 
-proc GetObjectW*(h: HANDLE, c: int32, pv: pointer): int32 {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc GetObjectW*(h: HANDLE, c: int32, pv: pointer): int32 {.importc, dynlib: "gdi32", stdcall.}
 
 # GDI
-proc GetStockObject*(i: int32): HGDIOBJ {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc GetStockObject*(i: int32): HGDIOBJ {.importc, dynlib: "gdi32", stdcall.}
 const NULL_BRUSH* = 5
 const DEFAULT_GUI_FONT* = 17
-proc CreateSolidBrush*(c: COLORREF): HBRUSH {.importc, dynlib: "gdi32", stdcall.}
-proc DeleteObject*(o: HGDIOBJ): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
-proc SetTextColor*(dc: HDC, c: COLORREF): COLORREF {.importc, dynlib: "gdi32", stdcall.}
-proc SetBkColor*(dc: HDC, c: COLORREF): COLORREF {.importc, dynlib: "gdi32", stdcall.}
-proc SetBkMode*(dc: HDC, m: int32): int32 {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc CreateSolidBrush*(c: COLORREF): HBRUSH {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc DeleteObject*(o: HGDIOBJ): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc SetTextColor*(dc: HDC, c: COLORREF): COLORREF {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc SetBkColor*(dc: HDC, c: COLORREF): COLORREF {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc SetBkMode*(dc: HDC, m: int32): int32 {.importc, dynlib: "gdi32", stdcall.}
 const TRANSPARENT* = 1
-proc CreateFontW*(h: int32, w: int32, esc: int32, ori: int32, weight: int32,
-                  italic: DWORD, underline: DWORD, strike: DWORD, charset: DWORD,
-                  outprec: DWORD, clip: DWORD, quality: DWORD, pitch: DWORD,
-                  face: WideCString): HFONT {.importc, dynlib: "gdi32", stdcall.}
-proc SelectObject*(dc: HDC, o: HGDIOBJ): HGDIOBJ {.importc, dynlib: "gdi32", stdcall.}
-proc DeleteDC*(dc: HDC): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
-proc CreateCompatibleDC*(dc: HDC): HDC {.importc, dynlib: "gdi32", stdcall.}
-proc CreateCompatibleBitmap*(dc: HDC, w, h: int32): HBITMAP {.importc, dynlib: "gdi32", stdcall.}
-proc BitBlt*(dst: HDC, dx, dy, dw, dh: int32, src: HDC, sx, sy: int32, rop: DWORD): WINBOOL
-  {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc CreateFontW*(h: int32, w: int32, esc: int32, ori: int32, weight: int32,
+                    italic: DWORD, underline: DWORD, strike: DWORD, charset: DWORD,
+                    outprec: DWORD, clip: DWORD, quality: DWORD, pitch: DWORD,
+                    face: WideCString): HFONT {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc SelectObject*(dc: HDC, o: HGDIOBJ): HGDIOBJ {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc DeleteDC*(dc: HDC): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc CreateCompatibleDC*(dc: HDC): HDC {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc CreateCompatibleBitmap*(dc: HDC, w, h: int32): HBITMAP {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc BitBlt*(dst: HDC, dx, dy, dw, dh: int32, src: HDC, sx, sy: int32, rop: DWORD): WINBOOL
+    {.importc, dynlib: "gdi32", stdcall.}
 const SRCCOPY* = 0x00CC0020
-proc GetDIBits*(dc: HDC, bmp: HBITMAP, start, lines: UINT, bits: LPVOID, bi: LPVOID, usage: UINT): int32
-  {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc GetDIBits*(dc: HDC, bmp: HBITMAP, start, lines: UINT, bits: LPVOID, bi: LPVOID, usage: UINT): int32
+    {.importc, dynlib: "gdi32", stdcall.}
 const DIB_RGB_COLORS* = 0
-proc TextOutW*(dc: HDC, x, y: int32, s: WideCString, n: int32): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
-proc DrawTextW*(dc: HDC, s: WideCString, n: int32, r: ptr RECT, flags: UINT): int32
-  {.importc, dynlib: "user32", stdcall.}
+when defined(windows):
+  proc TextOutW*(dc: HDC, x, y: int32, s: WideCString, n: int32): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc DrawTextW*(dc: HDC, s: WideCString, n: int32, r: ptr RECT, flags: UINT): int32
+    {.importc, dynlib: "user32", stdcall.}
 const
   DT_CENTER* = 0x1
   DT_VCENTER* = 0x4
   DT_SINGLELINE* = 0x20
   DT_LEFT* = 0x0
   DT_RIGHT* = 0x2
-proc GetTextExtentPoint32W*(dc: HDC, s: WideCString, n: int32, sz: ptr POINT): WINBOOL
-  {.importc, dynlib: "gdi32", stdcall.}
-proc PatBlt*(dc: HDC, x, y, w, h: int32, rop: DWORD): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc GetTextExtentPoint32W*(dc: HDC, s: WideCString, n: int32, sz: ptr POINT): WINBOOL
+    {.importc, dynlib: "gdi32", stdcall.}
+when defined(windows):
+  proc PatBlt*(dc: HDC, x, y, w, h: int32, rop: DWORD): WINBOOL {.importc, dynlib: "gdi32", stdcall.}
 const WHITENESS* = 0x00FF0062
 
 # Common controls
-proc InitCommonControls*() {.importc, dynlib: "comctl32", stdcall.}
+when defined(windows):
+  proc InitCommonControls*() {.importc, dynlib: "comctl32", stdcall.}
 type
   ICCSEX* = object
     dwSize*: DWORD
     dwICC*: DWORD
-proc InitCommonControlsEx*(i: ptr ICCSEX): WINBOOL
-  {.importc, dynlib: "comctl32", stdcall.}
+when defined(windows):
+  proc InitCommonControlsEx*(i: ptr ICCSEX): WINBOOL
+    {.importc, dynlib: "comctl32", stdcall.}
 const
   ICC_STANDARD_CLASSES* = 0x00004000
   ICC_BAR_CLASSES* = 0x00000004
@@ -718,18 +811,25 @@ const
   ICC_TREEVIEW_CLASSES* = 0x00000002
 
 # Comdlg32
-proc GetOpenFileNameW*(o: ptr OPENFILENAMEW): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
-proc GetSaveFileNameW*(o: ptr OPENFILENAMEW): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
-proc ChooseColorW*(c: ptr CHOOSECOLORPARAMS): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
+when defined(windows):
+  proc GetOpenFileNameW*(o: ptr OPENFILENAMEW): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
+when defined(windows):
+  proc GetSaveFileNameW*(o: ptr OPENFILENAMEW): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
+when defined(windows):
+  proc ChooseColorW*(c: ptr CHOOSECOLORPARAMS): WINBOOL {.importc, dynlib: "comdlg32", stdcall.}
 
 # Shell32
-proc SHBrowseForFolderW*(b: ptr BROWSEINFOW): pointer {.importc, dynlib: "shell32", stdcall.}
-proc SHGetPathFromIDListW*(pidl: pointer, path: WideCString): WINBOOL {.importc, dynlib: "shell32", stdcall.}
-proc CoTaskMemFree*(p: pointer) {.importc, dynlib: "ole32", stdcall.}
+when defined(windows):
+  proc SHBrowseForFolderW*(b: ptr BROWSEINFOW): pointer {.importc, dynlib: "shell32", stdcall.}
+when defined(windows):
+  proc SHGetPathFromIDListW*(pidl: pointer, path: WideCString): WINBOOL {.importc, dynlib: "shell32", stdcall.}
+when defined(windows):
+  proc CoTaskMemFree*(p: pointer) {.importc, dynlib: "ole32", stdcall.}
 
 # Uxtheme (to give buttons/panels a flat modern look is out of scope; unused)
 
-proc GetLastError*(): DWORD {.importc, dynlib: "kernel32", stdcall.}
+when defined(windows):
+  proc GetLastError*(): DWORD {.importc, dynlib: "kernel32", stdcall.}
 
 proc LOWORD*(l: LPARAM): int32 = int32(l and 0xFFFF)
 proc HIWORD*(l: LPARAM): int32 = int32((l shr 16) and 0xFFFF)
@@ -754,3 +854,337 @@ proc `==`*(a, b: HICON): bool = int(a) == int(b)
 proc `==`*(a, b: HGDIOBJ): bool = int(a) == int(b)
 proc `==`*(a: HGDIOBJ, b: int): bool = int(a) == b
 proc `==`*(a, b: HBITMAP): bool = int(a) == int(b)
+
+
+# ----------------------------------------------------------------
+# non-windows stubs: GUI statements are gated at runtime, so these
+# are never called — they exist only so the file links
+
+when not defined(windows):
+  proc RegisterClassW*(c: var WNDCLASSW): ATOM =
+    default(ATOM)
+when not defined(windows):
+  proc DefWindowProcW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT =
+    default(LRESULT)
+when not defined(windows):
+  proc DestroyWindow*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc ShowWindow*(h: HWND, cmd: int32): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc UpdateWindow*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc InvalidateRect*(h: HWND, r: ptr RECT, erase: WINBOOL): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetMessageW*(m: ptr MSG, h: HWND, lo, hi: UINT): int32 =
+    default(int32)
+when not defined(windows):
+  proc TranslateMessage*(m: ptr MSG): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc DispatchMessageW*(m: ptr MSG): LRESULT =
+    default(LRESULT)
+when not defined(windows):
+  proc CreateAcceleratorTableW*(a: ptr ACCEL, n: int32): HANDLE =
+    default(HANDLE)
+when not defined(windows):
+  proc DestroyAcceleratorTable*(a: HANDLE): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc TranslateAcceleratorW*(h: HWND, t: HANDLE, m: ptr MSG): int32 =
+    default(int32)
+when not defined(windows):
+  proc PostQuitMessage*(code: int32) =
+    discard
+when not defined(windows):
+  proc PostMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SendMessageW*(h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT =
+    default(LRESULT)
+when not defined(windows):
+  proc SetWindowTextW*(h: HWND, s: WideCString): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetWindowTextW*(h: HWND, buf: WideCString, max: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetWindowTextLengthW*(h: HWND): int32 =
+    default(int32)
+when not defined(windows):
+  proc MoveWindow*(h: HWND, x, y, cw, ch: int32, repaint: WINBOOL): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetWindowPos*(h: HWND, after: HWND, x, y, cw, ch: int32, flags: UINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetClientRect*(h: HWND, r: ptr RECT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetWindowRect*(h: HWND, r: ptr RECT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc ScreenToClient*(h: HWND, p: ptr POINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc ClientToScreen*(h: HWND, p: ptr POINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc IsWindowVisible*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc IsWindow*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetFocus*(h: HWND): HWND =
+    default(HWND)
+when not defined(windows):
+  proc GetFocus*(): HWND =
+    default(HWND)
+when not defined(windows):
+  proc GetParent*(h: HWND): HWND =
+    default(HWND)
+when not defined(windows):
+  proc SetParent*(child, parent: HWND): HWND =
+    default(HWND)
+when not defined(windows):
+  proc MessageBoxW*(owner: HWND, text, caption: WideCString, flags: UINT): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetSystemMetrics*(i: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc LoadCursorW*(inst: HINSTANCE, name: int): HCURSOR =
+    default(HCURSOR)
+when not defined(windows):
+  proc GetDC*(h: HWND): HDC =
+    default(HDC)
+when not defined(windows):
+  proc ReleaseDC*(h: HWND, dc: HDC): int32 =
+    default(int32)
+when not defined(windows):
+  proc BeginPaint*(h: HWND, ps: ptr PAINTSTRUCT): HDC =
+    default(HDC)
+when not defined(windows):
+  proc EndPaint*(h: HWND, ps: ptr PAINTSTRUCT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc FillRect*(dc: HDC, r: ptr RECT, brush: HBRUSH): int32 =
+    default(int32)
+when not defined(windows):
+  proc SetTimer*(h: HWND, id: UINT, ms: UINT, fn: pointer): UINT =
+    default(UINT)
+when not defined(windows):
+  proc KillTimer*(h: HWND, id: UINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetWindowLongPtrW*(h: HWND, i: int32): LPARAM =
+    default(LPARAM)
+when not defined(windows):
+  proc SetWindowLongPtrW*(h: HWND, i: int32, v: LPARAM): LPARAM =
+    default(LPARAM)
+when not defined(windows):
+  proc CreateMenu*(): HMENU =
+    default(HMENU)
+when not defined(windows):
+  proc CreatePopupMenu*(): HMENU =
+    default(HMENU)
+when not defined(windows):
+  proc AppendMenuW*(m: HMENU, flags: UINT, id: UINT, s: WideCString): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc CheckMenuItem*(m: HMENU, id: UINT, flags: UINT): DWORD =
+    default(DWORD)
+when not defined(windows):
+  proc EnableMenuItem*(m: HMENU, id: UINT, flags: UINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetMenuState*(m: HMENU, id: UINT, flags: UINT): UINT =
+    default(UINT)
+when not defined(windows):
+  proc GetMenuItemCount*(m: HMENU): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetMenuItemID*(m: HMENU, pos: int32): UINT =
+    default(UINT)
+when not defined(windows):
+  proc DeleteMenu*(m: HMENU, uPosition: UINT, flags: UINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetMenu*(h: HWND, m: HMENU): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc DrawMenuBar*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetSubMenu*(m: HMENU, pos: int32): HMENU =
+    default(HMENU)
+when not defined(windows):
+  proc DestroyMenu*(m: HMENU): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetDlgItem*(h: HWND, id: int32): HWND =
+    default(HWND)
+when not defined(windows):
+  proc EndDialog*(h: HWND, code: LPARAM): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc EnableWindow*(h: HWND, e: WINBOOL): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetForegroundWindow*(h: HWND): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetActiveWindow*(h: HWND): HWND =
+    default(HWND)
+when not defined(windows):
+  proc GetKeyState*(k: int32): int16 =
+    default(int16)
+when not defined(windows):
+  proc GetWindowRect2*(h: HWND, r: ptr RECT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetModuleHandleW*(name: WideCString): HINSTANCE =
+    default(HINSTANCE)
+when not defined(windows):
+  proc LoadLibraryW*(name: WideCString): HINSTANCE =
+    default(HINSTANCE)
+when not defined(windows):
+  proc GetProcAddress*(lib: HINSTANCE, name: cstring): pointer =
+    default(pointer)
+when not defined(windows):
+  proc MulDiv*(a, b, c: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetDeviceCaps*(dc: HDC, index: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc SetProcessDPIAware*(): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetObjectW*(h: HANDLE, c: int32, pv: pointer): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetStockObject*(i: int32): HGDIOBJ =
+    default(HGDIOBJ)
+when not defined(windows):
+  proc CreateSolidBrush*(c: COLORREF): HBRUSH =
+    default(HBRUSH)
+when not defined(windows):
+  proc DeleteObject*(o: HGDIOBJ): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SetTextColor*(dc: HDC, c: COLORREF): COLORREF =
+    default(COLORREF)
+when not defined(windows):
+  proc SetBkColor*(dc: HDC, c: COLORREF): COLORREF =
+    default(COLORREF)
+when not defined(windows):
+  proc SetBkMode*(dc: HDC, m: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc SelectObject*(dc: HDC, o: HGDIOBJ): HGDIOBJ =
+    default(HGDIOBJ)
+when not defined(windows):
+  proc DeleteDC*(dc: HDC): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc CreateCompatibleDC*(dc: HDC): HDC =
+    default(HDC)
+when not defined(windows):
+  proc CreateCompatibleBitmap*(dc: HDC, w, h: int32): HBITMAP =
+    default(HBITMAP)
+when not defined(windows):
+  proc TextOutW*(dc: HDC, x, y: int32, s: WideCString, n: int32): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc PatBlt*(dc: HDC, x, y, w, h: int32, rop: DWORD): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc InitCommonControls*() =
+    discard
+when not defined(windows):
+  proc GetOpenFileNameW*(o: ptr OPENFILENAMEW): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetSaveFileNameW*(o: ptr OPENFILENAMEW): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc ChooseColorW*(c: ptr CHOOSECOLORPARAMS): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc SHBrowseForFolderW*(b: ptr BROWSEINFOW): pointer =
+    default(pointer)
+when not defined(windows):
+  proc SHGetPathFromIDListW*(pidl: pointer, path: WideCString): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc CoTaskMemFree*(p: pointer) =
+    discard
+when not defined(windows):
+  proc GetLastError*(): DWORD =
+    default(DWORD)
+
+
+# ----------------------------------------------------------------
+# non-windows stubs: GUI statements are gated at runtime, so these
+# are never called — they exist only so the file links
+
+when not defined(windows):
+  proc CreateWindowExW*(ex: DWORD, cls, name: WideCString, style: DWORD, x, y, w, h: int32, parent: HWND, menu: HMENU, inst: HINSTANCE, param: LPVOID): HWND =
+    default(HWND)
+when not defined(windows):
+  proc LoadImageW*(inst: HINSTANCE, name: WideCString, typ: UINT, cx, cy: int32, flags: UINT): HANDLE =
+    default(HANDLE)
+when not defined(windows):
+  proc CallWindowProcW*(prev: LPARAM, h: HWND, m: UINT, wp: WPARAM, lp: LPARAM): LRESULT =
+    default(LRESULT)
+when not defined(windows):
+  proc AdjustWindowRectEx*(r: ptr RECT, style: DWORD, menu: WINBOOL, ex: DWORD): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetClassNameW2*(h: HWND, buf: WideCString, max: int32): int32 =
+    default(int32)
+when not defined(windows):
+  proc CreateFontW*(h: int32, w: int32, esc: int32, ori: int32, weight: int32, italic: DWORD, underline: DWORD, strike: DWORD, charset: DWORD, outprec: DWORD, clip: DWORD, quality: DWORD, pitch: DWORD, face: WideCString): HFONT =
+    default(HFONT)
+when not defined(windows):
+  proc BitBlt*(dst: HDC, dx, dy, dw, dh: int32, src: HDC, sx, sy: int32, rop: DWORD): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc GetDIBits*(dc: HDC, bmp: HBITMAP, start, lines: UINT, bits: LPVOID, bi: LPVOID, usage: UINT): int32 =
+    default(int32)
+when not defined(windows):
+  proc DrawTextW*(dc: HDC, s: WideCString, n: int32, r: ptr RECT, flags: UINT): int32 =
+    default(int32)
+when not defined(windows):
+  proc GetTextExtentPoint32W*(dc: HDC, s: WideCString, n: int32, sz: ptr POINT): WINBOOL =
+    default(WINBOOL)
+when not defined(windows):
+  proc InitCommonControlsEx*(i: ptr ICCSEX): WINBOOL =
+    default(WINBOOL)
+
+# ---------------------------------------------------------------- clipboard
+const
+  GMEM_MOVEABLE* = 0x0002
+  CF_UNICODETEXT* = 13
+
+when defined(windows):
+  proc OpenClipboard*(owner: HWND): WINBOOL {.importc, dynlib: "user32", stdcall.}
+  proc CloseClipboard*(): WINBOOL {.importc, dynlib: "user32", stdcall.}
+  proc EmptyClipboard*(): WINBOOL {.importc, dynlib: "user32", stdcall.}
+  proc SetClipboardData*(fmt: UINT, mem: HANDLE): HANDLE {.importc, dynlib: "user32", stdcall.}
+  proc GlobalAlloc*(flags: UINT, bytes: int): HANDLE {.importc, dynlib: "kernel32", stdcall.}
+  proc GlobalLock*(mem: HANDLE): LPVOID {.importc, dynlib: "kernel32", stdcall.}
+  proc GlobalUnlock*(mem: HANDLE): WINBOOL {.importc, dynlib: "kernel32", stdcall.}
+when not defined(windows):
+  proc OpenClipboard*(owner: HWND): WINBOOL = default(WINBOOL)
+  proc CloseClipboard*(): WINBOOL = default(WINBOOL)
+  proc EmptyClipboard*(): WINBOOL = default(WINBOOL)
+  proc SetClipboardData*(fmt: UINT, mem: HANDLE): HANDLE = default(HANDLE)
+  proc GlobalAlloc*(flags: UINT, bytes: int): HANDLE = default(HANDLE)
+  proc GlobalLock*(mem: HANDLE): LPVOID = default(LPVOID)
+  proc GlobalUnlock*(mem: HANDLE): WINBOOL = default(WINBOOL)
