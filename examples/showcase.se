@@ -310,7 +310,7 @@ Note that ============================================================
 Note that Menus
 Note that ============================================================
 
-add a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File" on mainWindow
 add a menu item saying "&Quit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
 add a menu item saying "New &preview window" with shortcut "Ctrl+P" to fileMenu:
@@ -336,7 +336,7 @@ add a menu item saying "&Disable the item above" to fileMenu:
     set renameMeItem enabled to false
     set statusBar text to "renameMeItem is now disabled"
 
-add a menu called dialogsMenu saying "&Dialogs"
+add a menu called dialogsMenu saying "&Dialogs" on mainWindow
 add a menu item saying "Ask a &question" to dialogsMenu:
     who = ask a question saying "What is your name?"
     set statusBar text to "Hello " + who + "!"
@@ -383,7 +383,7 @@ add a menu item saying "Show &warning" to dialogsMenu:
 add a menu item saying "Show &error" to dialogsMenu:
     show an error saying "Something went wrong (not really)."
 
-add a menu called viewMenu saying "&View"
+add a menu called viewMenu saying "&View" on mainWindow
 add a menu item saying "&Controls tab" to viewMenu:
     set mainTabs value to 1
 add a menu item saying "&Lists tab" to viewMenu:
@@ -394,7 +394,7 @@ add a menu item saying "&Reset the wrap check box" to viewMenu:
 add a menu item saying "Stop the &clock timer" to viewMenu:
     call stopTheClock()
 
-add a menu called helpMenu saying "&Help"
+add a menu called helpMenu saying "&Help" on mainWindow
 add a menu item saying "&About" to helpMenu:
     show an info saying "SEPL GUI Showcase - every widget in one window."
 

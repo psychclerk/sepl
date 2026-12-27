@@ -7,11 +7,11 @@ set its title to "Calculator"
 set its size to 500 by 400
 center the window mainWin
 
-add a menu called fileMenu saying "&File"
+add a menu called fileMenu saying "&File" on mainWin
 add a menu item saying "&Quit" to fileMenu:
     close the window mainWin
 
-add a menu called helpMenu saying "&Help"
+add a menu called helpMenu saying "&Help" on mainWin
 add a menu item saying "&About" to helpMenu:
     show an info saying "Calculator hand coded in SEPL"
 
