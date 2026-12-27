@@ -768,7 +768,7 @@ if guiAvailable:
         set guiLabel caption to "clicked"
     when guiBox is entered:
         set guiLabel caption to "entered"
-    show guiTestWindow
+    show the guiTestWindow
 
 if guiAvailable:
     add a statusbar called guiStatus on guiTestWindow

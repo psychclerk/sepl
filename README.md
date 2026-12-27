@@ -90,7 +90,7 @@ add a button called helloBtn to mainWin
 set helloBtn caption to "Say hello"
 when helloBtn is clicked:
     say "Hello from the button!"
-show mainWin
+show the mainWin
 run the event loop
 ```
 
@@ -606,10 +606,10 @@ center the window mainWin
 set mainWin position to 100 by 50      # move it (left, top)
 autofit the window mainWin             # resize to fit the contents
 maximize the window mainWin            # also: minimize the window, restore the window
-hide the window mainWin                # show it again with: show mainWin
+hide the window mainWin                # show it again with: show the mainWin
 hide btnGo                             # widgets too (also: focus, destroy)
 set sb field widths to [200, -1]       # statusbar column widths
-show mainWin                            # windows start hidden
+show the mainWin                            # windows start hidden
 run the event loop                      # keeps the app open
 
 set its icon to "app.ico"               # window/taskbar icon
@@ -632,7 +632,7 @@ say minimized in mainWin                # true/false
 create a dialog called aboutDlg         # or: create a window called aboutDlg as a dialog
 add a label called aboutLbl to aboutDlg
 set aboutLbl caption to "My App v1.0"
-show aboutDlg as a dialog               # waits until the dialog is closed
+show the aboutDlg as a dialog               # waits until the dialog is closed
                                         # (works inside a `when` handler too)
 close the window aboutDlg               # inside the dialog: closes it and returns
 r = the dialog result                   # after it closes: "ok", "cancel",

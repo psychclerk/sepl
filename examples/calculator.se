@@ -4,7 +4,7 @@
 create a window called calcWindow
 set its title to "Calculator"
 set its size to 340 by 460
-show calcWindow
+show the calcWindow
 
 create a vertical layout called calcCol on calcWindow
 

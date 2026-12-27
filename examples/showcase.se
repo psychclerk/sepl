@@ -450,7 +450,7 @@ define a task called openPreviewWindow:
             set previewBox text to "Close was cancelled - uncheck Locked first"
         otherwise:
             say "Preview window closed."
-    show previewWin
+    show the previewWin
     run the event loop
 
 define a task called openModalDialog:
@@ -469,7 +469,7 @@ define a task called openModalDialog:
         close the window modalDlg
     when modalCancelBtn is clicked:
         close the window modalDlg
-    show modalDlg as a dialog
+    show the modalDlg as a dialog
     dlgResult = the dialog result
     set statusBar text to "Dialog result: " + dlgResult
 
@@ -542,7 +542,7 @@ when hideBtn is clicked:
     if labelGone:
         set statusBar text to "The label is gone - destroy is forever"
     otherwise:
-        show tempLabel
+        show the tempLabel
         set statusBar text to "Label shown again"
 when destroyBtn is clicked:
     destroy tempLabel
@@ -642,6 +642,6 @@ bind bindDemoBtn to clicked:
 when mainWindow is closed:
     say "Goodbye! Idle ticks counted: " + idleTicks
 
-show mainWindow
+show the mainWindow
 run the event loop
 say "Showcase closed."
