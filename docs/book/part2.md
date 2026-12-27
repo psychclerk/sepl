@@ -360,7 +360,7 @@ add a tab called firstTab saying "Untitled" to fileTabs
 create a vertical layout called firstTabCol in firstTab
 add a code editor called edit1 to firstTabCol
 set edit1 theme to "light"
-set currentEditor to "edit1"
+currentEditor = "edit1"
 ```
 
 **Open, save and the dirty flag.** Saving remembers the text so the
@@ -407,12 +407,13 @@ define a task called doFind:
     hay = text in currentEditor
     pos = position(lastSearch, hay)
     if pos > 0:
-        go to line (lines(text in currentEditor) ...) in currentEditor
+        go to line lineAt(hay, pos - 1) in currentEditor
 ```
 
-The real `editor.se` computes the line from the character position and
-uses `go to line N in currentEditor` to move the caret and highlight the
-match — read `doFind` there for the full version.
+`position` gives the match as a character offset and `lineAt` turns that
+into a line number; `go to line N in currentEditor` moves the caret and
+highlights the match — read `doFind` in `examples/editor.se` for the
+full version (it also searches from the caret and wraps around).
 
 **One handler for a whole submenu.** Recent files all point at the same
 handler, which reads `the menu item text` to know which path was clicked:
@@ -462,7 +463,7 @@ worth understanding because it explains SEPL's error messages:
 3. **The interpreter** walks the tree and executes it. GUI statements
    create real widgets; expressions evaluate to real values.
 
-The repository's `examples/test.se` is the language's contract: nearly 400
+The repository's `examples/test.se` is the language's contract: 407
 checks covering every feature in this book. Every implementation is
 expected to run it, and the Python and Nim implementations both pass it —
 byte for byte identical output.
@@ -470,7 +471,7 @@ byte for byte identical output.
 ## Chapter 25: The Python Implementation
 
 `sepl.py` is the reference implementation — the one this book's examples
-target. One file, roughly seven thousand lines, no dependencies except
+target. One file, roughly nine thousand lines, no dependencies except
 wxPython for the GUI chapters.
 
 **Run it:**
@@ -482,20 +483,24 @@ python3 sepl.py program.se
 **What it includes:**
 
 - The full language: every statement in Appendix A.
-- The GUI layer, built on wxPython: windows, all controls, menus,
-  toolbars, dialogs, the code editor, markdown and web views.
+- The GUI layer, built on wxPython: windows, all controls, menus
+  (checkable and radio items included), toolbars, dialogs, the code
+  editor, markdown and web views.
 - The database layer over SQLite.
 - Python interop (`import os`, `from math import sqrt`).
 - One hundred built-in functions (Appendix B).
 - The friendly error engine, with suggested corrections.
-- Built-in utilities for SEPL programs: `runProgram`,
-  `runProgramSilent` (no terminal window), `runJIT` and the CLI's
-  `run silent` option — so SEPL programs can launch other SEPL programs.
+- Built-in utilities for SEPL programs: `runProgram` (in-process),
+  `runProgramSilent` (no window), the new-terminal pair `runProgramNewCli`
+  and `runJITNewCli`, and the CLI's `run silent` option — so SEPL programs
+  can launch other SEPL programs.
 
 **Testing your installation:**
 
 ```
 python3 sepl.py examples/test.se      # expect: ALL TESTS PASSED
+python3 -m pytest tests -v            # 116 pytest tests
+python3 tools/test_harness.py         # environment + full report
 python3 sepl.py examples/calculator.se
 ```
 
@@ -518,20 +523,35 @@ nim c --path:. -o:seplbin sepl.nim
 ./seplbin examples/test.se
 ```
 
-**What it includes today:** the complete console language — every
-statement from Parts I–III of this book — and it passes
-`examples/test.se` with output byte-identical to the Python
-implementation, including the 100 builtins, databases, files, classes,
-modules and error handling.
+**The console language** is complete: every statement from Parts I–III of
+this book, and it passes `examples/test.se` with output byte-identical to
+the Python implementation — all 407 checks, the 100 builtins, databases,
+files, classes, modules and error handling.
 
-**What it does not include yet:** the GUI. A GUI program run under the
-Nim runtime prints its output up to the first GUI statement and stops
-with a clean error (`GUI windows are not available in the Nim runtime
-yet`). Console programs run at full speed on any machine.
+**The GUI runs in your browser.** A Nim GUI program starts a small local
+web server and serves its interface to a browser tab; the interpreter,
+files, databases and subprocesses stay on your machine, while the
+browser renders the windows. There are two ways in:
 
-The rule of thumb: **write and test with Python, ship console tools on
-Nim.** Because both pass the same 397-check suite, the switch is a
-one-line change at the top of your runbook.
+```
+sepl --web 8765 program.se        # explicit: serve on port 8765
+sepl program.se                   # GUI programs start the server anyway
+```
+
+The first window fills the whole browser window, and the widgets, menus,
+tabs, dialogs, timers and editors all work — the code editor is the
+Monaco editor (loaded from a CDN; without internet it falls back to a
+plain text editor), so editor themes and languages work too. File and
+folder dialogs use the browser's own pickers; the picked file's content
+is uploaded to the server, and a file that already exists at the same
+path on the server is opened in place.
+
+**What it does not include:** Python interop — `import os` needs Python.
+Every other statement in this book runs the same on both implementations.
+
+The rule of thumb: **write and test with Python, ship anything on Nim** —
+console tools run compiled; GUI apps run from a single executable and
+show their interface in the browser.
 
 ## Chapter 27: The Rust Implementation (a history)
 
@@ -563,9 +583,10 @@ its `CONCORDANCE.md` mapping Python features to Rust crates.
 | --- | --- | --- |
 | Install | Python 3 + wxPython | Nim compiler, then build once |
 | Console language | Complete | Complete, byte-identical tests |
-| GUI | Complete (wx) | Not yet |
+| GUI | Complete (wx) | In a browser (`sepl --web`) |
+| Python interop | `import os`, `from math import ...` | Not available |
 | Speed | Fast enough for apps | Compiled, starts instantly |
-| Best for | Learning, GUI apps, interop | Shipping console tools |
+| Best for | Learning, GUI apps, interop | Shipping tools without Python |
 
 All implementations read the same `.se` files. A program that avoids GUI
 statements runs identically on both — that is the contract
@@ -647,12 +668,17 @@ statements runs identically on both — that is the contract
 | Form | Effect |
 | --- | --- |
 | `create a window called <w>` / `show <w>` / `close the window <w>` | Windows |
+| `show <w> as a dialog` | App-modal: backdrop + wait until closed |
 | `set its title/size/background to ...` | Window props |
 | `set <w> position to <x> by <y>` / `autofit the window <w>` | Placement |
+| `maximize/minimize/restore the window <w>` | Window state |
 | `add a statusbar called <s> on <w> with <n> fields` | Statusbar |
 | `set <s> text to <v> [in field <n>]` | Statusbar text |
 | `add a menu called <m> saying "<t>"` | Menu |
 | `add a menu item saying "<t>" [with shortcut "<k>"] to <m>:` | Menu item |
+| `add a checkable/radio menu item ... to <m>:` | Tickable item |
+| `set <item> checked/enabled to <bool>` | Tick / grey out |
+| `remove the menu item <name>` / `clear the menu <m>` | Remove items |
 | `add a submenu called <s> saying "<t>" to <m>` | Submenu |
 | `add a menu separator to <m>` | Separator |
 | `add a toolbar called <t> on <w>` + `add a tool ... to <t>:` | Toolbar |
@@ -663,13 +689,22 @@ statements runs identically on both — that is the contract
 | `set <c> font to "<name>" size <n> [bold] [italic]` | Fonts |
 | `set <c> background/color to "<c>"` | Colors |
 | `set <c> width/height to <n>` | Sizes |
+| `set <c> editable to <bool>` | Read-only text boxes |
+| `set <c> tooltip to "<t>"` / `set <c> enabled to <bool>` | Extras |
+| `set <c> checked to <bool>` | Tick a checkbox |
+| `hide/show/focus/destroy <control>` | Control lifecycle |
 | `set <c> theme/language to "<v>"` | Editor themes |
 | `set <box> text to [aligned <dir>]` | Text alignment |
+| `set <nb> title to "<t>"` | Rename the selected tab |
+| `set <nb> value to <n>` / `value in <nb>` | Switch / read page |
+| `remove a tab called <n> from <nb>` | Remove a page |
+| `every <n> seconds [called <t>]:` / `after <n> seconds:` | Timers |
+| `stop the timer <t>` | Stop a timer |
 | `when <c> is <event>:` / `bind <c> to <event>:` | Events |
 | `cancel the close` | Veto a window close |
 | `run the event loop` | Start the GUI |
-| `undo/copy/paste/select all in <editor>` | Editor ops |
-| `go to line <n> in <editor>` | Caret + highlight |
+| `undo/redo/cut/copy/paste/select all in <editor>` | Editor ops |
+| `go to line <n> in <editor>` / `select from <a> to <b> in <editor>` | Caret + highlight |
 
 **Dialogs**
 

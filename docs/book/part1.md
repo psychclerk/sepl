@@ -394,6 +394,15 @@ Formatting helpers: `padLeft("7", 3)` gives `"  7"`, `padRight("7", 3)`
 gives `"7  "`, `repeated("ab", 3)` gives `"ababab"`, and `newline()` is the
 line break as a value.
 
+Inside a string, the escapes `\n` (newline), `\t` (tab), `\r`, `\"` and
+`\\` are processed; any other backslash sequence is kept as written, so
+Windows paths like `"C:\my folder\file.txt"` survive:
+
+```sepl
+say "Line one\nLine two"
+say "C:\my folder\file.txt"        # backslashes kept
+```
+
 ## Chapter 8: Numbers, Math and Randomness
 
 The number builtins:
@@ -783,8 +792,9 @@ close the database school
 # Part IV — Graphical Applications
 
 Everything so far runs in a terminal. The GUI chapters build desktop apps —
-windows, buttons, menus, editors — using the same English statements.
-GUI programs need the Python implementation with wxPython installed.
+windows, buttons, menus, editors — using the same English statements. Run
+them with the Python implementation (wxPython installed) or with the Nim
+runtime, which shows the GUI in a browser (Chapter 26).
 
 ## Chapter 16: Your First Window
 
@@ -810,6 +820,14 @@ when mainWin is closed:
     say "Goodbye!"
 when mainWin is resized:
     say "New size"
+```
+
+The window state is under your control too:
+
+```sepl
+maximize the window mainWin
+minimize the window mainWin
+restore the window mainWin
 ```
 
 A statusbar shows one-line messages at the bottom of the window:
@@ -889,6 +907,50 @@ The last line is a text-alignment feature designed for calculator-style
 displays: `set <box> text to aligned right` right-aligns everything in a
 text box, and `set <box> text to "123" aligned right` sets text and
 alignment together. `aligned left` and `aligned center` also work.
+
+### Read-only boxes, tooltips and enabled controls
+
+A text box can be made display-only — the calculator's display uses this
+so the user cannot type into it:
+
+```sepl
+set displayBox editable to false       # read-only
+set displayBox editable to true        # editable again
+```
+
+Every control understands a few more settings:
+
+```sepl
+set okBtn tooltip to "Saves your work"
+set okBtn enabled to false             # greyed out, ignores clicks
+set okBtn enabled to true
+set agreeBox checked to true           # tick a checkbox from code
+```
+
+### More controls
+
+```sepl
+add a radio button called smallBtn saying "Small" to mainWin
+add a radio button called bigBtn saying "Big" to mainWin
+add a three state checkbox called stateBox to mainWin
+add a date picker called dueDate to mainWin
+add a font picker called textFont to mainWin
+add a color picker called themeColor to mainWin
+```
+
+All of them read with `value in`: radio buttons and checkboxes give
+`true`/`false` (a three state checkbox can also answer `"unknown"`), the
+date picker gives `YYYY-MM-DD` text, and the font and color pickers give
+the font name and a `#RRGGBB` color.
+
+### Showing, hiding and removing controls
+
+```sepl
+hide okBtn
+show okBtn
+focus nameBox                   # put the cursor in the box
+destroy okBtn                   # remove it from the window
+```
 
 ## Chapter 18: Layouts and Sizing
 
@@ -980,6 +1042,25 @@ when editorWindow is closed:
             cancel the close
 ```
 
+### Timers: code that runs on a schedule
+
+`every` runs a block repeatedly on an interval; `after` runs it once,
+later. Units can be `milliseconds`, `seconds` or `minutes`, and a timer
+can be named so it can be stopped:
+
+```sepl
+every 2 seconds called clockTick:
+    set statusBar text to currentTime()
+
+after 5 seconds:
+    show an info saying "Time is up!"
+
+stop the timer clockTick
+```
+
+The block runs between events — the rest of the program keeps reacting
+to the user while timers fire.
+
 ## Chapter 20: Menus, Toolbars and Statusbars
 
 Menus are declared, then filled with items. Each item gets its own block —
@@ -1007,6 +1088,42 @@ block, `the menu item text` is the label of the item that was clicked —
 this is how a single handler serves a whole submenu (the editor example
 uses it for its Recent Files list).
 
+### Checkable menu items
+
+A `checkable` menu item keeps a tick mark; a `radio` menu item is
+checkable too, but the items of its menu behave as a group where only one
+can be ticked at a time:
+
+```sepl
+add a checkable menu item called panelItem saying "&Panel" to viewMenu:
+    say "Panel toggled"
+add a radio menu item called smallItem saying "&Small" to sizeMenu:
+    call applySize("small")
+add a radio menu item called bigItem saying "&Big" to sizeMenu:
+    call applySize("big")
+```
+
+The tick is read and written like any other value:
+
+```sepl
+set panelItem checked to true            # tick it from code
+say value in panelItem                   # true or false
+set panelItem checked to false
+```
+
+### Enabling, disabling and removing menu items
+
+Menu items can be greyed out while an action makes no sense, and removed
+or cleared when a list changes (the editor rebuilds its Recent Files menu
+this way):
+
+```sepl
+set saveItem enabled to false            # greyed out
+set saveItem enabled to true
+remove the menu item panelItem
+clear the menu recentsMenu               # remove every item
+```
+
 Toolbars hold icon buttons:
 
 ```sepl
@@ -1031,6 +1148,17 @@ create a vertical layout called controlsCol in controlsTab
 add a heading saying "Input controls" to controlsCol
 
 add a tab called listsTab saying "Data" to mainTabs
+```
+
+Adding a tab also **selects** it, so the code that follows acts on the new
+page. The selected page is renamed by setting the tab layout's `title` —
+this is how the editor renames a tab to the opened file's name:
+
+```sepl
+set mainTabs title to "notes.txt"        # rename the selected tab
+say value in mainTabs                    # the selected page number, from 1
+set mainTabs value to 1                  # switch to the first page
+remove a tab called listsTab from mainTabs
 ```
 
 A **tree** shows branches and leaves:
@@ -1090,6 +1218,17 @@ pickedFolder = the folder to choose
 pickedColor = the color to choose
 ```
 
+### Modal windows
+
+A window shown `as a dialog` is **app-modal**: it stays above the other
+windows (with a dimmed backdrop), the rest of the program pauses, and the
+statement does not return until the dialog window is closed:
+
+```sepl
+show settingsWin as a dialog
+say "The dialog is closed"        # runs after the user closes it
+```
+
 ## Chapter 23: Editor Widgets and Multiple Windows
 
 Three advanced widgets turn SEPL into an app platform.
@@ -1145,8 +1284,17 @@ define a task called openPreview:
 
 ### Running other programs
 
-The builtins `runProgram` and `runProgramSilent` launch another file —
-including another SEPL script. `runProgram("app.se")` runs it with a
-terminal; `runProgramSilent("app.se")` runs it **without** a terminal
-window. The editor example uses exactly this pair for its Run and
-Run Silent toolbar buttons.
+The builtins around running other files come in three flavours.
+`runProgram("app.se")` runs another SEPL file **in this process**, like a
+subroutine with a fresh interpreter — it returns when the file finishes.
+`runProgramNewCli("app.se")` opens a **new terminal window** that stays
+open after the program ends (its `runJITNewCli` cousin runs the JIT
+version); `runProgramSilent("app.se")` launches it **without any
+window**, in the background. The editor example wires all three to its
+Run, Run JIT and Run Silent toolbar buttons:
+
+```sepl
+call runProgram(currentFile)          # in this process, wait for it
+call runProgramNewCli(currentFile)    # new terminal window
+call runProgramSilent(currentFile)    # no window at all
+```
