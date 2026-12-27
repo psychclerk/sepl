@@ -53,17 +53,16 @@ proc lookupVarStr(interp: SeplInterpreter,
   return ""
 
 proc nameExists(name: string): bool =
-  gui.gWidgets.hasKey(name) or gui.gWindows.hasKey(name) or
-  gui.gLayouts.hasKey(name)
+  gui.nameKnown(name)
 
 proc resolveCtl(interp: SeplInterpreter,
                 env: var OrderedTable[string, SeplValue],
                 name: string): string =
   ## a control/window reference: the literal name when it exists, else the
   ## variable's value when that names an existing control/window
-  if gui.gWidgets.hasKey(name) or gui.gWindows.hasKey(name): return name
+  if gui.nameKnown(name): return name
   let v = lookupVarStr(interp, env, name)
-  if v.len > 0 and (gui.gWidgets.hasKey(v) or gui.gWindows.hasKey(v)):
+  if v.len > 0 and gui.nameKnown(v):
     return v
   name
 
@@ -82,7 +81,7 @@ proc resolveTargetName(interp: SeplInterpreter,
                        name: string): string =
   ## a container reference (layout/window/toolbar/control): literal when it
   ## exists, else the variable's value
-  if nameExists(name) or gui.toolbars().hasKey(name): return name
+  if nameExists(name) or gui.isToolbarName(name): return name
   let v = lookupVarStr(interp, env, name)
   if v.len > 0: return v
   name

@@ -12,6 +12,7 @@ type NodeBody* = seq[Node]
 var gSrv: WsServer = nil
 var gConnected = false
 var gBuffer: seq[JsonNode] = @[]      # commands sent before the browser is ready
+var gPageHtml = ""
 var gOpenWindows: seq[string] = @[]
 var gCurrentWin = ""
 var gLastMenuLabel = ""
@@ -127,7 +128,43 @@ proc nextId(): int =
   inc(gNextReadId)
   gNextReadId
 
+var gLastText: Table[string, string]           # control -> last text sent
+var gLastVal: Table[string, tuple[k: string, s: string, i: int, b: bool]]
+
+proc connected*(): bool = gSrv != nil and gConnected
+
+proc cacheText(name, text: string) =
+  gLastText[name] = text
+
+proc cacheValue(name, k, s: string, i: int, b: bool) =
+  gLastVal[name] = (k, s, i, b)
+
 proc webRead*(what, name: string, part = ""): JsonNode =
+  if not connected():
+    # no browser yet: answer from the cache of what the program last sent
+    case what
+    of "text": return %*gLastText.getOrDefault(name, "")
+    of "value":
+      let v = gLastVal.getOrDefault(name, ("str", "", 0, false))
+      case v.k
+      of "bool": return %v.b
+      of "int": return %v.i
+      else: return %*v.s
+    of "selection": return %*""
+    of "caret": return %1
+    of "position", "size", "scroll": return %*[0, 0]
+    of "maximized", "minimized": return %false
+    of "itemcount": return %0
+    of "selectedrow": return newJNull()
+    of "selectednumber": return %0
+    of "statusfield": return %*gLastText.getOrDefault(name, "")
+    of "clipboard": return %*""
+    of "mouse": return %*[0, 0]
+    of "dialogresult": return %*""
+    of "droppedfiles": return %*[]
+    of "checked": return %false
+    of "menulabel": return %*""
+    else: return newJNull()
   let id = nextId()
   var cmd = %*{"t": "read", "id": id, "what": what, "name": name}
   if part.len > 0:
@@ -136,6 +173,8 @@ proc webRead*(what, name: string, part = ""): JsonNode =
   webWaitReply(id)
 
 proc webDialog*(kind: string, args: JsonNode): JsonNode =
+  if not connected():
+    return %*{"ok": false, "text": ""}
   let id = nextId()
   var cmd = %*{"t": "dialog", "id": id, "kind": kind}
   for k, v in args:
@@ -148,7 +187,9 @@ proc webDialog*(kind: string, args: JsonNode): JsonNode =
 
 # ---------- server lifecycle ----------
 proc webGuiStart*(port: int, pageHtml: string): int =
-  ## open the listener and wait until a browser connects and is ready
+  ## open the listener and return; the browser connects when the page is
+  ## opened (accepted on the first round-trip or at the event loop).
+  ## Commands are buffered until then.
   var p = port
   var srv: WsServer = nil
   while srv == nil and p < port + 10:
@@ -160,20 +201,24 @@ proc webGuiStart*(port: int, pageHtml: string): int =
     raise newException(CatchableError,
       "could not open a port between " & $port & " and " & $(port + 9))
   gSrv = srv
+  gPageHtml = pageHtml
   echo "SEPL web server running at http://localhost:" & $p &
        " — open it in a browser"
   echo "Press Ctrl+C to stop."
   flushFile(stdout)
-  serveUntilUpgrade(gSrv, pageHtml)
+  result = p
+
+proc webEnsureClient*() =
+  ## accept a browser (blocking) when one is needed and none is connected
+  if gSrv == nil or gConnected or gQuit: return
+  serveUntilUpgrade(gSrv, gPageHtml)
   gConnected = true
-  # wait for the page to be ready so buffered commands land on a live DOM
   var found: JsonNode = nil
   while found == nil and not gQuit:
     webPumpInto(found, -1)
   for cmd in gBuffer:
     sendFrameText(gSrv.client, $cmd)
   gBuffer = @[]
-  result = p
 
 proc webGuiStop*() =
   if gSrv != nil:
@@ -286,6 +331,22 @@ proc setControlProp*(name, prop, s: string, num: int): bool =
   if prop == "items":
     return false
   let val = if s.len == 0 and num != 0: $num else: s
+  case prop
+  of "text", "caption", "label", "title":
+    cacheText(name, val)
+  of "value":
+    let kind = gWebNames.getOrDefault(name, "")
+    case kind
+    of "checkbox":
+      cacheValue(name, "bool", "", 0, val.toLowerAscii() == "true")
+    of "radiobutton":
+      cacheValue(name, "bool", "", 0, val.toLowerAscii() == "true")
+    of "slider", "spinner", "progressbar":
+      cacheValue(name, "int", "", num, false)
+    else:
+      cacheValue(name, "str", val, 0, false)
+  else:
+    discard
   opGui("ctlprop", name, prop, val)
   true
 
@@ -336,6 +397,7 @@ proc addStatusbar*(winName, name: string, fields: int): bool =
 
 proc setStatusText*(name, text: string, field: int): bool =
   if not gWebNames.hasKey(name): return false
+  if field <= 1: cacheText(name, text)
   opSimple("statusfield", name, @[%text, %field])
   true
 
@@ -572,6 +634,7 @@ proc controlColorDialog*(): string =
 
 # ---------- event loop ----------
 proc webRunEventLoop*(winName: string) =
+  webEnsureClient()
   if winName.len > 0 and gWebNames.hasKey(winName):
     gCurrentWin = winName
     opSimple("show", winName)

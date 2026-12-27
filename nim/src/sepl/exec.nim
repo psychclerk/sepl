@@ -792,16 +792,9 @@ proc execute*(interp: SeplInterpreter, node: Node,
       node of AutofitStmt or node of CenterWindowStmt or
       node of CancelCloseStmt or node of RemoveTabStmt or
       node of CopyToClipboardStmt or node of TimerStmt:
-    when defined(windows):
-      if execGuiStmt(interp, node, env):
-        return
-    else:
-      if gui.webActive():
-        if execGuiStmt(interp, node, env):
-          return
-        raise seplError("Unknown GUI statement", node.line)
-    raise seplError("GUI features are not available in the Nim runtime yet",
-                    node.line)
+    if execGuiStmt(interp, node, env):
+      return
+    raise seplError("Unknown GUI statement", node.line)
   # ---- database ----
   if node of OpenDatabaseStmt:
     let a = OpenDatabaseStmt(node)

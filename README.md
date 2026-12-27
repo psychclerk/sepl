@@ -1007,10 +1007,9 @@ python sepl.py --version           # print the version (or: python sepl.py -V)
 The Nim build takes the same scripts:
 
 ```
-sepl program.se                    # run normally (Windows GUI)
+sepl program.se                    # run normally (GUI in a browser)
 sepl --version                     # print the version
-sepl --js program.se               # translate to JavaScript, see below
-sepl --web [port] program.se       # run natively, GUI in a browser, see below
+sepl --web [port] program.se       # force the web server, see below
 ```
 
 `--jit` translates the SEPL program into a real Python file
@@ -1072,79 +1071,29 @@ Notes:
   `examples/editor.se`) work in the compiled version.
 - The first start of a `--onefile` program is a little slower, because it
   unpacks itself; later starts are faster.
-- The `--jit` compiler inside the compiled program works the same way.
-
-### Running in the browser (Nim `sepl --js`)
-
-The Nim implementation can translate a SEPL program into JavaScript that
-runs in any modern browser, with the whole GUI API implemented on top of
-the DOM:
-
-```
-sepl --js examples/calculator.se
-```
-
-This writes two files next to the program:
-
-- `calculator.html` — a self-contained page (runtime + styles + program).
-  Open it in a browser and the program runs.
-- `calculator.js` — the same runtime plus the translated program as one
-  file, so you can also run non-GUI programs with Node: `node calculator.js`.
-
-What works in the browser:
-
-- The whole language: variables, decisions, loops, tasks, lists,
-  dictionaries, classes, errors, try/raise — the full `examples/test.se`
-  suite passes (397 checks) under Node.
-- The GUI API: windows, dialog windows (`show X as a dialog` plus
-  `the dialog result`), vertical/horizontal/grid/scrollable/tab layouts,
-  every widget (buttons, labels, headings, text boxes with
-  `aligned left|right|center` and `editable`, check boxes, three-state
-  check boxes, radio buttons, drop downs, lists, list views with columns,
-  rows, sorting and column widths, trees, sliders, spinners, progress
-  bars, code editors with themes, markdown viewer, web view, images with
-  scaling, date/time/font/color pickers, separators), menus (including
-  checkable and radio items, submenus, separators, `value in`/`checked`/
-  `enabled`), toolbar, statusbar with fields and widths, and all the
-  events (`when`/`bind`, timers with `after`/`every`/`stop the timer`,
-  `when the app is idle`, file drop).
-- Reads: `text in`, `value in`, `selection in`, `caret line/column`,
-  `item count in`, `selected row/number in`, `position/size/scroll in`,
-  `the clipboard` (write with `copy X to the clipboard`),
-  `the mouse position`, `the dialog result`, `the dropped files`.
-
-Browser differences from the desktop runtimes:
-
-- Files live in the browser's `localStorage` (they persist between page
-  reloads, but are not real files on disk).
-- Databases are JSON tables stored in `localStorage`; only `SELECT`
-  queries are supported.
-- Subprocess functions (`runProgram` and friends) show a message instead
-  of starting a process.
-- `ask` dialogs use the browser's `prompt`/`confirm`; the markdown viewer
-  and web view are minimal (the web view is an `<iframe>`).
-- Date, time, font and color pickers use the browser's native inputs.
 
 ### Running with the GUI in a browser (`sepl --web`)
 
-`sepl --web` keeps the whole program running natively in the sepl process —
-real files on disk, file-backed databases, subprocesses, the full stdlib —
-and streams only the GUI to a thin client in your browser:
+The Nim runtime has no desktop GUI. When a program uses the GUI — any
+window, control, menu, timer — sepl starts a small web server and streams
+only the GUI to a thin client in your browser, while the program itself
+keeps running natively in the sepl process: real files on disk, file-backed
+databases, subprocesses, the full stdlib.
 
 ```
-sepl --web examples/calculator.se
-sepl --web 9000 examples/calculator.se    # choose the port (default 8765)
+sepl examples/calculator.se               # starts the server automatically
+sepl --web examples/calculator.se         # force it (default port 8765)
+sepl --web 9000 examples/calculator.se    # choose the port
 ```
 
-This prints `SEPL web server running at http://localhost:8765` and waits for
-a browser. Open that address and the window appears; buttons, menus, edits
+This prints `SEPL web server running at http://localhost:8765`. Open that
+address in a browser and the window appears; buttons, menus, edits
 and dialogs all work, but every handler runs on the server.
 
 What this means:
 
 - The GUI statements are translated into commands sent over a WebSocket;
-  the browser page renders them with the same DOM driver the `--js` backend
-  uses, and reports clicks, edits and other events back.
+  the browser page renders them on top of the DOM, and reports clicks, edits and other events back.
 - `text in X`, `value in X` and friends round-trip to the browser, so
   handlers can read exactly what the user sees.
 - Files, databases and `runProgram` operate on the machine running sepl,
@@ -1162,7 +1111,7 @@ What this means:
 |---|---|
 | `sepl.py` | The whole language: interpreter, compiler, GUI — one file |
 | `sepl_ide.py` | The visual IDE (see section 20) |
-| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe` (Windows GUI via Win32; databases via a file-backed engine); `sepl --js program.se` translates programs to JavaScript with the full GUI API on the DOM, and `sepl --web program.se` runs the program natively while showing the GUI in a browser (see section 16) |
+| `nim/` | The Nim implementation: same language, compiles to a standalone `sepl.exe`; the program runs natively (files, databases, subprocesses) and the GUI is rendered in a browser over a WebSocket (see section 16) |
 | `examples/test.se` | The regression suite (400+ checks); run it after any change |
 | `test_sepl_gui.py` | GUI-layer test suite: windows, controls, layouts, events, dialogs, error paths — runs headless |
 | `examples/showcase.se` | A tabbed tour of every GUI widget and dialog |
