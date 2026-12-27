@@ -6,6 +6,7 @@ Object.assign(S, {
   window(name) {
     const div = document.createElement("div");
     div.className = "sepl-window";
+    if (Object.keys(S.windows).length === 0) div.classList.add("main");
     div.dataset.seplName = name;
     div.innerHTML = '<div class="sepl-titlebar"><span class="sepl-title"></span>' +
       '<span class="sepl-closebtn" title="Close">\u2715</span></div>' +
@@ -39,10 +40,12 @@ Object.assign(S, {
     switch (prop) {
       case "title": p.title.textContent = S.text(a); break;
       case "size":
+        if (w.classList.contains("main")) break;
         w.style.width = S.toNum(a) + "px";
         w.style.height = S.toNum(b) + "px";
         break;
       case "position":
+        if (w.classList.contains("main")) break;
         w.style.left = S.toNum(a) + "px";
         w.style.top = S.toNum(b) + "px";
         break;
@@ -98,7 +101,7 @@ Object.assign(S, {
   },
   center(name) {
     const w = S.windows[name];
-    if (!w) return;
+    if (!w || w.classList.contains("main")) return;
     requestAnimationFrame(() => {
       w.style.left = Math.max(0, (window.innerWidth - w.offsetWidth) / 2) + "px";
       w.style.top = Math.max(0, (window.innerHeight - w.offsetHeight) / 2) + "px";
@@ -106,7 +109,7 @@ Object.assign(S, {
   },
   autofit(name) {
     const w = S.windows[name];
-    if (!w) return;
+    if (!w || w.classList.contains("main")) return;
     w.style.width = "auto";
     w.style.height = "auto";
   },
@@ -440,9 +443,10 @@ Object.assign(S, {
   },
 
   // ---------- menus ----------
-  menu(name, label) {
-    const winName = S.currentWindow || "mainWindow";
-    const bar = S.parts(winName).menubar;
+  menu(name, label, winName) {
+    const wname = winName || S.currentWindow || "mainWindow";
+    if (S.windows[wname]) S.currentWindow = wname;
+    const bar = S.parts(wname).menubar;
     bar.style.display = "flex";
     const title = document.createElement("div");
     title.className = "sepl-menu-title";

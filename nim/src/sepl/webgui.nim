@@ -404,7 +404,7 @@ proc setStatusText*(name, text: string, field: int): bool =
 # ---------- menus ----------
 proc addMenu*(winName, menuName, label: string): bool =
   gWebNames[menuName] = "menu"
-  opGui("menu", menuName, label, "")
+  opGui("menu", menuName, label, winName)
   true
 
 proc addMenuItemEx*(menuName, name, label, shortcut: string,

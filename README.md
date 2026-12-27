@@ -1088,7 +1088,10 @@ sepl --web 9000 examples/calculator.se    # choose the port
 
 This prints `SEPL web server running at http://localhost:8765`. Open that
 address in a browser and the window appears; buttons, menus, edits
-and dialogs all work, but every handler runs on the server.
+and dialogs all work, but every handler runs on the server. The main
+window (the first one the program shows) fills the whole browser window —
+any size the program sets is ignored; extra windows float and keep their
+size.
 
 What this means:
 
