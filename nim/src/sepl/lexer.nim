@@ -134,7 +134,16 @@ proc tokenize*(source: string): seq[Token] =
         var buf = ""
         while e < n and line[e] != '"':
           if line[e] == '\\' and e + 1 < n:
-            buf.add(line[e + 1])
+            case line[e + 1]
+            of 'n': buf.add('\n')
+            of 't': buf.add('\t')
+            of 'r': buf.add('\r')
+            of '\\': buf.add('\\')
+            of '"': buf.add('"')
+            else:
+              # unknown escape: keep the backslash (Windows paths survive)
+              buf.add('\\')
+              buf.add(line[e + 1])
             inc e
           else:
             buf.add(line[e])

@@ -67,6 +67,10 @@ proc createWindow*(name: string) =
 
 proc showWindowSafe*(name: string): bool = webgui.showWindowSafe(name)
 
+proc showWindowModal*(name: string): bool =
+  bindWebBridge()
+  webgui.showWindowModal(name)
+
 proc closeWindow*(name: string): bool = webgui.webCloseWindow(name)
 
 proc setWindowProp*(name, prop: string, s: string, a, b: int): bool =
