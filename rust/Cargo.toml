@@ -1,0 +1,15 @@
+[package]
+name = "sepl"
+version = "1.0.0"
+edition = "2021"
+description = "SEPL — Simple English Programming Language (standalone console runtime in Rust)"
+
+[[bin]]
+name = "sepl"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

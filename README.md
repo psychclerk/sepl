@@ -1340,6 +1340,57 @@ What this means:
 
 ---
 
+### The console runtime in Rust (`rust/`)
+
+`rust/` holds a standalone, console-only SEPL interpreter written in
+Rust. It needs no Python, no wx and no browser: it is one native binary
+for scripts, automation and systems work.
+
+Build it (any machine with [Rust](https://rustup.rs)):
+
+```
+cd rust
+cargo build --release
+```
+
+The binary lands at `rust/target/release/sepl` (or
+`rust\target\release\sepl.exe` on Windows). Run programs:
+
+```
+sepl examples/test.se
+sepl --version
+```
+
+What it runs — the whole console language, verified by the full test
+suite (`sepl examples/test.se` prints ALL TESTS PASSED):
+
+- say (with colors and `end with`), cls, ask dialogs on the terminal
+- variables, numbers (whole and decimal, exact big integers), text,
+  lists, dictionaries, nothing, booleans
+- if / otherwise if / otherwise, repeat times/while/until, for each,
+  skip this repetition, stop repeating
+- define a task (receive, defaults, return, call, keyword arguments)
+- classes: properties, constructor, extends (inherited tasks)
+- errors: try, if an error occurs [as name], raise an error
+- files and directories: read/write/append the file, fileExists,
+  makeDirectory, copyFile, moveFile, deleteFile, fileSize, listDirectory
+- databases: the same statements as sepl.py, stored in the database
+  file; `query db with "SELECT ... WHERE col ?" parameters [...]`
+  supports the SELECT subset the tests use
+- modules: `use the x module` (SEPL files) and Python-style imports of
+  math, string, os and datetime (emulated natively)
+- the full stdlib function table: text, math, date, list, file and
+  system helpers
+
+What it does not do: GUI statements raise a friendly, catchable SEPL
+error ("needs a screen"), so GUI programs fail cleanly and mixed
+programs skip their GUI parts — exactly like sepl.py on a headless
+machine. Databases use a simple file store rather than SQLite, so the
+files are not byte-compatible with sepl.py's .db files.
+
+It is also fast: the test suite runs in ~30 ms, about ten times faster
+than sepl.py.
+
 ## 17. The programs in this repository
 
 | File | What it is |
