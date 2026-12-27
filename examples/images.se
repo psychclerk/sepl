@@ -37,5 +37,5 @@ when closeBtn is clicked:
 when imageWindow is closed:
     say "Image demo closed."
 
-show imageWindow
+show the imageWindow
 run the event loop

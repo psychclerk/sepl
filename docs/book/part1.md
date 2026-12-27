@@ -802,7 +802,7 @@ runtime, which shows the GUI in a browser (Chapter 26).
 create a window called mainWin
 set its title to "Hello GUI"
 set its size to 400 by 300
-show mainWin
+show the mainWin
 run the event loop
 ```
 
@@ -1225,7 +1225,7 @@ windows (with a dimmed backdrop), the rest of the program pauses, and the
 statement does not return until the dialog window is closed:
 
 ```sepl
-show settingsWin as a dialog
+show the settingsWin as a dialog
 say "The dialog is closed"        # runs after the user closes it
 ```
 
@@ -1279,7 +1279,7 @@ define a task called openPreview:
     set its title to "Preview"
     set its size to 520 by 460
     set previewWin position to 560 by 200
-    show previewWin
+    show the previewWin
 ```
 
 ### Running other programs

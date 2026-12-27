@@ -108,7 +108,7 @@ the display:
 create a window called calcWindow
 set its title to "Calculator"
 set its size to 340 by 460
-show calcWindow
+show the calcWindow
 
 create a vertical layout called calcCol on calcWindow
 
@@ -398,7 +398,7 @@ define a task called openFind:
     create a horizontal layout called frRow on findWindow
     add a button called findNextBtn to frRow
     set findNextBtn caption to "Find next"
-    show findWindow
+    show the findWindow
     when findNextBtn is clicked:
         lastSearch = text in findBox
         call doFind()
@@ -667,7 +667,7 @@ statements runs identically on both — that is the contract
 
 | Form | Effect |
 | --- | --- |
-| `create a window called <w>` / `show <w>` / `close the window <w>` | Windows |
+| `create a window called <w>` / `show the <w>` / `close the window <w>` | Windows |
 | `show <w> as a dialog` | App-modal: backdrop + wait until closed |
 | `set its title/size/background to ...` | Window props |
 | `set <w> position to <x> by <y>` / `autofit the window <w>` | Placement |

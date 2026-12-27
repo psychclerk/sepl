@@ -346,6 +346,6 @@ when btnEqual is clicked:
 when btnPlus is clicked:
     pressDigit("+")
 
-show mainWin
+show the mainWin
 
 run the event loop

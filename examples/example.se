@@ -180,6 +180,6 @@ add a leaf saying "Test dialogs" to normalBranch
 set statusBar text to "Demo ready. Started at " + startupTime
 
 say "Window is opening..." in green
-show mainWindow
+show the mainWindow
 run the event loop
 say "Demo finished. Goodbye!" in cyan
