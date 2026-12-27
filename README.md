@@ -773,6 +773,225 @@ destroy oldPanel                   # remove a widget or layout for good
                                    # (windows use `close the window` instead)
 ```
 
+### Each widget, one by one
+
+Every widget follows the same shape: **add** it, **set** its properties,
+**read** it with `text in` / `value in` / `selection in`, and **react**
+with `when ... is ...:`. This section lists each one's own forms.
+
+#### Label and heading
+
+```sepl
+add a label called greeting to mainCol
+set greeting caption to "Welcome, Anika!"     # or: set greeting text to ...
+set greeting font to "Arial" size 14 bold italic   # bold/italic optional
+set greeting background to "yellow"           # the label's box
+set greeting color to "red"                   # the text color
+add a heading saying "Settings" to mainCol    # a bold title line
+```
+
+#### Text box and text area
+
+```sepl
+add a text box called nameBox to mainCol
+set nameBox text to "type here"
+set nameBox width to 220                      # pixels
+set nameBox text to "Total:" aligned right    # left | right | center
+set nameBox editable to false                 # read-only display
+say text in nameBox                           # what the user typed
+when nameBox is entered:                      # Enter pressed in the box
+    say "You typed " + text in nameBox
+when nameBox is changed:                      # every keystroke
+    set statusBar text to "typing..."
+
+add a text area called notesBox to mainCol    # multi-line
+set notesBox text to "line one\nline two"
+```
+
+#### Button
+
+```sepl
+add a button called okBtn to mainCol
+set okBtn caption to "OK"
+set okBtn background to "#A5D6A7"
+set okBtn enabled to false                    # greyed out, no clicks
+set okBtn tooltip to "Saves your work"
+when okBtn is clicked:
+    say "clicked"
+```
+
+#### Checkbox and three state checkbox
+
+```sepl
+add a checkbox called agreeBox to mainCol
+set agreeBox caption to "I agree"
+set agreeBox checked to true                  # tick it from code
+say value in agreeBox                         # true / false
+when agreeBox is changed:
+    say value in agreeBox
+
+add a three state checkbox called maybeBox to mainCol
+say value in maybeBox                         # true / false / "unknown"
+```
+
+#### Radio button
+
+```sepl
+add a radio button called sizeSmall saying "Small" to mainCol
+add a radio button called sizeBig saying "Big" to mainCol
+                                              # radios in the same window
+                                              # form a group: picking one
+                                              # deselects the others
+set sizeSmall checked to true
+say value in sizeSmall                        # true for the picked one
+when sizeBig is changed:
+    say "Big picked"
+```
+
+#### Dropdown
+
+```sepl
+add a dropdown called fruitChoice to mainCol
+set fruitChoice items to ["Apple", "Banana", "Cherry"]
+set fruitChoice value to "Banana"             # pick by text (or by number)
+say value in fruitChoice                      # the chosen item's text
+when fruitChoice is changed:
+    say "Picked: " + value in fruitChoice
+```
+
+#### List
+
+```sepl
+add a list called colorList to mainCol
+set colorList items to ["Red", "Green", "Blue"]
+say selection in colorList                    # the selected item
+say item count in colorList                   # 3
+set colorList value to 2                      # select row 2 (from 1)
+insert "Cyan" into colorList at 1             # insert at a position
+remove row 2 from colorList                   # remove one item
+when colorList is changed:
+    say "Chosen: " + selection in colorList
+```
+
+#### Slider, spinner and progress bar
+
+```sepl
+add a slider called volumeSlider to mainCol
+set volumeSlider value to 40                  # 0..100
+say value in volumeSlider                     # a number
+
+add a spinner called countSpinner to mainCol
+set countSpinner value to 1                   # arrow buttons + typing
+
+add a progress bar called downloadBar to mainCol
+set downloadBar value to 65                   # 0..100
+when volumeSlider is changed:
+    set downloadBar value to value in volumeSlider
+```
+
+#### List view
+
+```sepl
+add a list view called priceList to mainCol
+add a column saying "Item" to priceList with width 170
+add a column saying "Price" to priceList
+add a row with ["Apples", "1.20"] to priceList
+add a row with ["Bananas", "0.90"] to priceList
+set priceList "Price" column width to 100     # one column's pixel width
+                                              # (-1 auto-fits the content)
+set priceList grid lines to on                # row/column lines
+set priceList row 2 to ["Pears", "1.40"]      # replace a row's columns
+set priceList value to 1                      # select row 1
+sort priceList by column 2                    # sort by a column
+say selected row in priceList                 # ["Apples", "1.20"]
+say selected number in priceList              # the row's number (from 1)
+say text in priceList                         # the selected row's 1st column
+when priceList is changed:
+    say "Row picked"
+when priceList is rightclicked:
+    show the menu viewMenu at the mouse       # context menu on a row
+```
+
+#### Tree
+
+```sepl
+add a tree called categoryTree to mainCol
+add a branch called fruitsBranch saying "Fruits" to categoryTree
+add a leaf saying "Apple" to fruitsBranch
+add a leaf saying "Banana" to fruitsBranch
+add a branch called vegBranch saying "Vegetables" to categoryTree
+add a leaf saying "Carrot" to vegBranch
+say text in categoryTree                      # the selected item's text
+when categoryTree is changed:
+    say "Tree: " + text in categoryTree
+when categoryTree is expanded:                # also: collapsed
+    say "branch unfolded"
+```
+
+#### Image
+
+```sepl
+add an image called logoPic to mainCol
+set logoPic image to "logo.png"               # swap the picture any time
+scale the image logoPic to 64 by 32           # resize the shown picture
+say text in logoPic                           # the file path it shows
+```
+
+#### Date, font and color pickers
+
+```sepl
+add a date picker called dueDate to mainCol
+say value in dueDate                          # "YYYY-MM-DD"
+add a font picker called fontPick to mainCol
+say value in fontPick                         # the chosen font's name
+add a color picker called colorPick to mainCol
+say value in colorPick                        # "#RRGGBB"
+```
+
+#### Code editor
+
+```sepl
+add a code editor called codeBox to mainCol
+set codeBox text to "def greet():"            # the whole content
+set codeBox theme to "monokai"                # light | dark | monokai | qbasic
+set codeBox language to "python"              # sepl | python | plaintext |
+                                              # markdown
+set codeBox font to "Courier New" size 12
+set codeBox editable to false                 # read-only viewer
+say text in codeBox                           # the full text
+say caret line in codeBox                     # the cursor's line (from 1)
+say caret column in codeBox                   # and column (from 1)
+go to line 10 in codeBox                      # move the caret there
+select from 1 to 10 in codeBox                # highlight a character range
+undo in codeBox
+redo in codeBox
+cut in codeBox
+copy in codeBox
+paste in codeBox
+select all in codeBox
+when codeBox is textchanged:                  # fires after typing pauses
+    set statusBar text to "Modified"
+when codeBox is caretmoved:
+    call updateCaret()
+```
+
+#### Markdown viewer and web view
+
+```sepl
+add a markdown viewer called docView to mainCol
+set docView text to "## Notes\n- renders\n- markdown"
+
+add a web view called helpView to mainCol
+set helpView text to "<h2>Help</h2>"          # HTML content
+set helpView text to "https://example.com"    # or a URL
+```
+
+#### Separator
+
+```sepl
+add a separator to mainCol                    # a thin dividing line
+```
+
 ### Menus, toolbar, statusbar
 
 ```sepl
