@@ -1,0 +1,351 @@
+Note that ============================================================
+Note that Calculator — hand coded in SEPL
+Note that ============================================================
+
+create a window called mainWin
+set its title to "Calculator"
+set its size to 500 by 400
+center the window mainWin
+
+add a menu called fileMenu saying "&File"
+add a menu item saying "&Quit" to fileMenu:
+    close the window mainWin
+
+add a menu called helpMenu saying "&Help"
+add a menu item saying "&About" to helpMenu:
+    show an info saying "Calculator hand coded in SEPL"
+
+add a statusbar called sBar on mainWin with 2 fields
+set sBar text to "Ready"
+
+create a vertical layout called mainCol in mainWin
+
+add a text box called display to mainCol
+set display font to "Consolas" size 14
+set display text to "0" aligned right
+
+create a horizontal layout called firstRow in mainCol
+add a button called btnLtBracket to firstRow
+set btnLtBracket caption to "("
+add a button called btnRtBracket to firstRow
+set btnRtBracket caption to ")"
+add a button called btnPercent to firstRow
+set btnPercent caption to "%"
+add a button called btnClear to firstRow
+set btnClear caption to "C"
+
+create a horizontal layout called secondRow in mainCol
+add a button called btn7 to secondRow
+set btn7 caption to "7"
+add a button called btn8 to secondRow
+set btn8 caption to "8"
+add a button called btn9 to secondRow
+set btn9 caption to "9"
+add a button called btnDiv to secondRow
+set btnDiv caption to "/"
+
+create a horizontal layout called thirdRow in mainCol
+add a button called btn4 to thirdRow
+set btn4 caption to "4"
+add a button called btn5 to thirdRow
+set btn5 caption to "5"
+add a button called btn6 to thirdRow
+set btn6 caption to "6"
+add a button called btnMult to thirdRow
+set btnMult caption to "*"
+
+create a horizontal layout called fourthRow in mainCol
+add a button called btn1 to fourthRow
+set btn1 caption to "1"
+add a button called btn2 to fourthRow
+set btn2 caption to "2"
+add a button called btn3 to fourthRow
+set btn3 caption to "3"
+add a button called btnSub to fourthRow
+set btnSub caption to "-"
+
+create a horizontal layout called fifthRow in mainCol
+add a button called btn0 to fifthRow
+set btn0 caption to "0"
+add a button called btnDot to fifthRow
+set btnDot caption to "."
+add a button called btnEqual to fifthRow
+set btnEqual caption to "="
+add a button called btnPlus to fifthRow
+set btnPlus caption to "+"
+
+Note that ---------- state ----------
+
+equation = ""
+previous = "start"
+
+Note that ---------- expression evaluator ----------
+
+evalPos = 1
+evalError = false
+
+define a task called curChar:
+    if evalPos > length(equation):
+        return ""
+    return substring(equation, evalPos, 1)
+
+define a task called skipSpaces:
+    repeat while curChar() == " ":
+        evalPos = evalPos + 1
+
+define a task called evalAtom:
+    skipSpaces()
+    c = curChar()
+    if c == "":
+        evalError = true
+        return 0
+    if c == "(":
+        evalPos = evalPos + 1
+        v = evalExpr()
+        skipSpaces()
+        if curChar() == ")":
+            evalPos = evalPos + 1
+        otherwise:
+            evalError = true
+    otherwise:
+        startPos = evalPos
+        seenDot = false
+        repeat while curChar() != "":
+            ch = curChar()
+            if ch >= "0" and ch <= "9":
+                evalPos = evalPos + 1
+            otherwise if ch == "." and not seenDot:
+                seenDot = true
+                evalPos = evalPos + 1
+            otherwise:
+                stop repeating
+        numText = substring(equation, startPos, evalPos - startPos)
+        if numText == "":
+            evalError = true
+            return 0
+        v = tofloat(numText)
+    repeat while curChar() == "%":
+        v = v / 100
+        evalPos = evalPos + 1
+        skipSpaces()
+    return v
+
+define a task called evalFactor:
+    skipSpaces()
+    if curChar() == "-":
+        evalPos = evalPos + 1
+        return 0 - evalFactor()
+    if curChar() == "+":
+        evalPos = evalPos + 1
+        return evalFactor()
+    return evalAtom()
+
+define a task called evalTerm:
+    v = evalFactor()
+    stopNow = false
+    repeat while not stopNow:
+        skipSpaces()
+        c = curChar()
+        if c == "*" or c == "/":
+            evalPos = evalPos + 1
+            r = evalFactor()
+            if c == "*":
+                v = v * r
+            otherwise:
+                if r == 0:
+                    evalError = true
+                    return 0
+                v = v / r
+        otherwise:
+            stopNow = true
+    return v
+
+define a task called evalExpr:
+    v = evalTerm()
+    stopNow = false
+    repeat while not stopNow:
+        skipSpaces()
+        c = curChar()
+        if c == "+" or c == "-":
+            evalPos = evalPos + 1
+            r = evalTerm()
+            if c == "+":
+                v = v + r
+            otherwise:
+                v = v - r
+        otherwise:
+            stopNow = true
+    return v
+
+define a task called evaluate:
+    evalError = false
+    evalPos = 1
+    if equation == "":
+        return ""
+    v = evalExpr()
+    skipSpaces()
+    if evalPos <= length(equation):
+        evalError = true
+    if evalError:
+        return "Error"
+    if v == round(v) and absolute(v) < 1000000000000000:
+        return tostring(tointeger(v))
+    return tostring(v)
+
+Note that ---------- button logic ----------
+
+define a task called lastNumber:
+    i = length(equation)
+    repeat while i >= 1:
+        ch = substring(equation, i, 1)
+        if contains("0123456789.", ch):
+            i = i - 1
+        otherwise:
+            stop repeating
+    return substring(equation, i + 1, length(equation) - i)
+
+define a task called showEquation:
+    if equation == "":
+        set display text to "0" aligned right
+    otherwise:
+        set display text to equation aligned right
+
+define a task called pressDigit:
+    receive d
+    if d == "+" or d == "-" or d == "*" or d == "/":
+        if previous == "number" or previous == "close" or previous == "result":
+            equation = equation + d
+            previous = "op"
+        otherwise:
+            set sBar text to "Operator needs a number first" in field 2
+            return
+    otherwise if d == "%":
+        if previous == "number":
+            equation = equation + d
+            previous = "close"
+        otherwise:
+            set sBar text to "% needs a number first" in field 2
+            return
+    otherwise if d == "(":
+        if previous == "start" or previous == "op":
+            equation = equation + d
+            previous = "start"
+        otherwise:
+            set sBar text to "Cannot put ( here" in field 2
+            return
+    otherwise if d == ")":
+        if previous != "start" and previous != "op" and countOf(equation, "(") > countOf(equation, ")"):
+            equation = equation + d
+            previous = "close"
+        otherwise:
+            set sBar text to "Cannot put ) here" in field 2
+            return
+    otherwise:
+        if previous == "result":
+            equation = d
+            previous = "number"
+        otherwise if previous != "close":
+            equation = equation + d
+            previous = "number"
+        otherwise:
+            set sBar text to "Press an operator first" in field 2
+            return
+    set sBar text to "Ready" in field 2
+    showEquation()
+
+define a task called pressDot:
+    if previous == "number" and countOf(lastNumber(), ".") == 0:
+        equation = equation + "."
+    otherwise if previous == "start" or previous == "op":
+        equation = equation + "0."
+        previous = "number"
+    otherwise:
+        set sBar text to "Cannot put . here" in field 2
+        return
+    set sBar text to "Ready" in field 2
+    showEquation()
+
+define a task called pressClear:
+    equation = ""
+    previous = "start"
+    set sBar text to "Cleared" in field 2
+    showEquation()
+
+define a task called pressEqual:
+    if equation == "":
+        return
+    result = evaluate()
+    equation = result
+    if result == "Error":
+        previous = "start"
+        set sBar text to "Invalid expression" in field 2
+    otherwise:
+        previous = "result"
+        set sBar text to "Done" in field 2
+    showEquation()
+
+Note that ---------- wiring ----------
+
+when btnLtBracket is clicked:
+    pressDigit("(")
+
+when btnRtBracket is clicked:
+    pressDigit(")")
+
+when btnPercent is clicked:
+    pressDigit("%")
+
+when btnClear is clicked:
+    pressClear()
+
+when btn7 is clicked:
+    pressDigit("7")
+
+when btn8 is clicked:
+    pressDigit("8")
+
+when btn9 is clicked:
+    pressDigit("9")
+
+when btnDiv is clicked:
+    pressDigit("/")
+
+when btn4 is clicked:
+    pressDigit("4")
+
+when btn5 is clicked:
+    pressDigit("5")
+
+when btn6 is clicked:
+    pressDigit("6")
+
+when btnMult is clicked:
+    pressDigit("*")
+
+when btn1 is clicked:
+    pressDigit("1")
+
+when btn2 is clicked:
+    pressDigit("2")
+
+when btn3 is clicked:
+    pressDigit("3")
+
+when btnSub is clicked:
+    pressDigit("-")
+
+when btn0 is clicked:
+    pressDigit("0")
+
+when btnDot is clicked:
+    pressDot()
+
+when btnEqual is clicked:
+    pressEqual()
+
+when btnPlus is clicked:
+    pressDigit("+")
+
+show mainWin
+
+run the event loop
