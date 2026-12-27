@@ -9,7 +9,7 @@ set its title to "SEPL Image Demo"
 set its size to 480 by 460
 center the window imageWindow
 
-create a vertical layout called imageCol in imageWindow
+create a vertical layout called imageCol on imageWindow
 add a heading saying "Image widget demo" to imageCol
 add a label called infoLabel to imageCol
 set infoLabel caption to "Images load from files (png, jpg, gif, bmp)."

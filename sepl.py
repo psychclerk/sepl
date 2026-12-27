@@ -1565,18 +1565,26 @@ class Parser:
                     self.consume_keyword("the", "window")
                 wname = self.expect_name().value
                 return CenterWindow(line, wname)
-            if kw == "copy" and not self.match_keyword("copy", "in"):
+            if kw == "copy" and not self.match_keyword("copy", "in") \
+                    and not self.match_keyword("copy", "on"):
                 self.advance()
                 value = self.parse_expression()
                 self.consume_keyword("to", "the", "clipboard")
                 return CopyToClipboard(line, value)
             if kw in ("undo", "redo", "cut", "copy", "paste"):
                 self.advance()
-                self.consume_keyword("in")
+                if not (self.match_keyword("on") or self.match_keyword("in")):
+                    raise SEPLParseError(
+                        "Expected 'on' after '" + kw + "'", self.peek().line)
+                self.advance()
                 wname = self.expect_name().value
                 return EditorEditOp(line, wname, kw)
             if kw == "select" and self.match_keyword("select", "all", "in"):
                 self.consume_keyword("select", "all", "in")
+                wname = self.expect_name().value
+                return EditorEditOp(line, wname, "selectall")
+            if kw == "select" and self.match_keyword("select", "all", "on"):
+                self.consume_keyword("select", "all", "on")
                 wname = self.expect_name().value
                 return EditorEditOp(line, wname, "selectall")
             if kw == "select" and self.match_keyword("select", "from"):
@@ -1584,7 +1592,11 @@ class Parser:
                 start_expr = self.parse_expression()
                 self.consume_keyword("to")
                 end_expr = self.parse_expression()
-                self.consume_keyword("in")
+                if not (self.match_keyword("on") or self.match_keyword("in")):
+                    raise SEPLParseError(
+                        "Expected 'on' before the editor name",
+                        self.peek().line)
+                self.advance()
                 wname = self.expect_name().value
                 return EditorSelectRange(line, wname, start_expr, end_expr)
             if kw == "try":
@@ -1804,7 +1816,11 @@ class Parser:
                 self.advance()
                 self.consume_keyword("line")
                 line_expr = self.parse_expression()
-                self.consume_keyword("in")
+                if not (self.match_keyword("on") or self.match_keyword("in")):
+                    raise SEPLParseError(
+                        "Expected 'on' before the editor name",
+                        self.peek().line)
+                self.advance()
                 control = self.expect_name().value
                 return GotoLine(line, control, line_expr)
             if self.peek(1).type == "OP" and self.peek(1).value == "=":
@@ -2048,9 +2064,12 @@ class Parser:
         return ForEach(line, var, coll, body)
 
     def _parse_layout_parent(self) -> Optional[str]:
-        if self.match_keyword("in") and self.peek(1).type in ("IDENT", "KEYWORD"):
-            self.consume_keyword("in")
-            return self.expect_name().value
+        # "on <parent>" is the documented form; "in" is accepted for
+        # backward compatibility
+        for conn in ("on", "in"):
+            if self.match_keyword(conn) and self.peek(1).type in ("IDENT", "KEYWORD"):
+                self.consume_keyword(conn)
+                return self.expect_name().value
         return None
 
     def parse_create(self) -> Node:
@@ -2846,9 +2865,15 @@ class Parser:
                         align = "center"
                 else:
                     val = self.parse_expression()
-                    if self.match_keyword("in") and self.peek(1).type == "IDENT" \
-                            and str(self.peek(1).value).lower() == "field":
-                        self.consume_keyword("in")
+                    field_conn = None
+                    for conn in ("on", "in"):
+                        if (self.match_keyword(conn)
+                                and self.peek(1).type == "IDENT"
+                                and str(self.peek(1).value).lower() == "field"):
+                            field_conn = conn
+                            break
+                    if field_conn:
+                        self.consume_keyword(field_conn)
                         self.advance()
                         field = int(self.expect("NUMBER").value)
                         return SetStatusField(line, name, val, field)

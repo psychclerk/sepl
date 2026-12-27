@@ -49,11 +49,11 @@ add a statusbar called statusBar on editorWindow with 2 fields
 set statusBar text to "Ready"
 
 create a horizontal layout called mainRow
-create a tab layout called fileTabs in mainRow
+create a tab layout called fileTabs on mainRow
 add a tab called tab1 saying "untitled 1" to fileTabs
 add a code editor called edit1 to tab1
 set edit1 theme to "monokai"
-create a vertical layout called navCol in mainRow
+create a vertical layout called navCol on mainRow
 add a label called navLabel to navCol
 set navLabel caption to "Functions:"
 add a text box called searchFilter to navCol
@@ -65,7 +65,7 @@ set navCol width to 280
 define a task called updateCaret:
     cl = caret line in currentEditor
     cc = caret column in currentEditor
-    set statusBar text to "Ln " + cl + ", Col " + cc in field 2
+    set statusBar text to "Ln " + cl + ", Col " + cc on field 2
 
 define a task called updateTitle:
     currentFile = item currentTab in tabFiles
@@ -375,7 +375,7 @@ when navList is changed:
     if picked != "":
         navIdx = indexOf(navItems, picked)
         if navIdx > 0 and navIdx <= count(navLines):
-            go to line item navIdx in navLines in currentEditor
+            go to line item navIdx in navLines on currentEditor
             set statusBar text to "Jumped to " + picked
 
 # ---- find and replace ----
@@ -389,17 +389,17 @@ define a task called showFindReplace:
     findOpen = 1
     create a window called findWindow
     set its title to "Find and Replace"
-    create a horizontal layout called findRow in findWindow
+    create a horizontal layout called findRow on findWindow
     add a label called findLabel to findRow
     set findLabel caption to "Find what: "
     add a text box called findBox to findRow
     if lastSearch != "":
         set findBox text to lastSearch
-    create a horizontal layout called replRow in findWindow
+    create a horizontal layout called replRow on findWindow
     add a label called replLabel to replRow
     set replLabel caption to "Replace with: "
     add a text box called replBox to replRow
-    create a horizontal layout called frRow in findWindow
+    create a horizontal layout called frRow on findWindow
     add a button called findNextBtn to frRow
     set findNextBtn caption to "Find next"
     add a button called replaceBtn to frRow
@@ -421,7 +421,7 @@ define a task called showFindReplace:
             at = position(text in currentEditor, needle, findPos + 1)
             if at > 0:
                 findPos = at
-                select from at to at + length(needle) - 1 in currentEditor
+                select from at to at + length(needle) - 1 on currentEditor
                 set statusBar text to "Found at character " + at
             otherwise:
                 show an info saying "No more matches"
@@ -617,18 +617,18 @@ add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
 
 add a menu called editMenu saying "&Edit"
 add a menu item saying "&Undo" with shortcut "Ctrl+Z" to editMenu:
-    undo in currentEditor
+    undo on currentEditor
 add a menu item saying "&Redo" with shortcut "Ctrl+Y" to editMenu:
-    redo in currentEditor
+    redo on currentEditor
 add a menu separator to editMenu
 add a menu item saying "Cu&t" with shortcut "Ctrl+X" to editMenu:
-    cut in currentEditor
+    cut on currentEditor
 add a menu item saying "&Copy" with shortcut "Ctrl+C" to editMenu:
-    copy in currentEditor
+    copy on currentEditor
 add a menu item saying "&Paste" with shortcut "Ctrl+V" to editMenu:
-    paste in currentEditor
+    paste on currentEditor
 add a menu item saying "Select &All" with shortcut "Ctrl+A" to editMenu:
-    select all in currentEditor
+    select all on currentEditor
 add a menu separator to editMenu
 add a menu item saying "&Find and Replace..." with shortcut "Ctrl+F" to editMenu:
     call showFindReplace()

@@ -88,13 +88,13 @@ Note that ---- Layout: vertical form with horizontal rows ----
 
 create a vertical layout called formLayout
 
-create a horizontal layout called nameRow in formLayout
+create a horizontal layout called nameRow on formLayout
 add a label called nameLabel to nameRow
 set nameLabel caption to "Task: "
 add a text box called taskBox to nameRow
 set taskBox text to ""
 
-create a horizontal layout called optionsRow in formLayout
+create a horizontal layout called optionsRow on formLayout
 add a checkbox called urgentBox saying "Urgent" to optionsRow
 add a label called priorityLabel to optionsRow
 set priorityLabel caption to "Priority:"
@@ -105,7 +105,7 @@ add a label called hoursLabel to optionsRow
 set hoursLabel caption to "Hours:"
 add a spinner called hoursSpinner to optionsRow
 
-create a horizontal layout called progressRow in formLayout
+create a horizontal layout called progressRow on formLayout
 add a label called progressLabel to progressRow
 set progressLabel caption to "Progress:"
 add a slider called progressSlider to progressRow
@@ -116,14 +116,14 @@ set progressGauge value to 0
 add a text area called notesArea to formLayout
 set notesArea text to "Notes about the current task appear here."
 
-create a horizontal layout called styleRow in formLayout
+create a horizontal layout called styleRow on formLayout
 add a label called styleLabel to styleRow
 set styleLabel caption to "SEPL styled text"
 set styleLabel font to "Arial" size 13 bold
 set styleLabel color to "navy"
 set styleLabel background to "#e8f0fe"
 
-create a horizontal layout called buttonRow in formLayout
+create a horizontal layout called buttonRow on formLayout
 add a button called addButton to buttonRow
 set addButton caption to "Add task"
 set addButton color to "#006400"
