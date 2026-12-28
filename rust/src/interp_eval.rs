@@ -371,6 +371,22 @@ impl Interp {
                 Ok(self.req_lookup(source, &to_text(&v)))
             }
             Expr::RequestInfo { which, line: _ } => {
+                match which {
+                    RequestInfo::PathPieces => {
+                        let items: Vec<Value> = self
+                            .request
+                            .as_ref()
+                            .map(|r| {
+                                r.pieces
+                                    .iter()
+                                    .map(|p| Value::Text(p.clone()))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        return Ok(Value::List(Rc::new(RefCell::new(items))));
+                    }
+                    _ => {}
+                }
                 let text = match which {
                     RequestInfo::Path => self
                         .request
@@ -383,6 +399,19 @@ impl Interp {
                         .map(|r| r.method.clone())
                         .unwrap_or_default(),
                     RequestInfo::SessionId => self.session_id.clone().unwrap_or_default(),
+                    RequestInfo::RawBody => self
+                        .request
+                        .as_ref()
+                        .map(|r| r.raw_body.clone())
+                        .unwrap_or_default(),
+                    RequestInfo::Visitor => self
+                        .request
+                        .as_ref()
+                        .map(|r| r.remote.clone())
+                        .unwrap_or_default(),
+                    RequestInfo::ErrorMessage => self.error_message.clone(),
+                    RequestInfo::ErrorLine => self.error_line.to_string(),
+                    RequestInfo::PathPieces => String::new(),
                 };
                 Ok(Value::Text(text))
             }
@@ -1445,6 +1474,12 @@ fn convert_value(v: &Value, target: &str) -> Result<Value, SeplError> {
             Value::Nothing => Ok(Value::Bool(false)),
             other => Ok(Value::Bool(truthy(other))),
         },
+        "json" => Ok(Value::Text(crate::value::json_encode(v))),
+        "fromjson" => {
+            crate::value::json_decode(&to_text(v)).map_err(|e| {
+                SeplError::runtime(format!("Cannot read the JSON: {}", e))
+            })
+        }
         other => Err(SeplError::runtime(format!(
             "SEPL cannot convert to '{}'",
             other

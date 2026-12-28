@@ -71,6 +71,9 @@ pub enum RequestSource {
     Session,
     Cookie,
     Flash,
+    Header,
+    Uploaded,
+    UploadedName,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +81,11 @@ pub enum RequestInfo {
     Path,
     Method,
     SessionId,
+    PathPieces,
+    RawBody,
+    Visitor,
+    ErrorMessage,
+    ErrorLine,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +157,11 @@ pub enum Stmt {
     DestroySession { line: usize },
     RenewSession { line: usize },
     IncludePage { file: Expr, line: usize },
+    SetHeader { name: Expr, value: Expr, line: usize },
+    ResponseType { value: Expr, line: usize },
+    ResponseCode { value: Expr, line: usize },
+    SendFile { path: Expr, line: usize },
+    SessionLife { seconds: Expr, line: usize },
     Exit { code: Option<Expr>, line: usize },
     Wait { seconds: Expr, line: usize },
 }

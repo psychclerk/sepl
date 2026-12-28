@@ -462,6 +462,77 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
                         line,
                     });
                 }
+                if word_is(self.peek(1), "header") && word_is(self.peek(2), "value") {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_primary()?;
+                    return Ok(Expr::RequestValue {
+                        source: RequestSource::Header,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "uploaded")
+                    && (word_is(self.peek(2), "file") || word_is(self.peek(2), "name"))
+                {
+                    let source = if word_is(self.peek(2), "file") {
+                        RequestSource::Uploaded
+                    } else {
+                        RequestSource::UploadedName
+                    };
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_primary()?;
+                    return Ok(Expr::RequestValue {
+                        source,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "raw") && word_is(self.peek(2), "body") {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::RawBody,
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "path") && word_is(self.peek(2), "pieces") {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::PathPieces,
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "visitor")
+                    && (word_is(self.peek(2), "address") || word_is(self.peek(2), "ip"))
+                {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::Visitor,
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "error")
+                    && (word_is(self.peek(2), "message") || word_is(self.peek(2), "line"))
+                {
+                    let which = if word_is(self.peek(2), "message") {
+                        RequestInfo::ErrorMessage
+                    } else {
+                        RequestInfo::ErrorLine
+                    };
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo { which, line });
+                }
                 if word_is(self.peek(1), "session") && word_is(self.peek(2), "id") {
                     self.advance();
                     self.advance();

@@ -12,16 +12,11 @@ use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// ---- sessions (in-process, keyed by the seplsid cookie) --------------------
-
-fn sessions_store() -> &'static Mutex<HashMap<String, HashMap<String, String>>> {
-    static STORE: LazyLock<Mutex<HashMap<String, HashMap<String, String>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    &STORE
-}
+// ---- sessions (on disk, in a .sessions folder next to the pages) -----------
 
 pub mod sessions {
     use super::*;
+    use std::path::Path;
 
     pub fn session_from(req: &Request) -> Option<String> {
         req.cookies
@@ -30,7 +25,7 @@ pub mod sessions {
             .map(|(_, v)| v.clone())
     }
 
-    fn new_sid() -> String {
+    pub fn new_sid() -> String {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -45,24 +40,114 @@ pub mod sessions {
         format!("{:032x}", h)
     }
 
-    pub fn session_get(sid: Option<&str>, key: &str) -> crate::value::Value {
+    fn dir_lock() -> &'static Mutex<()> {
+        static L: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+        &L
+    }
+
+    fn sess_dir(base: &Path) -> PathBuf {
+        let d = base.join(".sessions");
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    fn percent_encode(s: &str) -> String {
+        let mut out = String::new();
+        for b in s.as_bytes() {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    out.push(*b as char)
+                }
+                _ => out.push_str(&format!("%{:02X}", b)),
+            }
+        }
+        out
+    }
+
+    fn sid_is_safe(sid: &str) -> bool {
+        !sid.is_empty()
+            && sid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            && sid.len() <= 64
+    }
+
+    /// Read one session file: key -> value lines, percent-encoded values.
+    /// An expired file is deleted and reads as empty.
+    fn load(base: &Path, sid: &str) -> HashMap<String, String> {
+        if !sid_is_safe(sid) {
+            return HashMap::new();
+        }
+        let path = sess_dir(base).join(format!("{}.session", sid));
+        let _g = dir_lock().lock().unwrap();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(_) => return HashMap::new(),
+        };
+        let mut map = HashMap::new();
+        let mut expires: u64 = 0;
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                let val = url_decode(v);
+                if k == "__expires" {
+                    expires = val.parse().unwrap_or(0);
+                }
+                map.insert(k.to_string(), val);
+            }
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if expires > 0 && now > expires {
+            let _ = std::fs::remove_file(&path);
+            return HashMap::new();
+        }
+        map
+    }
+
+    /// Write the session file back with a fresh expiry (sliding, PHP-like).
+    fn save(base: &Path, sid: &str, map: &HashMap<String, String>, ttl: u64) {
+        if !sid_is_safe(sid) {
+            return;
+        }
+        let path = sess_dir(base).join(format!("{}.session", sid));
+        let _g = dir_lock().lock().unwrap();
+        let ttl = map
+            .get("__ttl")
+            .and_then(|t| t.parse::<u64>().ok())
+            .unwrap_or(ttl)
+            .max(1);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut out = String::new();
+        for (k, v) in map {
+            if k == "__expires" {
+                continue;
+            }
+            out.push_str(&format!("{}={}\n", k, percent_encode(v)));
+        }
+        out.push_str(&format!("__expires={}\n", now + ttl));
+        let _ = std::fs::write(&path, out);
+    }
+
+    pub fn session_get(base: &Path, sid: Option<&str>, key: &str) -> crate::value::Value {
         let sid = match sid {
             Some(s) => s,
             None => return crate::value::Value::Text(String::new()),
         };
-        let store = sessions_store().lock().unwrap();
-        crate::value::Value::Text(
-            store
-                .get(sid)
-                .and_then(|m| m.get(key).cloned())
-                .unwrap_or_default(),
-        )
+        let map = load(base, sid);
+        crate::value::Value::Text(map.get(key).cloned().unwrap_or_default())
     }
 
     pub fn session_set(
+        base: &Path,
         sid: &mut Option<String>,
         req: Option<&Request>,
         changed: &mut bool,
+        ttl: u64,
         key: &str,
         value: &str,
     ) {
@@ -70,10 +155,24 @@ pub mod sessions {
             // adopt an existing cookie from the request if there is one
             *sid = req.and_then(session_from);
         }
-        let sid = sid.get_or_insert_with(new_sid).clone();
-        let mut store = sessions_store().lock().unwrap();
-        store.entry(sid).or_default().insert(key.to_string(), value.to_string());
+        if sid.is_none() || !sid_is_safe(sid.as_deref().unwrap()) {
+            *sid = Some(new_sid());
+        }
+        let sid = sid.clone().unwrap();
+        let mut map = load(base, &sid);
+        map.insert(key.to_string(), value.to_string());
+        save(base, &sid, &map, ttl);
         *changed = true;
+    }
+
+    pub fn session_set_ttl(base: &Path, sid: Option<&str>, ttl: u64) {
+        let sid = match sid {
+            Some(s) if sid_is_safe(s) => s,
+            _ => return,
+        };
+        let mut map = load(base, sid);
+        map.insert("__ttl".to_string(), ttl.to_string());
+        save(base, sid, &map, ttl);
     }
 
     pub fn cookie_for(sid: Option<&str>) -> Option<String> {
@@ -84,25 +183,29 @@ pub mod sessions {
     /// id) takes its place, so a flash message set after logging out is not
     /// lost — and the old id is dead either way.
     pub fn session_destroy(
+        base: &Path,
         current: Option<&str>,
         req: Option<&Request>,
         sid_out: &mut Option<String>,
     ) {
-        // adopt the request cookie if the page has not touched the session yet
         let sid = match current {
             Some(s) => Some(s.to_string()),
             None => req.and_then(session_from),
         };
         if let Some(s) = &sid {
-            sessions_store().lock().unwrap().remove(s);
+            if sid_is_safe(s) {
+                let _g = dir_lock().lock().unwrap();
+                let _ = std::fs::remove_file(sess_dir(base).join(format!("{}.session", s)));
+            }
         }
         let fresh = new_sid();
-        sessions_store().lock().unwrap().insert(fresh.clone(), HashMap::new());
+        save(base, &fresh, &HashMap::new(), 86400);
         *sid_out = Some(fresh);
     }
 
     /// session_regenerate_id: keep the data, move it to a fresh id.
     pub fn session_renew(
+        base: &Path,
         sid: &mut Option<String>,
         req: Option<&Request>,
         changed: &mut bool,
@@ -111,15 +214,17 @@ pub mod sessions {
             *sid = req.and_then(session_from);
         }
         let old = match sid.take() {
-            Some(o) => o,
+            Some(o) if sid_is_safe(&o) => o,
+            Some(_) => return,
             None => return, // nothing to renew; a fresh id is made on first set
         };
-        let new = new_sid();
-        let mut store = sessions_store().lock().unwrap();
-        let data = store.remove(&old).unwrap_or_default();
-        store.insert(new.clone(), data);
-        drop(store);
-        *sid = Some(new);
+        let fresh = new_sid();
+        let map = load(base, &old);
+        save(base, &fresh, &map, 86400);
+        let _g = dir_lock().lock().unwrap();
+        let _ = std::fs::remove_file(sess_dir(base).join(format!("{}.session", old)));
+        drop(_g);
+        *sid = Some(fresh);
         *changed = true;
     }
 
@@ -127,29 +232,32 @@ pub mod sessions {
 
     /// Set a flash message: remembered until the next page reads it.
     pub fn flash_set(
+        base: &Path,
         sid: &mut Option<String>,
         req: Option<&Request>,
         changed: &mut bool,
+        ttl: u64,
         key: &str,
         value: &str,
     ) {
-        session_set(sid, req, changed, &format!("{}{}", FLASH_PREFIX, key), value);
+        session_set(base, sid, req, changed, ttl, &format!("{}{}", FLASH_PREFIX, key), value);
     }
 
     /// Read a flash message: returns it once, then it is gone.
-    pub fn flash_get(sid: Option<&str>, key: &str) -> crate::value::Value {
+    pub fn flash_get(base: &Path, sid: Option<&str>, key: &str) -> crate::value::Value {
         let sid = match sid {
-            Some(s) => s,
-            None => return crate::value::Value::Text(String::new()),
+            Some(s) if sid_is_safe(s) => s,
+            _ => return crate::value::Value::Text(String::new()),
         };
         let full = format!("{}{}", FLASH_PREFIX, key);
-        let mut store = sessions_store().lock().unwrap();
-        if let Some(data) = store.get_mut(sid) {
-            if let Some(v) = data.remove(&full) {
-                return crate::value::Value::Text(v);
+        let mut map = load(base, sid);
+        match map.remove(&full) {
+            Some(v) => {
+                save(base, sid, &map, 86400);
+                crate::value::Value::Text(v)
             }
+            None => crate::value::Value::Text(String::new()),
         }
-        crate::value::Value::Text(String::new())
     }
 }
 
@@ -226,25 +334,143 @@ fn cookie_pairs(header: Option<&str>) -> Vec<(String, String)> {
 }
 
 /// Map a URL path to a page file under docroot, refusing traversal.
-fn page_file(docroot: &Path, url_path: &str) -> Option<PathBuf> {
-    let mut rel = url_path.trim_start_matches('/');
-    if rel.is_empty() {
-        rel = "index.se";
+/// Map a URL path to a page file. Returns the file and the leftover path
+/// pieces (for pretty URLs: /user/42 is handled by user.se, with the
+/// pieces ["42"]). Walks up: user/42.se, then user.se, then index.se.
+fn page_file(docroot: &Path, url_path: &str) -> Option<(PathBuf, Vec<String>)> {
+    let segments: Vec<String> = url_path
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(url_decode)
+        .collect();
+    if segments.is_empty() {
+        let f = docroot.join("index.se");
+        return if f.exists() { Some((f, vec![])) } else { None };
     }
-    let mut candidate = docroot.join(rel);
-    if candidate.is_dir() {
-        candidate = candidate.join("index.se");
+    // try the full path as a file
+    let full = docroot.join(segments.join("/"));
+    for candidate in [
+        if full.is_dir() { full.join("index.se") } else { full.clone() },
+        full.with_extension("se"),
+    ] {
+        if candidate.extension().map(|e| e == "se").unwrap_or(false)
+            && candidate.exists()
+            && candidate.starts_with(docroot)
+        {
+            return Some((candidate, vec![]));
+        }
     }
-    if !candidate.extension().map(|e| e == "se").unwrap_or(false)
-        && !candidate.exists()
+    // catch-all: the deepest existing prefix .se file handles the rest
+    for i in (1..segments.len()).rev() {
+        let candidate = docroot.join(segments[..i].join("/")).with_extension("se");
+        if candidate.exists() && candidate.starts_with(docroot) {
+            return Some((candidate, segments[i..].to_vec()));
+        }
+    }
+    // a request for a named file (logo.db, notes.txt) never falls back to
+    // the home page — it is simply not there
+    if segments.last().map(|s| s.contains('.')).unwrap_or(false) {
+        return None;
+    }
+    let fallback = docroot.join("index.se");
+    if fallback.exists() {
+        return Some((fallback, segments));
+    }
+    None
+}
+
+// ---- static files (images, uploads, css) -------------------------------------
+
+fn content_type_for(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .as_str()
     {
-        candidate.set_extension("se");
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "css" => "text/css; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "txt" | "md" | "log" => "text/plain; charset=utf-8",
+        "pdf" => "application/pdf",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
     }
-    if candidate.exists() && candidate.starts_with(docroot) {
-        Some(candidate)
-    } else {
-        None
+}
+
+/// Serve a plain file from the docroot (images, uploads/...). Refuses
+/// pages (.se), dotfiles and hidden folders like .sessions, and databases.
+fn serve_static(docroot: &Path, url_path: &str) -> Option<Response> {
+    let segments: Vec<String> = url_path
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(url_decode)
+        .collect();
+    if segments.is_empty() {
+        return None;
     }
+    if segments.iter().any(|s| s.starts_with('.')) {
+        return None;
+    }
+    let path = docroot.join(segments.join("/"));
+    if !path.is_file() || !path.starts_with(docroot) {
+        return None;
+    }
+    if path.extension().map(|e| e == "se" || e == "db").unwrap_or(false) {
+        return None;
+    }
+    let body = std::fs::read(&path).ok()?;
+    Some(Response {
+        status: 200,
+        content_type: content_type_for(&path).to_string(),
+        body,
+        location: None,
+        cookie: None,
+        headers: Vec::new(),
+        cache: "public, max-age=3600".to_string(),
+    })
+}
+
+// ---- the parse cache: read each page file once per version -------------------
+
+fn parse_cache() -> &'static Mutex<HashMap<PathBuf, (SystemTime, std::sync::Arc<Vec<crate::ast::Stmt>>)>> {
+    static C: LazyLock<Mutex<HashMap<PathBuf, (SystemTime, std::sync::Arc<Vec<crate::ast::Stmt>>)>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    &C
+}
+
+/// Parse a page file, reusing the cached statements when the file has not
+/// changed since the last request.
+fn parse_cached(file: &Path) -> Result<std::sync::Arc<Vec<crate::ast::Stmt>>, crate::parser::SeplParseError> {
+    let mtime = std::fs::metadata(file)
+        .and_then(|m| m.modified())
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    if let Some((t, stmts)) = parse_cache().lock().unwrap().get(file) {
+        if *t == mtime {
+            return Ok(stmts.clone());
+        }
+    }
+    let src = std::fs::read_to_string(file).map_err(|_| crate::parser::SeplParseError {
+        msg: format!("The page '{}' could not be read", file.display()),
+        line: 0,
+        source: String::new(),
+        correction: String::new(),
+    })?;
+    let stmts = std::sync::Arc::new(crate::parser::parse_source(&src)?);
+    parse_cache()
+        .lock()
+        .unwrap()
+        .insert(file.to_path_buf(), (mtime, stmts.clone()));
+    Ok(stmts)
 }
 
 // ---- page execution -----------------------------------------------------------
@@ -255,6 +481,8 @@ pub struct Response {
     pub body: Vec<u8>,
     pub location: Option<String>,
     pub cookie: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub cache: String,
 }
 
 pub const DEFAULT_CSS: &str = r#"
@@ -291,40 +519,90 @@ pre { padding: 0.8rem; overflow-x: auto; }
 p.lead { font-size: 1.12em; color: #44515f; }
 "#;
 
+/// Build an error response; uses the site's own error.se page if it has one.
+fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status: u16) -> Response {
+    let error_page = docroot.join("error.se");
+    if error_page.exists() {
+        let mut interp = Interp::new(docroot.to_path_buf());
+        interp.base_dir = docroot.to_path_buf();
+        interp.error_message = msg.to_string();
+        interp.error_line = line;
+        interp.begin_page(req.clone());
+        if let Ok(stmts) = parse_cached(&error_page) {
+            let stmts_ref: &[crate::ast::Stmt] = &stmts;
+            if interp.run(stmts_ref).is_ok() {
+                let page = interp.page.take().unwrap_or(crate::interp::PageState {
+                    title: String::new(),
+                    body: String::new(),
+                    redirect: None,
+                    done: false,
+                    form_open: false,
+                    content_type: None,
+                    status: None,
+                    extra_headers: Vec::new(),
+                    file_out: None,
+                });
+                return Response {
+                    status: page.status.unwrap_or(status),
+                    content_type: page
+                        .content_type
+                        .unwrap_or_else(|| "text/html; charset=utf-8".into()),
+                    body: format!(
+                        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n                         <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n<main>\n{}\n</main>\n</body>\n</html>\n",
+                        html_escape(&page.title),
+                        DEFAULT_CSS,
+                        page.body
+                    )
+                    .into_bytes(),
+                    location: page.redirect,
+                    cookie: sessions::cookie_for(interp.session_id.as_deref()),
+                    headers: page.extra_headers,
+                    cache: "no-store".to_string(),
+                };
+            }
+        }
+    }
+    let escaped = html_escape(msg);
+    Response {
+        status,
+        content_type: "text/html; charset=utf-8".into(),
+        location: None,
+        cookie: None,
+        headers: Vec::new(),
+        cache: "no-store".to_string(),
+        body: format!("<pre>{}</pre>", escaped).into_bytes(),
+    }
+}
+
 /// Run one SEPL page and build the response.
 pub fn serve_page(docroot: &Path, req: &Request) -> Response {
+    // plain files (images, uploads, css) are served straight from the disk
+    if !req.path.split('?').next().unwrap_or("").ends_with(".se") {
+        if let Some(resp) = serve_static(docroot, &req.path) {
+            return resp;
+        }
+    }
+    let (file, pieces) = match page_file(docroot, &req.path) {
+        Some(f) => f,
+        None => {
+            return error_response(
+                docroot,
+                req,
+                "That page does not exist.",
+                0,
+                404,
+            );
+        }
+    };
+    let mut req = req.clone();
+    req.pieces = pieces;
     let mut interp = Interp::new(docroot.to_path_buf());
     interp.base_dir = docroot.to_path_buf();
     interp.begin_page(req.clone());
-    let file = match page_file(docroot, &req.path) {
-        Some(f) => f,
-        None => {
-            return Response {
-                status: 404,
-                content_type: "text/html; charset=utf-8".into(),
-                location: None,
-                cookie: None,
-                body: b"<h1>404</h1><p>That page does not exist.</p>"
-                    .to_vec(),
-            };
-        }
-    };
-    let src = match std::fs::read_to_string(&file) {
-        Ok(s) => s,
-        Err(_) => {
-            return Response {
-                status: 500,
-                content_type: "text/html; charset=utf-8".into(),
-                location: None,
-                cookie: None,
-                body: b"<h1>Error</h1><p>The page could not be read.</p>".to_vec(),
-            };
-        }
-    };
-    let stmts = match crate::parser::parse_source(&src) {
+    let stmts = match parse_cached(&file) {
         Ok(s) => s,
         Err(e) => {
-            let msg = html_escape(&format!(
+            let msg = format!(
                 "SEPL cannot read that line.\nIn {} on line {}\n{}{}",
                 file.display(),
                 e.line,
@@ -334,27 +612,26 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
                 } else {
                     format!("\nDid you mean: {}?", e.correction)
                 }
-            ));
-            return Response {
-                status: 500,
-                content_type: "text/html; charset=utf-8".into(),
-                location: None,
-                cookie: None,
-                body: format!("<pre>{}</pre>", msg).into_bytes(),
-            };
+            );
+            return error_response(docroot, &req, &msg, e.line, 500);
         }
     };
     let title_default = format!("{} - SEPL", file.file_stem().unwrap_or_default().to_string_lossy());
-    let result = interp.run(&stmts);
+    let stmts_ref: &[crate::ast::Stmt] = &stmts;
+    let result = interp.run(stmts_ref);
     let page = interp.page.take().unwrap_or(crate::interp::PageState {
         title: String::new(),
         body: String::new(),
         redirect: None,
         done: false,
         form_open: false,
+        content_type: None,
+        status: None,
+        extra_headers: Vec::new(),
+        file_out: None,
     });
     if let Err(e) = result {
-        let msg = html_escape(&format!(
+        let msg = format!(
             "SEPL error.\nIn {} on line {}\n{}{}",
             file.display(),
             e.line,
@@ -364,14 +641,8 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
             } else {
                 format!("\nDid you mean: {}?", e.correction)
             }
-        ));
-        return Response {
-            status: 500,
-            content_type: "text/html; charset=utf-8".into(),
-            location: None,
-            cookie: None,
-            body: format!("<pre>{}</pre>", msg).into_bytes(),
-        };
+        );
+        return error_response(docroot, &req, &msg, e.line, 500);
     }
     if let Some(loc) = &page.redirect {
         return Response {
@@ -380,6 +651,8 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
             location: Some(loc.clone()),
             cookie: sessions::cookie_for(interp.session_id.as_deref()),
             body: Vec::new(),
+            headers: page.extra_headers,
+            cache: "no-store".to_string(),
         };
     }
     let title = if page.title.is_empty() {
@@ -387,6 +660,35 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
     } else {
         page.title
     };
+    // a page that sets its own non-HTML response type (a JSON API) gets its
+    // body sent as-is, without the page wrapper
+    if let Some(ct) = &page.content_type {
+        if !ct.contains("text/html") {
+            return Response {
+                status: page.status.unwrap_or(200),
+                content_type: ct.clone(),
+                location: None,
+                cookie: sessions::cookie_for(interp.session_id.as_deref()),
+                headers: page.extra_headers,
+                cache: "no-store".to_string(),
+                body: page.body.into_bytes(),
+            };
+        }
+    }
+    if let Some((bytes, filename)) = page.file_out {
+        return Response {
+            status: page.status.unwrap_or(200),
+            content_type: "application/octet-stream".into(),
+            location: None,
+            cookie: sessions::cookie_for(interp.session_id.as_deref()),
+            headers: vec![(
+                "Content-Disposition".to_string(),
+                format!("attachment; filename=\"{}\"", filename),
+            )],
+            cache: "no-store".to_string(),
+            body: bytes,
+        };
+    }
     let html = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -396,10 +698,14 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
         page.body
     );
     Response {
-        status: 200,
-        content_type: "text/html; charset=utf-8".into(),
+        status: page.status.unwrap_or(200),
+        content_type: page
+            .content_type
+            .unwrap_or_else(|| "text/html; charset=utf-8".into()),
         location: None,
         cookie: sessions::cookie_for(interp.session_id.as_deref()),
+        headers: page.extra_headers,
+        cache: "no-store".to_string(),
         body: html.into_bytes(),
     }
 }
@@ -407,23 +713,32 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
 fn write_http_response(stream: &mut TcpStream, resp: &Response, head_only: bool) {
     let reason = match resp.status {
         200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
         303 => "See Other",
+        403 => "Forbidden",
         404 => "Not Found",
         500 => "Internal Server Error",
         _ => "OK",
     };
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\n",
         resp.status,
         reason,
         resp.content_type,
-        resp.body.len()
+        resp.body.len(),
+        resp.cache
     );
     if let Some(loc) = &resp.location {
         head.push_str(&format!("Location: {}\r\n", loc));
     }
     if let Some(c) = &resp.cookie {
         head.push_str(&format!("Set-Cookie: {}\r\n", c));
+    }
+    for (k, v) in &resp.headers {
+        head.push_str(&format!("{}: {}\r\n", k, v));
     }
     head.push_str("\r\n");
     let _ = stream.write_all(head.as_bytes());
@@ -484,16 +799,22 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
     let method = parts.next()?.to_uppercase();
     let uri = parts.next()?.to_string();
     let mut content_length = 0usize;
+    let mut content_type = String::new();
+    let mut headers: Vec<(String, String)> = Vec::new();
     let mut cookie_header = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
-            let k = k.trim().to_lowercase();
-            let v = v.trim();
-            if k == "content-length" {
+            let k = k.trim().to_string();
+            let v = v.trim().to_string();
+            let lower = k.to_lowercase();
+            if lower == "content-length" {
                 content_length = v.parse().unwrap_or(0);
-            } else if k == "cookie" {
-                cookie_header = Some(v.to_string());
+            } else if lower == "content-type" {
+                content_type = v.clone();
+            } else if lower == "cookie" {
+                cookie_header = Some(v.clone());
             }
+            headers.push((k, v));
         }
     }
     let mut body = buf[header_end + 4..].to_vec();
@@ -509,12 +830,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
         None => (uri.clone(), None),
     };
     let is_head = method == "HEAD";
-    let post = if method == "POST" {
-        let body_text = String::from_utf8_lossy(&body);
-        parse_pairs(&body_text)
-    } else {
-        vec![]
-    };
+    let (post, files) = parse_body(&method, &content_type, &body);
     Some((
         Request {
             method,
@@ -522,9 +838,104 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
             query: query_part.map(|q| parse_pairs(&q)).unwrap_or_default(),
             post,
             cookies: cookie_pairs(cookie_header.as_deref()),
+            headers,
+            files,
+            pieces: vec![],
+            remote: stream
+                .peer_addr()
+                .map(|a| a.ip().to_string())
+                .unwrap_or_default(),
+            raw_body: String::from_utf8_lossy(&body).to_string(),
         },
         is_head,
     ))
+}
+
+/// Parse a POST body: urlencoded fields or multipart/form-data (uploads).
+fn parse_body(method: &str, content_type: &str, body: &[u8]) -> (Vec<(String, String)>, Vec<(String, String, Vec<u8>)>) {
+    if method != "POST" && method != "PUT" {
+        return (vec![], vec![]);
+    }
+    if content_type.to_lowercase().starts_with("multipart/form-data") {
+        let boundary = content_type
+            .split(';')
+            .map(|p| p.trim())
+            .find_map(|p| p.strip_prefix("boundary="))
+            .unwrap_or("")
+            .trim_matches('"');
+        if boundary.is_empty() {
+            return (vec![], vec![]);
+        }
+        return parse_multipart(body, boundary);
+    }
+    (parse_pairs(&String::from_utf8_lossy(body)), vec![])
+}
+
+/// Minimal multipart/form-data parser: fields and files.
+fn parse_multipart(
+    body: &[u8],
+    boundary: &str,
+) -> (Vec<(String, String)>, Vec<(String, String, Vec<u8>)>) {
+    let mut fields = Vec::new();
+    let mut files = Vec::new();
+    let delim = format!("--{}", boundary);
+    for part in split_bytes(body, delim.as_bytes()) {
+        // each part: optional \r\n, headers, \r\n\r\n, content, \r\n
+        let part = strip_leading_crlf(part);
+        let head_end = match find_subsequence(part, b"\r\n\r\n") {
+            Some(p) => p,
+            None => continue,
+        };
+        let head = String::from_utf8_lossy(&part[..head_end]).to_string();
+        let mut content = &part[head_end + 4..];
+        if content.ends_with(b"\r\n") {
+            content = &content[..content.len() - 2];
+        }
+        let mut name = String::new();
+        let mut filename = String::new();
+        for line in head.split("\r\n") {
+            let lower = line.to_lowercase();
+            if lower.starts_with("content-disposition:") {
+                for attr in line.split(';').map(|a| a.trim()) {
+                    if let Some(v) = attr.strip_prefix("name=") {
+                        name = v.trim_matches('"').to_string();
+                    } else if let Some(v) = attr.strip_prefix("filename=") {
+                        filename = v.trim_matches('"').to_string();
+                    }
+                }
+            }
+        }
+        if name.is_empty() {
+            continue;
+        }
+        if filename.is_empty() {
+            fields.push((name, String::from_utf8_lossy(content).to_string()));
+        } else if !content.is_empty() {
+            files.push((name, filename, content.to_vec()));
+        }
+    }
+    (fields, files)
+}
+
+fn split_bytes<'a>(haystack: &'a [u8], needle: &[u8]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    let mut rest = haystack;
+    while let Some(pos) = find_subsequence(rest, needle) {
+        out.push(&rest[..pos]);
+        rest = &rest[pos + needle.len()..];
+    }
+    out.push(rest);
+    out
+}
+
+fn strip_leading_crlf(b: &[u8]) -> &[u8] {
+    if b.starts_with(b"\r\n") {
+        &b[2..]
+    } else if b.starts_with(b"\n") {
+        &b[1..]
+    } else {
+        b
+    }
 }
 
 fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -690,18 +1101,26 @@ fn request_from_params(params: &[(String, String)], stdin: &[u8]) -> Request {
         let m = get("REQUEST_METHOD");
         if m.is_empty() { "GET".to_string() } else { m.to_uppercase() }
     };
-    let post = if method == "POST" {
-        parse_pairs(&String::from_utf8_lossy(stdin))
-    } else {
-        vec![]
-    };
+    let content_type = get("CONTENT_TYPE");
+    let (post, files) = parse_body(&method, &content_type, stdin);
     let cookie_header = get("HTTP_COOKIE");
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for (k, v) in params {
+        if let Some(h) = k.strip_prefix("HTTP_") {
+            headers.push((h.replace('_', "-"), v.clone()));
+        }
+    }
     Request {
         method,
         path: url_decode(&path),
         query,
         post,
         cookies: cookie_pairs(if cookie_header.is_empty() { None } else { Some(&cookie_header) }),
+        headers,
+        files,
+        pieces: vec![],
+        remote: get("REMOTE_ADDR"),
+        raw_body: String::from_utf8_lossy(stdin).to_string(),
     }
 }
 
@@ -713,20 +1132,28 @@ fn send_fcgi_response(
     // headers + body go over STDOUT
     let reason = match resp.status {
         200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
         303 => "See Other",
+        403 => "Forbidden",
         404 => "Not Found",
         500 => "Internal Server Error",
         _ => "OK",
     };
     let mut head = format!(
-        "Status: {} {}\r\nContent-Type: {}\r\n",
-        resp.status, reason, resp.content_type
+        "Status: {} {}\r\nContent-Type: {}\r\nCache-Control: {}\r\n",
+        resp.status, reason, resp.content_type, resp.cache
     );
     if let Some(loc) = &resp.location {
         head.push_str(&format!("Location: {}\r\n", loc));
     }
     if let Some(c) = &resp.cookie {
         head.push_str(&format!("Set-Cookie: {}\r\n", c));
+    }
+    for (k, v) in &resp.headers {
+        head.push_str(&format!("{}: {}\r\n", k, v));
     }
     head.push_str("\r\n");
     let mut stdout = Vec::with_capacity(head.len() + resp.body.len());

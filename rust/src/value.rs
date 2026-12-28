@@ -221,3 +221,252 @@ impl fmt::Debug for Value {
         write!(f, "{}", to_text(self))
     }
 }
+
+// ---- JSON ------------------------------------------------------------------
+
+pub fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn f64_json(f: f64) -> String {
+    if f.is_finite() {
+        let s = format!("{}", f);
+        s
+    } else {
+        "null".into()
+    }
+}
+
+pub fn json_encode(v: &Value) -> String {
+    match v {
+        Value::Nothing => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => f64_json(*f),
+        Value::Text(s) => format!("\"{}\"", json_escape(s)),
+        Value::List(l) => {
+            let items: Vec<String> = l.borrow().iter().map(json_encode).collect();
+            format!("[{}]", items.join(","))
+        }
+        Value::Dict(d) => {
+            let items: Vec<String> = d
+                .borrow()
+                .entries
+                .iter()
+                .map(|(k, v)| {
+                    format!("\"{}\":{}", json_escape(&dict_key_str(k)), json_encode(v))
+                })
+                .collect();
+            format!("{{{}}}", items.join(","))
+        }
+        other => format!("\"{}\"", json_escape(&to_text(other))),
+    }
+}
+
+fn skip_ws(b: &[u8], i: &mut usize) {
+    while *i < b.len() && (b[*i] as char).is_ascii_whitespace() {
+        *i += 1;
+    }
+}
+
+pub fn json_decode(s: &str) -> Result<Value, String> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let v = jd_value(bytes, &mut i)?;
+    Ok(v)
+}
+
+fn jd_value(b: &[u8], i: &mut usize) -> Result<Value, String> {
+    skip_ws(b, i);
+    if *i >= b.len() {
+        return Err("The JSON ended too soon".into());
+    }
+    match b[*i] {
+        b'{' => {
+            *i += 1;
+            let d = std::rc::Rc::new(std::cell::RefCell::new(Dict::new()));
+            skip_ws(b, i);
+            if *i < b.len() && b[*i] == b'}' {
+                *i += 1;
+                return Ok(Value::Dict(d));
+            }
+            loop {
+                skip_ws(b, i);
+                let key = jd_string(b, i)?;
+                skip_ws(b, i);
+                if *i >= b.len() || b[*i] != b':' {
+                    return Err("Expected ':' in the JSON".into());
+                }
+                *i += 1;
+                let v = jd_value(b, i)?;
+                d.borrow_mut()
+                    .set(Value::Text(key), v);
+                skip_ws(b, i);
+                match b.get(*i) {
+                    Some(b',') => {
+                        *i += 1;
+                    }
+                    Some(b'}') => {
+                        *i += 1;
+                        return Ok(Value::Dict(d));
+                    }
+                    _ => return Err("Expected ',' or '}' in the JSON".into()),
+                }
+            }
+        }
+        b'[' => {
+            *i += 1;
+            let l = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            skip_ws(b, i);
+            if *i < b.len() && b[*i] == b']' {
+                *i += 1;
+                return Ok(Value::List(l));
+            }
+            loop {
+                let v = jd_value(b, i)?;
+                l.borrow_mut().push(v);
+                skip_ws(b, i);
+                match b.get(*i) {
+                    Some(b',') => {
+                        *i += 1;
+                    }
+                    Some(b']') => {
+                        *i += 1;
+                        return Ok(Value::List(l));
+                    }
+                    _ => return Err("Expected ',' or ']' in the JSON".into()),
+                }
+            }
+        }
+        b'"' => Ok(Value::Text(jd_string(b, i)?)),
+        b't' => {
+            if b[*i..].starts_with(b"true") {
+                *i += 4;
+                Ok(Value::Bool(true))
+            } else {
+                Err("Bad JSON word".into())
+            }
+        }
+        b'f' => {
+            if b[*i..].starts_with(b"false") {
+                *i += 5;
+                Ok(Value::Bool(false))
+            } else {
+                Err("Bad JSON word".into())
+            }
+        }
+        b'n' => {
+            if b[*i..].starts_with(b"null") {
+                *i += 4;
+                Ok(Value::Nothing)
+            } else {
+                Err("Bad JSON word".into())
+            }
+        }
+        _ => {
+            let start = *i;
+            if b[*i] == b'-' || (b[*i] as char).is_ascii_digit() {
+                *i += 1;
+                while *i < b.len()
+                    && ((b[*i] as char).is_ascii_digit()
+                        || b[*i] == b'.'
+                        || b[*i] == b'e'
+                        || b[*i] == b'E'
+                        || b[*i] == b'+'
+                        || b[*i] == b'-')
+                {
+                    *i += 1;
+                }
+                let t = std::str::from_utf8(&b[start..*i]).map_err(|_| "Bad UTF-8 in the JSON number".to_string())?;
+                if let Ok(n) = t.parse::<i128>() {
+                    return Ok(Value::Int(n));
+                }
+                return t
+                    .parse::<f64>()
+                    .map(Value::Float)
+                    .map_err(|_| "Bad JSON number".into());
+            }
+            Err("Unexpected character in the JSON".into())
+        }
+    }
+}
+
+fn jd_string(b: &[u8], i: &mut usize) -> Result<String, String> {
+    if *i >= b.len() || b[*i] != b'"' {
+        return Err("Expected a JSON string".into());
+    }
+    *i += 1;
+    let mut out = String::new();
+    while *i < b.len() {
+        match b[*i] {
+            b'"' => {
+                *i += 1;
+                return Ok(out);
+            }
+            b'\\' => {
+                *i += 1;
+                if *i >= b.len() {
+                    return Err("The JSON ended inside a string".into());
+                }
+                match b[*i] {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'b' => out.push('\u{8}'),
+                    b'f' => out.push('\u{c}'),
+                    b'u' => {
+                        if *i + 4 >= b.len() {
+                            return Err("Bad \\u escape".into());
+                        }
+                        let hexs = std::str::from_utf8(&b[*i + 1..*i + 5])
+                            .map_err(|_| "Bad \\u escape".to_string())?;
+                        let cp = u32::from_str_radix(hexs, 16)
+                            .map_err(|_| "Bad \\u escape".to_string())?;
+                        out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                        *i += 4;
+                    }
+                    _ => return Err("Bad escape in the JSON string".into()),
+                }
+                *i += 1;
+            }
+            _ => {
+                // consume one UTF-8 character
+                let start = *i;
+                let len = utf8_len(b[*i]);
+                *i += len;
+                match std::str::from_utf8(&b[start..*i]) {
+                    Ok(chunk) => out.push_str(chunk),
+                    Err(_) => return Err("Bad UTF-8 in the JSON string".into()),
+                }
+            }
+        }
+    }
+    Err("The JSON ended inside a string".into())
+}
+
+fn utf8_len(b: u8) -> usize {
+    if b < 0x80 {
+        1
+    } else if b >> 5 == 0b110 {
+        2
+    } else if b >> 4 == 0b1110 {
+        3
+    } else {
+        4
+    }
+}

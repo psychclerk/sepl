@@ -1,0 +1,9 @@
+# api.se — a JSON API, the way an app backend serves data.
+# set the response type + put raw = the page becomes an API endpoint.
+
+set the page title to "API"
+set the response type to "application/json"
+
+data = {"service": "sepl", "ok": true, "count": 3, "items": ["one", "two", "three"]}
+
+put raw convert data to json

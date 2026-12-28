@@ -459,6 +459,43 @@ impl Parser {
                     self.consume_kw(&["session"])?;
                     return Ok(Stmt::DestroySession { line });
                 }
+                if lower == "send" {
+                    self.advance();
+                    self.consume_kw(&["the", "file"])?;
+                    let path = self.parse_expression()?;
+                    if self.match_kw(&["to", "the", "visitor"]) {
+                        self.advance();
+                        self.advance();
+                        self.advance();
+                    }
+                    return Ok(Stmt::SendFile { path, line });
+                }
+                if lower == "keep" {
+                    self.advance();
+                    if self.match_kw(&["the", "session"]) {
+                        self.advance();
+                        self.advance();
+                    }
+                    self.consume_kw(&["for"])?;
+                    let n = self.parse_expression()?;
+                    let unit = self.tok().clone();
+                    let unit_text = crate::lexer::tok_text(&unit).to_lowercase();
+                    self.advance();
+                    let mult = match unit_text.as_str() {
+                        "day" | "days" => 86400.0,
+                        "week" | "weeks" => 604800.0,
+                        "hour" | "hours" => 3600.0,
+                        "minute" | "minutes" => 60.0,
+                        _ => 1.0,
+                    };
+                    let seconds = Expr::BinOp(
+                        "*".into(),
+                        Box::new(n),
+                        Box::new(Expr::Float(mult)),
+                        0,
+                    );
+                    return Ok(Stmt::SessionLife { seconds, line });
+                }
                 if lower == "update" || lower == "delete" || lower == "change" {
                     return self.parse_db_change();
                 }
@@ -1243,6 +1280,38 @@ impl Parser {
             let value = self.parse_expression()?;
             return Ok(Stmt::SetFlash { key, value, line });
         }
+        if self.match_kw(&["the", "response", "type", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::ResponseType { value, line });
+        }
+        if self.match_kw(&["the", "response", "code", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::ResponseCode { value, line });
+        }
+        if self.match_kw(&["the", "content", "type", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::ResponseType { value, line });
+        }
+        if self.match_kw(&["the", "header"]) {
+            self.advance();
+            self.advance();
+            let name = self.parse_expression()?;
+            self.consume_kw(&["to"])?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetHeader { name, value, line });
+        }
         if self.match_kw(&["item"]) {
             self.advance();
             let idx = self.parse_expression()?;
@@ -1348,6 +1417,27 @@ impl Parser {
             self.advance();
             let file = self.parse_expression()?;
             return Ok(Stmt::IncludePage { file, line });
+        }
+        // put raw <expr> / put the raw text <expr> - write without escaping
+        let raw_the = self.match_kw(&["the", "raw"]);
+        let raw_bare = self.match_kw(&["raw"]);
+        if raw_the || raw_bare {
+            self.advance();
+            if raw_the {
+                self.advance();
+            }
+            if self.match_kw(&["text"]) {
+                self.advance();
+            }
+            let value = self.parse_expression()?;
+            return Ok(Stmt::PutPage {
+                what: "raw".into(),
+                value: Some(value),
+                key: None,
+                label: None,
+                items: None,
+                line,
+            });
         }
         // put <expr>                          - a paragraph of text
         // put a heading saying "..." [with level N]
@@ -1512,6 +1602,21 @@ impl Parser {
                 let label = saying_of(self)?;
                 Ok(Stmt::PutPage {
                     what: "checkbox".into(),
+                    value: None,
+                    key,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "file" => {
+                if self.match_kw(&["box"]) {
+                    self.advance();
+                }
+                let key = key_of(self);
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "filebox".into(),
                     value: None,
                     key,
                     label,
