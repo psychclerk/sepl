@@ -3,7 +3,7 @@
 # come through this one page.
 
 set the page title to "User"
-put the page "header.se"
+set the layout to "layout.se"
 
 pieces = the path pieces
 
@@ -16,4 +16,3 @@ otherwise:
     put a paragraph saying "The visitor's address is " + the visitor address + "."
     put a paragraph saying "The request came with " + number of items in the path pieces + " path piece(s)."
 
-put the page "footer.se"

@@ -4,7 +4,7 @@
 # Shared pieces (header.se, footer.se) are included with "put the page".
 
 set the page title to "Welcome"
-put the page "header.se"
+set the layout to "layout.se"
 
 put a heading saying "SEPL websites" with level 1
 put a paragraph saying "This whole page is SEPL — no HTML, no CSS, no JavaScript."
@@ -20,4 +20,3 @@ put a link to "/guestbook.se" saying "A guestbook saved in a database"
 put a link to "/todo.se" saying "A working todo app"
 put a link to "/login.se" saying "Sign in with sessions and flash messages"
 
-put the page "footer.se"

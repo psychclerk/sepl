@@ -1,0 +1,7 @@
+# layout.se — the frame every page renders inside.
+# Pages say 'set the layout to "layout.se"'; whatever the page puts on
+# itself appears where 'put the page content' stands here.
+
+put the page "header.se"
+put the page content
+put the page "footer.se"

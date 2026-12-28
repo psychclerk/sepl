@@ -1597,6 +1597,66 @@ put a paragraph saying the error message
 put a paragraph saying "line " + the error line
 ```
 
+**Layouts — one frame for the whole site.** Instead of including a
+header and footer on every page, write the frame once and let each page
+render inside it. Wherever `put the page content` stands in the layout,
+the page's own content appears:
+
+```sepl
+# layout.se — the site's frame
+put the page "header.se"
+put the page content
+put the page "footer.se"
+```
+
+```sepl
+# any page — one line opts in
+set the layout to "layout.se"
+```
+
+**Settings from the environment.** Configuration (ports, paths, keys)
+stays out of the pages:
+
+```sepl
+dbPassword = the setting "APP_DB_PASSWORD"
+```
+
+**Safety defaults, no configuration needed.** Every page gets
+`X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`
+headers; every form automatically carries the session's security token
+and a POST without it is refused (403) — cross-site form forgeries just
+fail. Behind an HTTPS reverse proxy (nginx/Apache/Caddy), the session
+cookie gains its `Secure` flag automatically. Uploads are capped at
+32 MB (413 beyond that), databases are saved atomically (a crash mid-
+write cannot corrupt one), and the server binds to `127.0.0.1` unless
+you say otherwise.
+
+**Running it like a service.** The server binds `127.0.0.1` by default;
+put nginx (with HTTPS) in front and point it at the FastCGI port. Each
+request writes one access-log line (address, request, status, time) —
+`--quiet` turns them off, `--host 0.0.0.0` serves other machines:
+
+```
+sepl --fcgi 9000 /var/www/myapp/pages
+sepl --http 8080 pages --host 0.0.0.0 --quiet
+```
+
+**Starting a new app.** One command scaffolds a well-formed folder:
+
+```
+sepl new myapp
+cd myapp
+sepl --http 8080 pages
+```
+
+That creates `pages/index.se`, `pages/layout.se`, `pages/error.se`, the
+shared `header.se`/`footer.se` and a README. While you work, check a
+page for mistakes without running it:
+
+```
+sepl --check pages/index.se
+```
+
 **Fast.** Pages are parsed once and kept in memory — a repeat request
 skips the parsing entirely, like PHP with its OPcache.
 

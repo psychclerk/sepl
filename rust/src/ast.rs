@@ -72,6 +72,7 @@ pub enum RequestSource {
     Cookie,
     Flash,
     Header,
+    Setting,
     Uploaded,
     UploadedName,
 }
@@ -86,6 +87,8 @@ pub enum RequestInfo {
     Visitor,
     ErrorMessage,
     ErrorLine,
+    PageContent,
+    FormGenuine,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -158,6 +161,7 @@ pub enum Stmt {
     RenewSession { line: usize },
     IncludePage { file: Expr, line: usize },
     SetHeader { name: Expr, value: Expr, line: usize },
+    SetLayout { value: Expr, line: usize },
     ResponseType { value: Expr, line: usize },
     ResponseCode { value: Expr, line: usize },
     SendFile { path: Expr, line: usize },

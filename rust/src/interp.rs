@@ -89,6 +89,7 @@ pub struct PageState {
     pub status: Option<u16>,
     pub extra_headers: Vec<(String, String)>,
     pub file_out: Option<(Vec<u8>, String)>,
+    pub layout: Option<String>,
 }
 
 #[derive(Clone)]
@@ -122,6 +123,7 @@ pub struct Interp {
     pub session_ttl: u64,
     pub error_message: String,
     pub error_line: usize,
+    pub page_content: String,
 }
 
 pub enum Flow {
@@ -150,6 +152,7 @@ impl Interp {
             session_ttl: 86400,
             error_message: String::new(),
             error_line: 0,
+            page_content: String::new(),
         }
     }
 
@@ -166,6 +169,7 @@ impl Interp {
             status: None,
             extra_headers: Vec::new(),
             file_out: None,
+            layout: None,
         });
         self.request = Some(req);
     }
@@ -191,6 +195,9 @@ impl Interp {
             }
             RequestSource::Uploaded => {
                 return self.save_uploaded(&req, key);
+            }
+            RequestSource::Setting => {
+                return Value::Text(std::env::var(key).unwrap_or_default());
             }
             _ => {}
         }
@@ -1105,11 +1112,24 @@ impl Interp {
                     .as_ref()
                     .map(|r| r.path.clone())
                     .unwrap_or_default();
+                // every form carries the session's security token
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
+                let token = sessions::csrf_token(
+                    &base,
+                    &mut self.session_id,
+                    req.as_ref(),
+                    &mut self.session_changed,
+                );
                 {
                     let p = self.page.as_mut().unwrap();
                     p.form_open = true;
                     p.body
                         .push_str(&format!("<form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">\n", crate::web::html_escape(&action)));
+                    p.body.push_str(&format!(
+                        "<input type=\"hidden\" name=\"seplcsrf\" value=\"{}\">\n",
+                        crate::web::html_escape(&token)
+                    ));
                 }
                 Ok(Flow::Normal)
             }
@@ -1263,6 +1283,17 @@ impl Interp {
                 let v = self.eval(value, env.clone()).at_err(*line)?;
                 if let Some(p) = self.page.as_mut() {
                     p.extra_headers.push((to_text(&n), to_text(&v)));
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::SetLayout { value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("set the layout needs the web runtime")
+                        .at_err(*line));
+                }
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.layout = Some(to_text(&v));
                 }
                 Ok(Flow::Normal)
             }

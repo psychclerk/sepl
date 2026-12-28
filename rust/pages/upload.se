@@ -2,7 +2,7 @@
 # uploaded file is saved into uploads/ next to the pages.
 
 set the page title to "Upload"
-put the page "header.se"
+set the layout to "layout.se"
 
 put a heading saying "Upload a picture" with level 1
 
@@ -21,4 +21,3 @@ otherwise:
     put a submit button saying "Upload"
     end the form
 
-put the page "footer.se"

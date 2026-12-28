@@ -3,7 +3,7 @@
 # session value the runtime hands the browser a cookie automatically.
 
 set the page title to "Visits"
-put the page "header.se"
+set the layout to "layout.se"
 
 seen = the session "visits"
 
