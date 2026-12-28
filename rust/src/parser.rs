@@ -1340,6 +1340,13 @@ impl Parser {
             let value = self.parse_expression()?;
             return Ok(Stmt::PageTitle { value, line });
         }
+        if self.match_kw(&["the", "theme", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetTheme { value, line });
+        }
         if self.match_kw(&["the", "session"]) {
             self.advance();
             self.advance();
