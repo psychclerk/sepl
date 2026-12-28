@@ -1,0 +1,19 @@
+# user.se — pretty URLs: /user/42 lands here with the path pieces
+# ["42"], like a front controller. /user, /user/42, /user/42/posts all
+# come through this one page.
+
+set the page title to "User"
+put the page "header.se"
+
+pieces = the path pieces
+
+put a heading saying "User page" with level 1
+
+if number of items in pieces == 0:
+    put a paragraph saying "This page handles /user/<id> — try /user/42."
+otherwise:
+    put a paragraph saying "The id you asked for is " + pieces.first + "."
+    put a paragraph saying "The visitor's address is " + the visitor address + "."
+    put a paragraph saying "The request came with " + number of items in the path pieces + " path piece(s)."
+
+put the page "footer.se"

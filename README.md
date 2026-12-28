@@ -1484,6 +1484,24 @@ destroy the session                  # log out: all data gone (also: clear
 
 # go to another page instead of showing this one (a redirect)
 go to "/thanks.se"
+
+# controlling the answer itself — APIs, downloads, anything
+set the response type to "application/json"   # the page becomes raw JSON
+set the response code to 404                  # any status you need
+set the header "X-Powered-By" to "SEPL"       # any response header
+put raw convert data to json                  # write without escaping
+put raw "<hr>"                                # escape hatch for markup
+send the file "reports/q1.pdf"                # a file download
+
+# more reads from the request
+agent = the header value "User-Agent"         # any request header
+ip = the visitor address                      # e.g. "203.0.113.7"
+raw = the raw body                            # the un-parsed request body
+
+# passwords — salted PBKDF2 hashing, PHP's password_hash style
+safe = passwordHash("secret")                 # store this, never the password
+if passwordOk(pass, safe):                    # check a login
+    ...
 ```
 
 `say` inside a page simply puts a paragraph on it, and `go to` stops the
@@ -1505,20 +1523,69 @@ The included file is read from the pages folder (it cannot escape it),
 and includes can nest — this is how you build a site from shared parts
 instead of repeating yourself on every page.
 
+**Pretty URLs and one page for many.** `/user/42` needs no separate
+file: the runtime walks up the address until it finds a page —
+`user/42.se`, then `user.se`, then `index.se` — and hands the rest to
+the page as path pieces:
+
+```sepl
+pieces = the path pieces            # for /user/42 this is a list: ["42"]
+say pieces.first                    # "42"
+```
+
+**Uploads.** `put a file box called "photo" saying "Choose a picture"`
+puts a file picker in the form. When the form arrives, files are saved
+into an `uploads/` folder next to the pages:
+
+```sepl
+where = the uploaded file "photo"    # "uploads/photo.png" — saved for you
+name = the uploaded name "photo"     # what the visitor's file was called
+put an image with source "/" + where saying "Your upload"
+```
+
+**Files on the site.** Non-page files in the pages folder (images,
+stylesheets, PDFs...) are served directly with the right type — so
+`put an image with source "/logo.png"` just works. Pages (.se) and
+databases (.db) are never served raw, and dot-folders (where the
+sessions live) are hidden.
+
+**Sessions live on disk.** Sessions are stored in a `.sessions` folder
+next to the pages, so they survive a restart and work across several
+FastCGI processes. They expire after a day of inactivity by default;
+one line changes that, and the expiry slides with each visit:
+
+```sepl
+keep the session for 7 days          # days, weeks, hours, minutes, seconds
+```
+
+**Your own error page.** Add `error.se` to the pages folder and every
+failed page shows it (with the right status) instead of plain text:
+
+```sepl
+put a paragraph saying the error message
+put a paragraph saying "line " + the error line
+```
+
+**Fast.** Pages are parsed once and kept in memory — a repeat request
+skips the parsing entirely, like PHP with its OPcache.
+
 **A professional app shape.** `rust/pages/login.se` shows the whole
 pattern in one small file: a sign-in form that posts back to the page,
-`renew the session id` on successful login (to stop session fixation),
-a flash message that survives the redirect ("Welcome back, Anika!"),
-and `destroy the session` on the logout link. `guestbook.se` uses the
-Post/Redirect/Get pattern — save, flash, redirect — so refreshing never
-double-posts.
+`passwordHash`/`passwordOk` for the password, `renew the session id` on
+successful login (to stop session fixation), a flash message that
+survives the redirect ("Welcome back, Anika!"), and `destroy the
+session` on the logout link. `guestbook.se` uses the Post/Redirect/Get
+pattern — save, flash, redirect — so refreshing never double-posts.
+`api.se` serves raw JSON; `upload.se` receives a file; `user.se`
+handles pretty URLs with path pieces.
 
 `rust/pages/` holds working examples: `index.se` (a menu page),
 `header.se` and `footer.se` (shared pieces included by the others),
 `form.se` (a form that reads back what you posted), `counter.se`
 (a session counter with a redirect), `guestbook.se` (entries saved
-in a database file next to the page) and `login.se` (sessions, flash
-messages and logout).
+in a database file next to the page), `login.se` (sessions, password
+hashing, flash messages and logout), `api.se` (a JSON API), `upload.se`
+(file uploads) and `error.se` (the site's own error page).
 
 ## 17. The programs in this repository
 

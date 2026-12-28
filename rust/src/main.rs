@@ -8,6 +8,7 @@
 
 mod ast;
 mod builtins;
+mod hash;
 mod interp;
 mod interp_eval;
 mod lexer;

@@ -18,7 +18,9 @@ user = the posted value "user"
 pass = the posted value "pass"
 
 if user != "" and pass != "":
-    if pass == "sepl":
+    Note that in a real app the hash lives in the database, never the password
+    storedHash = passwordHash("sepl")
+    if passwordOk(pass, storedHash):
         renew the session id
         set the session "user" to user
         set the flash "notice" to "Welcome back, " + user + "!"

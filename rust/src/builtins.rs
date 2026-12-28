@@ -492,6 +492,27 @@ pub fn call_builtin(_interp: &mut Interp, name: &str, args: &[Value]) -> Result<
             let cut = &s[..pos.min(s.len())];
             Ok(Value::Int(cut.matches('\n').count() as i128 + 1))
         }
+        "fromJson" | "fromJSON" | "jsonDecode" => {
+            need(args, 1, name)?;
+            crate::value::json_decode(&text_arg(&args[0])).map_err(|e| {
+                SeplError::runtime(format!("Cannot read the JSON: {}", e))
+            })
+        }
+        "toJson" | "toJSON" | "jsonEncode" => {
+            need(args, 1, name)?;
+            Ok(Value::Text(crate::value::json_encode(&args[0])))
+        }
+        "passwordHash" => {
+            need(args, 1, name)?;
+            Ok(Value::Text(crate::hash::password_hash(&text_arg(&args[0]))))
+        }
+        "passwordOk" => {
+            need(args, 2, name)?;
+            Ok(Value::Bool(crate::hash::password_ok(
+                &text_arg(&args[0]),
+                &text_arg(&args[1]),
+            )))
+        }
         "join" => {
             need(args, 2, name)?;
             let lst = as_list(&args[0], name)?;

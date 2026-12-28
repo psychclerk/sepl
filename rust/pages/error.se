@@ -1,0 +1,11 @@
+# error.se — the site's own error page. If this file exists, any page
+# that fails shows this instead of the plain error text. The status
+# (404 or 500) is already set by the runtime.
+
+set the page title to "Something went wrong"
+
+put a heading saying "Something went wrong" with level 1
+put a paragraph saying the error message
+if the error line != "0":
+    put a paragraph saying "The problem is on line " + the error line + " of the page."
+put a link to "/" saying "Back to the home page"

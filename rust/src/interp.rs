@@ -85,6 +85,10 @@ pub struct PageState {
     pub redirect: Option<String>,
     pub done: bool,
     pub form_open: bool,
+    pub content_type: Option<String>,
+    pub status: Option<u16>,
+    pub extra_headers: Vec<(String, String)>,
+    pub file_out: Option<(Vec<u8>, String)>,
 }
 
 #[derive(Clone)]
@@ -94,6 +98,11 @@ pub struct Request {
     pub query: Vec<(String, String)>,
     pub post: Vec<(String, String)>,
     pub cookies: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
+    pub files: Vec<(String, String, Vec<u8>)>,
+    pub pieces: Vec<String>,
+    pub remote: String,
+    pub raw_body: String,
 }
 
 pub struct Interp {
@@ -110,6 +119,9 @@ pub struct Interp {
     pub session_id: Option<String>,
     pub session_changed: bool,
     pub include_depth: usize,
+    pub session_ttl: u64,
+    pub error_message: String,
+    pub error_line: usize,
 }
 
 pub enum Flow {
@@ -135,6 +147,9 @@ impl Interp {
             session_id: None,
             session_changed: false,
             include_depth: 0,
+            session_ttl: 86400,
+            error_message: String::new(),
+            error_line: 0,
         }
     }
 
@@ -147,6 +162,10 @@ impl Interp {
             redirect: None,
             done: false,
             form_open: false,
+            content_type: None,
+            status: None,
+            extra_headers: Vec::new(),
+            file_out: None,
         });
         self.request = Some(req);
     }
@@ -158,29 +177,93 @@ impl Interp {
         }
     }
 
-    pub fn req_lookup(&self, source: &RequestSource, key: &str) -> Value {
+    pub fn req_lookup(&mut self, source: &RequestSource, key: &str) -> Value {
         let req = match &self.request {
-            Some(r) => r,
+            Some(r) => r.clone(),
             None => return Value::Text(String::new()),
         };
+        match source {
+            RequestSource::Session => {
+                return sessions::session_get(&self.base_dir, self.session_id.as_deref(), key)
+            }
+            RequestSource::Flash => {
+                return sessions::flash_get(&self.base_dir, self.session_id.as_deref(), key)
+            }
+            RequestSource::Uploaded => {
+                return self.save_uploaded(&req, key);
+            }
+            _ => {}
+        }
         let pairs: &Vec<(String, String)> = match source {
             RequestSource::Query => &req.query,
             RequestSource::Posted => &req.post,
             RequestSource::Cookie => &req.cookies,
-            RequestSource::Flash => {
-                return sessions::flash_get(self.session_id.as_deref(), key);
-            }
-            RequestSource::Session => {
-                return sessions::session_get(self.session_id.as_deref(), key);
-            }
+            RequestSource::Header => &req.headers,
+            RequestSource::UploadedName => &vec![],
+            _ => unreachable!(),
         };
+        if matches!(source, RequestSource::UploadedName) {
+            return Value::Text(
+                req.files
+                    .iter()
+                    .find(|(f, _, _)| f == key)
+                    .map(|(_, n, _)| n.clone())
+                    .unwrap_or_default(),
+            );
+        }
         Value::Text(
             pairs
                 .iter()
-                .find(|(k, _)| k == key)
+                .find(|(k, _)| {
+                    if matches!(source, RequestSource::Header) {
+                        k.eq_ignore_ascii_case(key)
+                    } else {
+                        k == key
+                    }
+                })
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default(),
         )
+    }
+
+    /// Save an uploaded file into `uploads/` next to the pages and return
+    /// the path it landed at (as the page can reference it, e.g. in an img).
+    fn save_uploaded(&mut self, req: &Request, field: &str) -> Value {
+        let (_, filename, data) = match req.files.iter().find(|(f, _, _)| f == field) {
+            Some(x) => x.clone(),
+            None => return Value::Text(String::new()),
+        };
+        let dir = self.base_dir.join("uploads");
+        let _ = std::fs::create_dir_all(&dir);
+        let safe: String = filename
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let safe = if safe.is_empty() { "upload.bin".to_string() } else { safe };
+        let mut name = safe.clone();
+        let mut n = 1usize;
+        while dir.join(&name).exists() {
+            match safe.rsplit_once('.') {
+                Some((stem, ext)) if !stem.is_empty() => {
+                    name = format!("{}-{}.{}", stem, n, ext);
+                }
+                _ => {
+                    name = format!("{}-{}", safe, n);
+                }
+            }
+            n += 1;
+        }
+        let full = dir.join(&name);
+        if std::fs::write(&full, data).is_err() {
+            return Value::Text(String::new());
+        }
+        Value::Text(format!("uploads/{}", name))
     }
 
     pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), SeplError> {
@@ -970,6 +1053,32 @@ impl Interp {
                             esc(&text)
                         ));
                     }
+                    "filebox" => {
+                        let name = key.clone().unwrap_or_default();
+                        let label = get(self, label)?;
+                        let control = format!(
+                            "<input type=\"file\" id=\"f-{0}\" name=\"{0}\">",
+                            esc(&name)
+                        );
+                        let html = if label.is_empty() {
+                            format!("<div class=\"field\">{}</div>", control)
+                        } else {
+                            format!(
+                                "<div class=\"field\"><label for=\"f-{0}\">{1}</label>{2}</div>",
+                                esc(&name),
+                                esc(&label),
+                                control
+                            )
+                        };
+                        self.put_body(html);
+                    }
+                    "raw" => {
+                        let text = get(self, value)?;
+                        if let Some(p) = self.page.as_mut() {
+                            p.body.push_str(&text);
+                            p.body.push('\n');
+                        }
+                    }
                     other => {
                         return Err(SeplError::runtime(format!(
                             "SEPL cannot put a '{}' on the page",
@@ -994,7 +1103,7 @@ impl Interp {
                     let p = self.page.as_mut().unwrap();
                     p.form_open = true;
                     p.body
-                        .push_str(&format!("<form method=\"post\" action=\"{}\">\n", crate::web::html_escape(&action)));
+                        .push_str(&format!("<form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">\n", crate::web::html_escape(&action)));
                 }
                 Ok(Flow::Normal)
             }
@@ -1026,10 +1135,14 @@ impl Interp {
                 }
                 let k = self.eval(key, env.clone()).at_err(*line)?;
                 let v = self.eval(value, env.clone()).at_err(*line)?;
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
                 sessions::session_set(
+                    &base,
                     &mut self.session_id,
-                    self.request.as_ref(),
+                    req.as_ref(),
                     &mut self.session_changed,
+                    self.session_ttl,
                     &to_text(&k),
                     &to_text(&v),
                 );
@@ -1042,10 +1155,14 @@ impl Interp {
                 }
                 let k = self.eval(key, env.clone()).at_err(*line)?;
                 let v = self.eval(value, env.clone()).at_err(*line)?;
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
                 sessions::flash_set(
+                    &base,
                     &mut self.session_id,
-                    self.request.as_ref(),
+                    req.as_ref(),
                     &mut self.session_changed,
+                    self.session_ttl,
                     &to_text(&k),
                     &to_text(&v),
                 );
@@ -1056,9 +1173,11 @@ impl Interp {
                     return Err(SeplError::runtime("the session needs the web runtime")
                         .at_err(*line));
                 }
+                let base = self.base_dir.clone();
                 let current = self.session_id.clone();
                 let req = self.request.clone();
                 sessions::session_destroy(
+                    &base,
                     current.as_deref(),
                     req.as_ref(),
                     &mut self.session_id,
@@ -1071,9 +1190,12 @@ impl Interp {
                     return Err(SeplError::runtime("the session needs the web runtime")
                         .at_err(*line));
                 }
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
                 sessions::session_renew(
+                    &base,
                     &mut self.session_id,
-                    self.request.as_ref(),
+                    req.as_ref(),
                     &mut self.session_changed,
                 );
                 Ok(Flow::Normal)
@@ -1124,6 +1246,102 @@ impl Interp {
                 })();
                 self.include_depth -= 1;
                 result?;
+                Ok(Flow::Normal)
+            }
+            Stmt::SetHeader { name, value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("set the header needs the web runtime")
+                        .at_err(*line));
+                }
+                let n = self.eval(name, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.extra_headers.push((to_text(&n), to_text(&v)));
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::ResponseType { value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime(
+                        "set the response type needs the web runtime",
+                    )
+                    .at_err(*line));
+                }
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.content_type = Some(to_text(&v));
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::ResponseCode { value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime(
+                        "set the response code needs the web runtime",
+                    )
+                    .at_err(*line));
+                }
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                let code = num_of(&v).map_err(|e| e.at_err(*line))? as u16;
+                if let Some(p) = self.page.as_mut() {
+                    p.status = Some(code);
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::SendFile { path, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("send the file needs the web runtime")
+                        .at_err(*line));
+                }
+                let pv = self.eval(path, env.clone()).at_err(*line)?;
+                let name = to_text(&pv);
+                let full = if std::path::Path::new(&name).is_absolute() {
+                    PathBuf::from(&name)
+                } else {
+                    self.base_dir.join(&name)
+                };
+                if !full.starts_with(&self.base_dir) {
+                    return Err(SeplError::runtime(format!(
+                        "send the file cannot read '{}'",
+                        name
+                    ))
+                    .at_err(*line));
+                }
+                let data = std::fs::read(&full).map_err(|_| {
+                    SeplError::runtime(format!("Cannot read the file '{}'", name))
+                        .at_err(*line)
+                })?;
+                let filename = full
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "download".into());
+                if let Some(p) = self.page.as_mut() {
+                    p.file_out = Some((data, filename));
+                    p.done = true;
+                }
+                Ok(Flow::Stop)
+            }
+            Stmt::SessionLife { seconds, line } => {
+                let v = self.eval(seconds, env.clone()).at_err(*line)?;
+                let s = num_of(&v).map_err(|e| e.at_err(*line))?;
+                self.session_ttl = (s.max(1.0)) as u64;
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
+                let mut sid = self.session_id.clone();
+                if sid.is_none() {
+                    sessions::session_set(
+                        &base,
+                        &mut sid,
+                        req.as_ref(),
+                        &mut self.session_changed,
+                        self.session_ttl,
+                        "__booted",
+                        "1",
+                    );
+                    sessions::session_set_ttl(&base, sid.as_deref(), self.session_ttl);
+                    self.session_id = sid;
+                } else {
+                    sessions::session_set_ttl(&base, sid.as_deref(), self.session_ttl);
+                }
                 Ok(Flow::Normal)
             }
             Stmt::Gui { what, line, .. } => Err(SeplError::runtime(format!(

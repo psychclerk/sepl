@@ -1,0 +1,24 @@
+# upload.se — receiving files: the form carries a file box, and the
+# uploaded file is saved into uploads/ next to the pages.
+
+set the page title to "Upload"
+put the page "header.se"
+
+put a heading saying "Upload a picture" with level 1
+
+photo = the uploaded file "photo"
+if photo != "":
+    put a paragraph saying "Saved it as " + photo
+    put an image with source "/" + photo saying "Your upload"
+    put a paragraph saying "The original file name was " + the uploaded name "photo" + "."
+otherwise:
+    note = the flash "notice"
+    if note != "":
+        put a paragraph saying note
+    start a form
+    put a text box called "title" saying "Title"
+    put a file box called "photo" saying "Choose a picture"
+    put a submit button saying "Upload"
+    end the form
+
+put the page "footer.se"
