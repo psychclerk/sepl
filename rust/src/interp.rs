@@ -1092,6 +1092,19 @@ impl Interp {
                     "emptyline" => {
                         self.put_body("<br>".to_string());
                     }
+                    "notice" | "warning" | "errorbox" => {
+                        let text = get(self, value)?;
+                        let class = match what.as_str() {
+                            "warning" => "warning",
+                            "errorbox" => "error",
+                            _ => "notice",
+                        };
+                        self.put_body(format!(
+                            "<div class=\"{}\">{}</div>",
+                            class,
+                            esc(&text)
+                        ));
+                    }
                     other => {
                         return Err(SeplError::runtime(format!(
                             "SEPL cannot put a '{}' on the page",
@@ -1224,6 +1237,10 @@ impl Interp {
                     req.as_ref(),
                     &mut self.session_changed,
                 );
+                Ok(Flow::Normal)
+            }
+            Stmt::PutPageContent { line: _ } => {
+                self.put_body(self.page_content.clone());
                 Ok(Flow::Normal)
             }
             Stmt::IncludePage { file, line } => {

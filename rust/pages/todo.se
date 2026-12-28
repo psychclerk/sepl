@@ -56,7 +56,7 @@ put a heading saying "Todo" with level 1
 
 notice = the flash "notice"
 if notice != "":
-    put a paragraph saying notice
+    put a notice saying notice
 
 put a heading saying "Add a task" with level 2
 start a form
