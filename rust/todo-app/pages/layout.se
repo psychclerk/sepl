@@ -8,6 +8,7 @@ put the user chip saying the session "user"
 start the sidebar
 put a link to "/index.se" saying "Today"
 put a link to "/tasks.se" saying "All tasks"
+put a link to "/add.se" saying "Add a task"
 put a link to "/done.se" saying "Done"
 put the page "menu-end.se"
 end the sidebar
