@@ -11,7 +11,7 @@ put a paragraph saying "This whole page is SEPL — no HTML, no CSS, no JavaScri
 put a paragraph saying "The runtime renders the markup and ships the stylesheet."
 
 put a heading saying "What you can put on a page" with level 2
-put a list with ["headings and paragraphs", "links and images", "lists and tables", "forms that post back to the page", "sessions and flash messages", "pages that include shared parts"]
+put a list with ["headings and paragraphs", "links and images", "lists and tables", "forms that post back to the page", "sessions and flash messages", "one layout that frames every page"]
 
 put a heading saying "Try it" with level 2
 put a link to "/form.se" saying "A form demo"
