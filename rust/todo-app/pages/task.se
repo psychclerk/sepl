@@ -1,0 +1,87 @@
+# task.se — one task: its details, its edit form.
+# /task.se?id=3 opens the task; the form saves changes back.
+
+set the page title to "Task"
+set the layout to "layout.se"
+put the page "data.se"
+
+taskId = the query value "id"
+
+if taskId == "":
+    go to "/tasks.se"
+
+tid = convert taskId to number
+matches = find all records in tasks in tasksDb where taskId == tid
+
+if matches.count == 0:
+    put a warning saying "That task does not exist (any more)."
+    put a link to "/tasks.se" saying "Back to all tasks"
+    stop the page
+
+theTask = matches.first
+
+Note that ---- save the edit form ----
+newTitle = the posted value "title"
+newNotes = the posted value "notes"
+newDue = the posted value "due"
+
+if newTitle != "":
+    update tasks in tasksDb:
+        set title = newTitle where taskId == tid
+    update tasks in tasksDb:
+        set notes = newNotes where taskId == tid
+    update tasks in tasksDb:
+        set due = newDue where taskId == tid
+    set the flash "notice" to "Changes saved."
+    go to "/task.se?id=" + tid
+
+Note that ---- actions: complete, reopen, delete ----
+if the query value "complete" == "1":
+    update tasks in tasksDb:
+        set done = true where taskId == tid
+    set the flash "notice" to "Task done."
+    go to "/tasks.se"
+
+if the query value "reopen" == "1":
+    update tasks in tasksDb:
+        set done = false where taskId == tid
+    set the flash "notice" to "Task reopened."
+    go to "/task.se?id=" + tid
+
+if the query value "remove" == "1":
+    delete records from tasks in tasksDb where taskId == tid
+    set the flash "notice" to "Task deleted."
+    go to "/tasks.se"
+
+put a heading saying theTask.title with level 1
+put a breadcrumb with ["Tasks", "All tasks", theTask.title]
+
+if theTask.due < today() and theTask.done == false:
+    put a warning saying "This task is overdue — it was due " + theTask.due + "."
+
+note = the flash "notice"
+if note != "":
+    put a notice saying note
+
+put a heading saying "Details" with level 2
+if theTask.done == true:
+    put a notice saying "This task is done."
+put a paragraph saying "Due: " + theTask.due
+if theTask.notes != "":
+    put a paragraph saying theTask.notes
+
+put a heading saying "Edit" with level 2
+start a form
+put a text box called "title" saying "Task" with value theTask.title
+put a text area called "notes" saying "Notes" with value theTask.notes
+put a text box called "due" saying "Due date" with value theTask.due
+put a submit button saying "Save changes"
+end the form
+
+put a heading saying "Actions" with level 2
+if theTask.done == false:
+    put a link to "/task.se?id=" + tid + "&complete=1" saying "Mark done"
+otherwise:
+    put a link to "/task.se?id=" + tid + "&reopen=1" saying "Reopen"
+put a link to "/task.se?id=" + tid + "&remove=1" saying "Delete"
+put a link to "/tasks.se" saying "Back to all tasks"

@@ -1663,12 +1663,21 @@ impl Parser {
                 }
                 let key = key_of(self);
                 let label = saying_of(self)?;
+                // with value X - the field starts filled in (edit forms)
+                let mut default_value = None;
+                if self.match_kw(&["with"]) {
+                    self.advance();
+                    if self.match_kw(&["value"]) {
+                        self.advance();
+                    }
+                    default_value = Some(self.parse_expression()?);
+                }
                 Ok(Stmt::PutPage {
                     what: kind.into(),
                     value: None,
                     key,
                     label,
-                    items: None,
+                    items: default_value,
                     line,
                 })
             }

@@ -1697,6 +1697,22 @@ live database counts, and everything collapses to one column on a
 phone. The demo seeds a small clinic database and has a doctors page
 with add/remove — a real, working admin app in five short files.
 
+**A complete multipage app.** `rust/todo-app/` is a full sign-in
+protected todo app (run it with `sepl --http 8080 rust/todo-app/pages`,
+password `sepl`). It shows the pattern a real app needs: `data.se`
+opens the database and gates every page behind the session, `signin.se`
+signs in with `passwordOk` and signs out with `destroy the session`,
+`index.se` is a dashboard with stat cards and due-today/overdue lists,
+`tasks.se` adds tasks, `task.se` edits one task in detail, `done.se`
+is the archive with undo. Sign-in failures and completions go through
+flash messages, every save redirects (Post/Redirect/Get), and edit
+forms prefill with `with value`:
+
+```sepl
+put a text box called "title" saying "Title" with value theTask.title
+put a text area called "notes" saying "Notes" with value theTask.notes
+```
+
 **Fast.** Pages are parsed once and kept in memory — a repeat request
 skips the parsing entirely, like PHP with its OPcache.
 

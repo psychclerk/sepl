@@ -1,0 +1,33 @@
+# done.se — the archive: everything finished, with undo.
+
+set the page title to "Done"
+set the layout to "layout.se"
+put the page "data.se"
+
+doneTasks = find all records in tasks in tasksDb where done == true
+
+Note that ---- reopen from here (?reopen=<id>) ----
+reopenId = the query value "reopen"
+
+if reopenId != "":
+    set rid to convert reopenId to number
+    update tasks in tasksDb:
+        set done = false where taskId == rid
+    set the flash "notice" to "Task reopened — it is back on your lists."
+    go to "/done.se"
+
+put a heading saying "Done" with level 1
+put a subtitle saying doneTasks.count + " finished"
+put a breadcrumb with ["Tasks", "Done"]
+
+note = the flash "notice"
+if note != "":
+    put a notice saying note
+
+if doneTasks.isEmpty:
+    put a paragraph saying "Nothing finished yet — get something done!"
+otherwise:
+    for each t in doneTasks:
+        put a paragraph saying "✔ " + t.title
+        put a link to "/task.se?id=" + t.taskId saying "Open"
+        put a link to "/done.se?reopen=" + t.taskId saying "Reopen"

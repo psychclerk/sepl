@@ -1,0 +1,51 @@
+# signin.se — the door to the app.
+# The password is checked with passwordOk against a stored hash — the
+# password itself is never kept. Signing out destroys the session.
+
+set the page title to "Sign in"
+set the layout to "layout.se"
+
+Note that ---- sign out (?out=1) ----
+if the query value "out" == "1":
+    destroy the session
+    set the flash "notice" to "You are signed out."
+    go to "/signin.se"
+
+Note that ---- already signed in? back to the app ----
+who = the session "user"
+if who != "":
+    go to "/index.se"
+
+Note that ---- check the sign-in form ----
+name = the posted value "name"
+pass = the posted value "pass"
+
+storedHash = "pbkdf2$20000$bb734c0660df73e2b4ba71c442890765$3daffa2bec0a39e0c687f73f0e06a68cf988c387909bc8715cba70a0855b3f50"
+if name != "" and pass != "":
+    if passwordOk(pass, storedHash):
+        renew the session id
+        set the session "user" to name
+        set the flash "notice" to "Welcome, " + name + "!"
+        go to "/index.se"
+    otherwise:
+        set the flash "warning" to "That password is not right — try 'sepl'."
+        go to "/signin.se"
+
+Note that ---- messages from the last request ----
+note = the flash "notice"
+if note != "":
+    put a notice saying note
+problem = the flash "warning"
+if problem != "":
+    put a warning saying problem
+
+put a heading saying "Sign in" with level 1
+put a subtitle saying "Your tasks are waiting"
+put a breadcrumb with ["Tasks", "Sign in"]
+
+put a paragraph saying "Any name works. The demo password is 'sepl'."
+start a form
+put a text box called "name" saying "Your name"
+put a password box called "pass" saying "Password"
+put a submit button saying "Sign in"
+end the form

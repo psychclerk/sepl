@@ -1,0 +1,27 @@
+# data.se — the app's database and the sign-in gate.
+# Pages include this first: it opens the database, seeds it once, and
+# sends visitors who are not signed in to the sign-in page.
+
+tasksDb = open the database "tasks.db"
+
+create a table called tasks in tasksDb:
+    add an integer column called taskId
+    add a text column called title
+    add a text column called notes
+    add a text column called due
+    add a boolean column called done
+
+Note that ---- seed a few tasks the first time ----
+allTasks = find all records in tasks in tasksDb
+if allTasks.count == 0:
+    add a new record to tasks in tasksDb with taskId = 1, title = "Plan the week", notes = "Pick the three things that matter.", due = today(), done = false
+    add a new record to tasks in tasksDb with taskId = 2, title = "Read a chapter", notes = "", due = today(), done = false
+    add a new record to tasks in tasksDb with taskId = 3, title = "Water the plants", notes = "", due = "2020-01-01", done = false
+    add a new record to tasks in tasksDb with taskId = 4, title = "Set up the app", notes = "You did this just now.", due = today(), done = true
+allTasks = find all records in tasks in tasksDb
+
+Note that ---- the sign-in gate ----
+who = the session "user"
+if who == "":
+    set the flash "notice" to "Please sign in to see your tasks."
+    go to "/signin.se"

@@ -1,0 +1,65 @@
+# index.se — Today: the dashboard. What is due now, what is late,
+# and the numbers at a glance.
+
+set the page title to "Today"
+set the layout to "layout.se"
+put the page "data.se"
+
+openTasks = find all records in tasks in tasksDb where done == false
+doneTasks = find all records in tasks in tasksDb where done == true
+
+set dueToday to 0
+set overdue to 0
+for each t in openTasks:
+    if t.due == today():
+        set dueToday to dueToday + 1
+    if t.due != "" and t.due < today():
+        set overdue to overdue + 1
+
+Note that ---- mark a task done from this page (?complete=<id>) ----
+completeId = the query value "complete"
+
+if completeId != "":
+    set cid to convert completeId to number
+    update tasks in tasksDb:
+        set done = true where taskId == cid
+    set the flash "notice" to "Task done."
+    go to "/index.se"
+
+put a heading saying "Today" with level 1
+put a subtitle saying "Hello " + who + " — here is your day"
+put a breadcrumb with ["Tasks", "Today"]
+
+note = the flash "notice"
+if note != "":
+    put a notice saying note
+
+put a stat card saying dueToday with label "Due today"
+put a stat card saying overdue with label "Overdue"
+put a stat card saying openTasks.count with label "Open"
+put a stat card saying doneTasks.count with label "Done"
+
+put a heading saying "Due today" with level 2
+set shown to 0
+for each t in openTasks:
+    if t.due == today():
+        set shown to shown + 1
+        put a paragraph saying "• " + t.title
+        put a link to "/task.se?id=" + t.taskId saying "Open"
+        put a link to "/index.se?complete=" + t.taskId saying "Done"
+
+if shown == 0:
+    put a notice saying "Nothing is due today. Enjoy the quiet."
+
+put a heading saying "Overdue" with level 2
+set shown to 0
+for each t in openTasks:
+    if t.due != "" and t.due < today():
+        set shown to shown + 1
+        put a warning saying t.title + " — was due " + t.due
+        put a link to "/task.se?id=" + t.taskId saying "Open"
+
+if shown == 0:
+    put a paragraph saying "Nothing is late. Well kept."
+
+put a link to "/tasks.se" saying "See all tasks"
