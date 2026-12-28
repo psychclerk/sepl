@@ -1,0 +1,66 @@
+# showcase.se — every framework component on one page.
+# Run: sepl --http 8080 rust/pages
+# This page is pure SEPL: the runtime renders all the markup and style.
+
+set the page title to "Component showcase"
+
+put an app bar saying "Showcase"
+
+start the sidebar
+put a link to "/index.se" saying "Home"
+put a link to "/showcase.se" saying "Components"
+end the sidebar
+
+put a heading saying "Component showcase" with level 1
+put a subtitle saying "Every framework component, written in plain SEPL"
+put a breadcrumb with ["Showcase", "Components"]
+
+Note that ---- stat cards ----
+put a stat card saying 128 with label "Visitors this week"
+put a stat card saying 34 with label "New accounts"
+put a stat card saying 9 with label "Open issues"
+put a stat card saying 3 with label "Critical"
+
+Note that ---- cards hold related content ----
+start a card saying "Project health"
+put a badge saying "Healthy" with color "green"
+put a paragraph saying "Builds pass, tests green, deploy pending."
+put a progress bar showing 72 with label "Sprint progress"
+end the card
+
+start a card saying "This week at a glance"
+put a bar chart with [{"label": "Mon", "value": 12}, {"label": "Tue", "value": 19}, {"label": "Wed", "value": 7}, {"label": "Thu", "value": 22}, {"label": "Fri", "value": 15}, {"label": "Sat", "value": 4}, {"label": "Sun", "value": 2}]
+end the card
+
+start a card saying "Alerts"
+put a badge saying "3 new" with color "blue"
+put a badge saying "1 urgent" with color "red"
+put a badge saying "5 later" with color "amber"
+end the card
+
+start a card saying "Team"
+put an avatar saying "Ahmed Karim"
+put an avatar saying "Meera Shah"
+put an avatar saying "Tom Ice"
+end the card
+
+start a card saying "Signed in as"
+put a key/value list with {"name": "Ahmed Karim", "role": "Administrator", "plan": "Business", "since": "2024-03-01"}
+end the card
+
+start a card saying "Empty states"
+put an empty state saying "No notifications right now. Enjoy the quiet."
+end the card
+
+Note that ---- buttons ----
+start a form
+put a text box called "q" saying "Search"
+put a submit button saying "Search"
+put a secondary submit saying "Reset"
+put a danger submit saying "Delete everything"
+end the form
+
+put a link button to "/index.se" saying "Back home"
+put a pager showing 3 of 12 with url "/showcase.se?page="
+
+put the flash "notice"

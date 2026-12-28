@@ -450,6 +450,17 @@ impl Parser {
                         self.advance();
                         return Ok(Stmt::StartSidebar { line });
                     }
+                    if self.match_kw(&["a", "card"]) {
+                        self.advance();
+                        self.advance();
+                        let title = if self.match_kw(&["saying"]) {
+                            self.advance();
+                            Some(self.parse_expression()?)
+                        } else {
+                            None
+                        };
+                        return Ok(Stmt::StartCard { title, line });
+                    }
                     self.consume_kw(&["a", "form"])?;
                     if self.match_kw(&["that", "posts", "to"]) {
                         self.advance();
@@ -466,6 +477,11 @@ impl Parser {
                         self.advance();
                         return Ok(Stmt::EndSidebar { line });
                     }
+                    if self.match_kw(&["the", "card"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::EndCard { line });
+                    }
                     if self.match_kw(&["the", "page"]) {
                         self.advance();
                         self.advance();
@@ -478,6 +494,22 @@ impl Parser {
                     }
                     self.consume_kw(&["the", "form"])?;
                     return Ok(Stmt::EndForm { line });
+                }
+                if lower == "require" {
+                    self.advance();
+                    self.consume_kw(&["a"])?;
+                    self.consume_kw(&["signed"])?;
+                    if matches!(&self.tok().tok, Tok::Op(v) if v == "-") {
+                        self.advance();
+                    }
+                    self.consume_kw(&["in", "visitor"])?;
+                    let mut redirect = None;
+                    if self.match_kw(&["going", "to"]) {
+                        self.advance();
+                        self.advance();
+                        redirect = Some(self.parse_expression()?);
+                    }
+                    return Ok(Stmt::RequireSignin { redirect, line });
                 }
                 if lower == "go" {
                     self.advance();
@@ -1614,11 +1646,16 @@ impl Parser {
                 })
             }
             "link" => {
+                // put a link button to "/x" saying "Label" - an anchor styled as a button
+                let as_button = self.match_kw(&["button"]);
+                if as_button {
+                    self.advance();
+                }
                 self.consume_kw(&["to"])?;
                 let url = self.parse_expression()?;
                 let label = saying_of(self)?;
                 Ok(Stmt::PutPage {
-                    what: "link".into(),
+                    what: if as_button { "linkbtn" } else { "link" }.into(),
                     value: Some(url),
                     key: None,
                     label,
@@ -1734,15 +1771,35 @@ impl Parser {
             }
             "empty" => {
                 // put an empty line - a visual gap on the page
-                self.consume_kw(&["line"])?;
-                Ok(Stmt::PutPage {
-                    what: "emptyline".into(),
-                    value: None,
-                    key: None,
-                    label: None,
-                    items: None,
-                    line,
-                })
+                if self.match_kw(&["line"]) {
+                    self.advance();
+                    return Ok(Stmt::PutPage {
+                        what: "emptyline".into(),
+                        value: None,
+                        key: None,
+                        label: None,
+                        items: None,
+                        line,
+                    });
+                }
+                // put an empty state saying "Nothing here yet" - friendly no-data box
+                if self.match_kw(&["state"]) {
+                    self.advance();
+                    self.consume_kw(&["saying"])?;
+                    let value = self.parse_expression()?;
+                    return Ok(Stmt::PutPage {
+                        what: "emptystate".into(),
+                        value: Some(value),
+                        key: None,
+                        label: None,
+                        items: None,
+                        line,
+                    });
+                }
+                return Err(self.err(
+                    "SEPL cannot put an 'empty' on the page",
+                    "Try: put an empty line, or put an empty state saying \"...\"",
+                ));
             }
             "subtitle" => {
                 self.consume_kw(&["saying"])?;
@@ -1789,6 +1846,126 @@ impl Parser {
                     line,
                 })
             }
+            "badge" => {
+                // put a badge saying "Open" [with color "green"]
+                let value = saying_of(self)?;
+                let mut color = None;
+                if self.match_kw(&["with", "color"]) {
+                    self.advance();
+                    self.advance();
+                    color = Some(self.parse_expression()?);
+                }
+                Ok(Stmt::PutPage {
+                    what: "badge".into(),
+                    value,
+                    key: None,
+                    label: None,
+                    items: color,
+                    line,
+                })
+            }
+            "progress" => {
+                // put a progress bar showing 40 [with label "Half way"]
+                if self.match_kw(&["bar"]) {
+                    self.advance();
+                }
+                self.consume_kw(&["showing"])?;
+                let value = self.parse_expression()?;
+                let mut label = None;
+                if self.match_kw(&["with", "label"]) {
+                    self.advance();
+                    self.advance();
+                    label = Some(self.parse_expression()?);
+                }
+                Ok(Stmt::PutPage {
+                    what: "progress".into(),
+                    value: Some(value),
+                    key: None,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "bar" => {
+                // put a bar chart with theData  (list of dicts with label/value)
+                if self.match_kw(&["chart"]) {
+                    self.advance();
+                }
+                self.consume_kw(&["with"])?;
+                let items = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: "barchart".into(),
+                    value: None,
+                    key: None,
+                    label: None,
+                    items: Some(items),
+                    line,
+                })
+            }
+            "avatar" => {
+                // put an avatar saying "Ahmed" - initials in a circle
+                let value = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "avatar".into(),
+                    value,
+                    key: None,
+                    label: None,
+                    items: None,
+                    line,
+                })
+            }
+            "pager" => {
+                // put a pager showing 2 of 10 [with url "/tasks.se?page="]
+                self.consume_kw(&["showing"])?;
+                let value = self.parse_expression()?;
+                self.consume_kw(&["of"])?;
+                let label = self.parse_expression()?;
+                let mut url = None;
+                if self.match_kw(&["with", "url"]) {
+                    self.advance();
+                    self.advance();
+                    url = Some(self.parse_expression()?);
+                }
+                Ok(Stmt::PutPage {
+                    what: "pager".into(),
+                    value: Some(value),
+                    key: None,
+                    label: Some(label),
+                    items: url,
+                    line,
+                })
+            }
+            "key" => {
+                // put a key/value list with theRecord - a detail page's facts
+                self.expect_op("/")?;
+                self.consume_kw(&["value", "list"])?;
+                self.consume_kw(&["with"])?;
+                let items = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: "kvlist".into(),
+                    value: None,
+                    key: None,
+                    label: None,
+                    items: Some(items),
+                    line,
+                })
+            }
+            "danger" | "secondary" => {
+                // put a danger submit saying "Delete" / put a secondary submit saying "Cancel"
+                self.consume_kw(&["submit"])?;
+                if self.match_kw(&["button"]) {
+                    self.advance();
+                }
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: if what == "danger" { "submit-danger" } else { "submit-plain" }.into(),
+                    value: None,
+                    key: None,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
             "notice" | "warning" | "error" => {
                 // put a notice/warning/error saying "..." - a callout box
                 self.consume_kw(&["saying"])?;
@@ -1818,7 +1995,7 @@ impl Parser {
             }
             _ => Err(self.err(
                 &format!("SEPL cannot put a '{}' on the page", what),
-                "Try: put a heading/paragraph/link/image/list/table, or a form field",
+                "Try: put a heading/paragraph/link/image/list/table/card/badge/avatar, a progress bar, a bar chart, a pager, a key/value list, or a form field",
             )),
         }
     }

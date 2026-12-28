@@ -1713,6 +1713,44 @@ put a text box called "title" saying "Title" with value theTask.title
 put a text area called "notes" saying "Notes" with value theTask.notes
 ```
 
+**A component library for professional pages.** On top of the app shell,
+the framework renders a set of ready-made components — every one a
+single English line, no HTML or CSS. `rust/pages/showcase.se` shows
+them all together (run it with `sepl --http 8080 rust/pages` and open
+`/showcase.se`):
+
+```sepl
+# cards group related content, with or without a title
+start a card saying "Project health"
+put a badge saying "Healthy" with color "green"   # green/red/amber/blue
+put a paragraph saying "Builds pass, tests green."
+put a progress bar showing 72 with label "Sprint progress"
+end the card
+
+# a bar chart straight from a list of records
+put a bar chart with [{"label": "Mon", "value": 12}, {"label": "Tue", "value": 19}]
+
+# people, empty states, and detail facts
+put an avatar saying "Ahmed Karim"
+put an empty state saying "No notifications right now."
+put a key/value list with theRecord
+
+# buttons and paging
+put a submit button saying "Search"
+put a secondary submit saying "Reset"
+put a danger submit saying "Delete everything"
+put a link button to "/index.se" saying "Back home"
+put a pager showing 3 of 12 with url "/tasks.se?page="
+```
+
+And one line guards a page behind the sign-in — unsigned visitors are
+redirected (with a flash message) and signed-in ones pass through:
+
+```sepl
+require a signed-in visitor                     # redirects to /signin.se
+require a signed-in visitor going to "/login.se"  # or your own page
+```
+
 **Fast.** Pages are parsed once and kept in memory — a repeat request
 skips the parsing entirely, like PHP with its OPcache.
 
@@ -1733,8 +1771,9 @@ handles pretty URLs with path pieces.
 in a database file next to the page), `todo.se` (a complete todo app —
 add, mark done, undo, delete, with counts, flash messages and a
 database), `login.se` (sessions, password hashing, flash messages and
-logout), `api.se` (a JSON API), `upload.se` (file uploads) and
-`error.se` (the site's own error page).
+logout), `api.se` (a JSON API), `upload.se` (file uploads), `showcase.se` (every
+framework component on one page) and `error.se` (the site's own error
+page).
 
 ## 17. The programs in this repository
 
