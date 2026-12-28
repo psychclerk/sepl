@@ -1,0 +1,99 @@
+# todo.se — a todo app in plain SEPL.
+# Tasks live in a database next to the page, actions are plain links
+# (?toggle=3, ?delete=2), and adding uses the Post/Redirect/Get pattern
+# so refreshing never adds a task twice.
+
+set the page title to "Todo"
+put the page "header.se"
+
+todoDb = open the database "todo.db"
+
+create a table called tasks in todoDb:
+    add an integer column called taskId
+    add a text column called title
+    add a boolean column called done
+
+Note that ---- add a task (the form posts back here) ----
+title = the posted value "title"
+
+if title != "":
+    allTasks = find all records in tasks in todoDb
+    set nextId to 1
+    for each t in allTasks:
+        if t.taskId >= nextId:
+            set nextId to t.taskId + 1
+    add a new record to tasks in todoDb with taskId = nextId, title = title, done = false
+    set the flash "notice" to "Task added."
+    go to "/todo.se"
+
+Note that ---- toggle a task (?toggle=<id>) ----
+toggleId = the query value "toggle"
+
+if toggleId != "":
+    set tid to convert toggleId to number
+    matches = find all records in tasks in todoDb where taskId == tid
+    if matches.count > 0:
+        theTask = matches.first
+        if theTask.done == true:
+            update tasks in todoDb:
+                set done = false where taskId == tid
+        otherwise:
+            update tasks in todoDb:
+                set done = true where taskId == tid
+    go to "/todo.se"
+
+Note that ---- delete a task (?delete=<id>) ----
+deleteId = the query value "delete"
+
+if deleteId != "":
+    set tid to convert deleteId to number
+    delete records from tasks in todoDb where taskId == tid
+    set the flash "notice" to "Task deleted."
+    go to "/todo.se"
+
+Note that ---- the page itself ----
+put a heading saying "Todo" with level 1
+
+notice = the flash "notice"
+if notice != "":
+    put a paragraph saying notice
+
+put a heading saying "Add a task" with level 2
+start a form
+put a text box called "title" saying "What needs doing?"
+put a submit button saying "Add"
+end the form
+
+allTasks = find all records in tasks in todoDb
+
+set openCount to 0
+set doneCount to 0
+for each t in allTasks:
+    if t.done == true:
+        set doneCount to doneCount + 1
+    otherwise:
+        set openCount to openCount + 1
+
+put a paragraph saying openCount + " open, " + doneCount + " done."
+
+put a heading saying "To do" with level 2
+if openCount == 0:
+    put a paragraph saying "Nothing to do — enjoy the quiet."
+otherwise:
+    for each t in allTasks:
+        if t.done == false:
+            put a paragraph saying "• " + t.title
+            put a link to "/todo.se?toggle=" + t.taskId saying "mark done"
+            put a link to "/todo.se?delete=" + t.taskId saying "delete"
+
+put a heading saying "Done" with level 2
+if doneCount == 0:
+    put a paragraph saying "Nothing finished yet."
+otherwise:
+    for each t in allTasks:
+        if t.done == true:
+            put a paragraph saying "✔ " + t.title
+            put a link to "/todo.se?toggle=" + t.taskId saying "undo"
+            put a link to "/todo.se?delete=" + t.taskId saying "delete"
+
+put the page "footer.se"
