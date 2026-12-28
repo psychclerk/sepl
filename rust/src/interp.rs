@@ -1039,14 +1039,23 @@ impl Interp {
                     "textbox" | "password" | "textarea" => {
                         let name = key.clone().unwrap_or_default();
                         let label = get(self, label)?;
+                        let default_value = match items {
+                            Some(e) => get(self, &Some(e.clone()))?,
+                            None => String::new(),
+                        };
                         let field_type = if what == "password" { "password" } else { "text" };
                         let control = if what == "textarea" {
-                            format!("<textarea id=\"f-{0}\" name=\"{0}\"></textarea>", esc(&name))
+                            format!(
+                                "<textarea id=\"f-{0}\" name=\"{0}\">{1}</textarea>",
+                                esc(&name),
+                                esc(&default_value)
+                            )
                         } else {
                             format!(
-                                "<input type=\"{1}\" id=\"f-{0}\" name=\"{0}\">",
+                                "<input type=\"{1}\" id=\"f-{0}\" name=\"{0}\" value=\"{2}\">",
                                 esc(&name),
-                                field_type
+                                field_type,
+                                esc(&default_value)
                             )
                         };
                         let html = if label.is_empty() {
