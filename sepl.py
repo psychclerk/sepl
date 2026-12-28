@@ -4839,6 +4839,19 @@ class Interpreter:
                 self.widgets[new_name] = w
             elif node.control_type == "listview":
                 w = wx.ListCtrl(container, style=wx.LC_REPORT, size=(-1, 130))
+                # autofit: on resize, scale every column relative to its
+                # previous size so the columns always fill the control
+                def _autofit_cols(event, w=w):
+                    old = getattr(w, "_sepl_last_w", None)
+                    new = w.GetClientSize().GetWidth()
+                    w._sepl_last_w = new
+                    if old and new and old != new:
+                        scale = new / float(old)
+                        for c in range(w.GetColumnCount()):
+                            cw = w.GetColumnWidth(c)
+                            w.SetColumnWidth(c, max(1, int(round(cw * scale))))
+                    event.Skip()
+                w.Bind(wx.EVT_SIZE, _autofit_cols)
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "codeeditor":
