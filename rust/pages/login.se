@@ -3,7 +3,7 @@
 # and a logout that destroys the session.
 
 set the page title to "Sign in"
-put the page "header.se"
+set the layout to "layout.se"
 
 put a heading saying "Sign in" with level 1
 
@@ -51,4 +51,3 @@ otherwise:
     put a submit button saying "Sign in"
     end the form
 
-put the page "footer.se"

@@ -1346,6 +1346,13 @@ impl Parser {
             let value = self.parse_expression()?;
             return Ok(Stmt::SetHeader { name, value, line });
         }
+        if self.match_kw(&["the", "layout", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetLayout { value, line });
+        }
         if self.match_kw(&["item"]) {
             self.advance();
             let idx = self.parse_expression()?;
@@ -1455,7 +1462,10 @@ impl Parser {
         let line = self.line();
         self.advance();
         // put the page "header.se"        - include another page inline
-        if self.match_kw(&["the", "page"]) {
+        // (but "put the page content" is the layout read, not an include)
+        let content_read = crate::lexer::word_is(self.peek(1), "page")
+            && matches!(&self.peek(2).tok, Tok::Ident(w) if w.eq_ignore_ascii_case("content"));
+        if self.match_kw(&["the", "page"]) && !content_read {
             self.advance();
             self.advance();
             let file = self.parse_expression()?;

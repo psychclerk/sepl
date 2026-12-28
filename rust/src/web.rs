@@ -259,9 +259,52 @@ pub mod sessions {
             None => crate::value::Value::Text(String::new()),
         }
     }
+
+    /// Read the session's form token without changing anything.
+    pub fn csrf_read(base: &Path, sid: Option<&str>) -> String {
+        let sid = match sid {
+            Some(s) if sid_is_safe(s) => s,
+            _ => return String::new(),
+        };
+        load(base, sid).get("__csrf").cloned().unwrap_or_default()
+    }
+
+    /// Get (or create) the session's form token, so `start a form` can
+    /// embed it and a POST can be checked against it.
+    pub fn csrf_token(
+        base: &Path,
+        sid: &mut Option<String>,
+        req: Option<&Request>,
+        changed: &mut bool,
+    ) -> String {
+        if sid.is_none() {
+            *sid = req.and_then(session_from);
+        }
+        if sid.is_none() || !sid_is_safe(sid.as_deref().unwrap()) {
+            *sid = Some(new_sid());
+        }
+        let sid = sid.clone().unwrap();
+        let mut map = load(base, &sid);
+        if let Some(t) = map.get("__csrf") {
+            return t.clone();
+        }
+        let token = new_sid();
+        map.insert("__csrf".to_string(), token.clone());
+        save(base, &sid, &map, 86400);
+        *changed = true;
+        token
+    }
 }
 
 // ---- helpers ----------------------------------------------------------------
+
+/// Turn a page name into a safe relative path: no escaping the folder.
+pub fn safe_relative(name: &str) -> String {
+    name.split('/')
+        .filter(|p| !p.is_empty() && *p != "." && *p != "..")
+        .collect::<Vec<_>>()
+        .join("/")
+}
 
 pub fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -541,6 +584,7 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
                     status: None,
                     extra_headers: Vec::new(),
                     file_out: None,
+                    layout: None,
                 });
                 return Response {
                     status: page.status.unwrap_or(status),
@@ -580,6 +624,28 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
     if !req.path.split('?').next().unwrap_or("").ends_with(".se") {
         if let Some(resp) = serve_static(docroot, &req.path) {
             return resp;
+        }
+    }
+    // security: if this visitor has a form token, a POST must carry it
+    if req.method == "POST" {
+        let sid = sessions::session_from(req);
+        if !sessions::csrf_read(docroot, sid.as_deref()).is_empty() {
+            let sent = req
+                .post
+                .iter()
+                .find(|(k, _)| k == "seplcsrf")
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("");
+            let expected = sessions::csrf_read(docroot, sid.as_deref());
+            if sent != expected {
+                return error_response(
+                    docroot,
+                    req,
+                    "This form was not sent by this site (its security token did not match). Go back, load the page again and try once more.",
+                    0,
+                    403,
+                );
+            }
         }
     }
     let (file, pieces) = match page_file(docroot, &req.path) {
@@ -629,6 +695,7 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
         status: None,
         extra_headers: Vec::new(),
         file_out: None,
+        layout: None,
     });
     if let Err(e) = result {
         let msg = format!(
@@ -649,17 +716,12 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
             status: 303,
             content_type: "text/html; charset=utf-8".into(),
             location: Some(loc.clone()),
-            cookie: sessions::cookie_for(interp.session_id.as_deref()),
+            cookie: cookie_header(&req, interp.session_id.as_deref()),
             body: Vec::new(),
             headers: page.extra_headers,
             cache: "no-store".to_string(),
         };
     }
-    let title = if page.title.is_empty() {
-        title_default
-    } else {
-        page.title
-    };
     // a page that sets its own non-HTML response type (a JSON API) gets its
     // body sent as-is, without the page wrapper
     if let Some(ct) = &page.content_type {
@@ -675,40 +737,91 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
             };
         }
     }
-    if let Some((bytes, filename)) = page.file_out {
-        return Response {
-            status: page.status.unwrap_or(200),
-            content_type: "application/octet-stream".into(),
-            location: None,
-            cookie: sessions::cookie_for(interp.session_id.as_deref()),
-            headers: vec![(
-                "Content-Disposition".to_string(),
-                format!("attachment; filename=\"{}\"", filename),
-            )],
-            cache: "no-store".to_string(),
-            body: bytes,
-        };
+    // a page can render itself inside a layout: the layout runs with
+    // "the page content" holding what the page produced
+    let mut body = page.body;
+    let mut title = if page.title.is_empty() {
+        title_default
+    } else {
+        page.title
+    };
+    let mut layout_status = page.status;
+    let mut layout_headers = page.extra_headers;
+    if let Some(layout_name) = &page.layout {
+        let layout_path = docroot.join(crate::web::safe_relative(layout_name));
+        if layout_path.is_file() && layout_path.starts_with(docroot) {
+            if let Ok(layout_stmts) = parse_cached(&layout_path) {
+                let mut li = Interp::new(docroot.to_path_buf());
+                li.base_dir = docroot.to_path_buf();
+                li.page_content = body.clone();
+                li.begin_page(req.clone());
+                let ls_ref: &[crate::ast::Stmt] = &layout_stmts;
+                if li.run(ls_ref).is_ok() {
+                    if let Some(lp) = li.page.take() {
+                        if !lp.body.is_empty() {
+                            body = lp.body;
+                        }
+                        if !lp.title.is_empty() {
+                            title = lp.title;
+                        }
+                        if lp.status.is_some() {
+                            layout_status = lp.status;
+                        }
+                        if !lp.extra_headers.is_empty() {
+                            layout_headers = lp.extra_headers;
+                        }
+                    }
+                }
+            }
+        }
     }
+    let cookie = cookie_header(&req, interp.session_id.as_deref());
     let html = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n<main>\n{}\n</main>\n</body>\n</html>\n",
         html_escape(&title),
         DEFAULT_CSS,
-        page.body
+        body
     );
+    let mut headers = vec![
+        ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+        ("X-Frame-Options".to_string(), "SAMEORIGIN".to_string()),
+        ("Referrer-Policy".to_string(), "strict-origin-when-cross-origin".to_string()),
+    ];
+    headers.extend(layout_headers);
     Response {
-        status: page.status.unwrap_or(200),
+        status: layout_status.unwrap_or(200),
         content_type: page
             .content_type
             .unwrap_or_else(|| "text/html; charset=utf-8".into()),
         location: None,
-        cookie: sessions::cookie_for(interp.session_id.as_deref()),
-        headers: page.extra_headers,
+        cookie,
+        headers,
         cache: "no-store".to_string(),
         body: html.into_bytes(),
     }
 }
+
+/// The session cookie for a response; Secure is added when the request
+/// arrived over HTTPS (directly or through a reverse proxy).
+fn cookie_header(req: &Request, sid: Option<&str>) -> Option<String> {
+    let https = req
+        .headers
+        .iter()
+        .any(|(k, v)| {
+            (k.eq_ignore_ascii_case("x-forwarded-proto") && v.eq_ignore_ascii_case("https"))
+                || k.eq_ignore_ascii_case("front-end-https") && v.trim() == "on"
+        });
+    sessions::cookie_for(sid).map(|c| {
+        if https {
+            format!("{}; Secure", c)
+        } else {
+            c
+        }
+    })
+}
+
 
 fn write_http_response(stream: &mut TcpStream, resp: &Response, head_only: bool) {
     let reason = match resp.status {
@@ -750,10 +863,16 @@ fn write_http_response(stream: &mut TcpStream, resp: &Response, head_only: bool)
 
 // ---- built-in HTTP server (for trying pages without a web server) ---------
 
-pub fn run_http(port: u16, docroot: PathBuf) -> std::io::Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", port))?;
-    eprintln!("SEPL web server running at http://localhost:{}/", port);
+pub fn run_http_on(
+    host: &str,
+    port: u16,
+    docroot: PathBuf,
+    quiet: bool,
+) -> std::io::Result<()> {
+    let listener = TcpListener::bind((host, port))?;
+    eprintln!("SEPL web server running at http://{}:{}/", host, port);
     eprintln!("Serving pages from {}", docroot.display());
+    eprintln!("Stop it with Ctrl+C.");
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(s) => s,
@@ -762,26 +881,59 @@ pub fn run_http(port: u16, docroot: PathBuf) -> std::io::Result<()> {
         let root = docroot.clone();
         thread::spawn(move || {
             let mut stream = stream;
+            let started = std::time::Instant::now();
             let req = match read_http_request(&mut stream) {
-                Some(r) => r,
-                None => return,
+                Ok(r) => r,
+                Err(status) => {
+                    let resp = Response {
+                        status,
+                        content_type: "text/html; charset=utf-8".into(),
+                        location: None,
+                        cookie: None,
+                        headers: Vec::new(),
+                        cache: "no-store".to_string(),
+                        body: if status == 413 {
+                            b"<h1>413</h1><p>That is too big to upload here.</p>".to_vec()
+                        } else {
+                            b"<h1>400</h1><p>The request could not be read.</p>".to_vec()
+                        },
+                    };
+                    write_http_response(&mut stream, &resp, false);
+                    return;
+                }
             };
             let head_only = req.1;
+            let remote = req.0.remote.clone();
+            let what = format!("{} {}", req.0.method, req.0.path);
             let resp = serve_page(&root, &req.0);
             write_http_response(&mut stream, &resp, head_only);
+            if !quiet {
+                log_request(&remote, &what, resp.status, started.elapsed());
+            }
         });
     }
     Ok(())
 }
 
-fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
+/// One access-log line per request: who asked, what, the answer, how long.
+fn log_request(remote: &str, what: &str, status: u16, took: std::time::Duration) {
+    eprintln!(
+        "{} {} -> {} ({} ms)",
+        remote,
+        what,
+        status,
+        took.as_millis()
+    );
+}
+
+fn read_http_request(stream: &mut TcpStream) -> Result<(Request, bool), u16> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end;
     loop {
-        let n = stream.read(&mut chunk).ok()?;
+        let n = stream.read(&mut chunk).ok().ok_or(400u16)?;
         if n == 0 {
-            return None;
+            return Err(400);
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(pos) = find_subsequence(&buf, b"\r\n\r\n") {
@@ -789,15 +941,15 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
             break;
         }
         if buf.len() > 1_000_000 {
-            return None;
+            return Err(400);
         }
     }
     let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
     let mut lines = head.split("\r\n");
-    let request_line = lines.next()?.to_string();
+    let request_line = lines.next().ok_or(400u16)?.to_string();
     let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_uppercase();
-    let uri = parts.next()?.to_string();
+    let method = parts.next().ok_or(400u16)?.to_uppercase();
+    let uri = parts.next().ok_or(400u16)?.to_string();
     let mut content_length = 0usize;
     let mut content_type = String::new();
     let mut headers: Vec<(String, String)> = Vec::new();
@@ -817,9 +969,13 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
             headers.push((k, v));
         }
     }
+    // refuse unreasonable uploads early
+    if content_length > 32_000_000 {
+        return Err(413);
+    }
     let mut body = buf[header_end + 4..].to_vec();
     while body.len() < content_length {
-        let n = stream.read(&mut chunk).ok()?;
+        let n = stream.read(&mut chunk).ok().ok_or(400u16)?;
         if n == 0 {
             break;
         }
@@ -831,7 +987,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(Request, bool)> {
     };
     let is_head = method == "HEAD";
     let (post, files) = parse_body(&method, &content_type, &body);
-    Some((
+    Ok((
         Request {
             method,
             path: url_decode(&path_part),
@@ -954,9 +1110,14 @@ const FCGI_PARAMS: u8 = 4;
 const FCGI_STDIN: u8 = 5;
 const FCGI_STDOUT: u8 = 6;
 
-pub fn run_fcgi(port: u16, docroot: PathBuf) -> std::io::Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", port))?;
-    eprintln!("SEPL FastCGI server listening on port {}", port);
+pub fn run_fcgi_on(
+    host: &str,
+    port: u16,
+    docroot: PathBuf,
+    _quiet: bool,
+) -> std::io::Result<()> {
+    let listener = TcpListener::bind((host, port))?;
+    eprintln!("SEPL FastCGI server listening on {}:{}", host, port);
     eprintln!("Serving pages from {}", docroot.display());
     eprintln!("Point your web server's FastCGI at this port (role: responder).");
     for stream in listener.incoming() {

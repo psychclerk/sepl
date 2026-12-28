@@ -3,7 +3,7 @@
 # page by default, so one file both shows and processes the form.
 
 set the page title to "Sign up"
-put the page "header.se"
+set the layout to "layout.se"
 
 put a heading saying "Sign up" with level 1
 

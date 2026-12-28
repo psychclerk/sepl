@@ -589,6 +589,41 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
                     self.advance();
                     return Ok(Expr::RequestInfo { which, line });
                 }
+                if word_is(self.peek(1), "setting") {
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_primary()?;
+                    return Ok(Expr::RequestValue {
+                        source: RequestSource::Setting,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "form")
+                    && (word_is(self.peek(2), "is")
+                        && (word_is(self.peek(3), "genuine")
+                            || word_is(self.peek(3), "real")))
+                {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::FormGenuine,
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "page")
+                    && word_is(self.peek(2), "content")
+                {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::PageContent,
+                        line,
+                    });
+                }
                 if word_is(self.peek(1), "session") && word_is(self.peek(2), "id") {
                     self.advance();
                     self.advance();

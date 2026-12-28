@@ -4,7 +4,7 @@
 # so refreshing never adds a task twice.
 
 set the page title to "Todo"
-put the page "header.se"
+set the layout to "layout.se"
 
 todoDb = open the database "todo.db"
 
@@ -96,4 +96,3 @@ otherwise:
             put a link to "/todo.se?toggle=" + t.taskId saying "undo"
             put a link to "/todo.se?delete=" + t.taskId saying "delete"
 
-put the page "footer.se"

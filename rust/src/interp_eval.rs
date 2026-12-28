@@ -377,6 +377,25 @@ impl Interp {
                 Ok(self.req_lookup(source, &to_text(&v)))
             }
             Expr::RequestInfo { which, line: _ } => {
+                if matches!(which, RequestInfo::FormGenuine) {
+                    let posted = self
+                        .request
+                        .as_ref()
+                        .and_then(|r| {
+                            r.post
+                                .iter()
+                                .find(|(k, _)| k == "seplcsrf")
+                                .map(|(_, v)| v.clone())
+                        })
+                        .unwrap_or_default();
+                    let expected = crate::web::sessions::csrf_read(
+                        &self.base_dir,
+                        self.session_id.as_deref(),
+                    );
+                    return Ok(Value::Bool(
+                        expected.is_empty() || posted == expected,
+                    ));
+                }
                 match which {
                     RequestInfo::PathPieces => {
                         let items: Vec<Value> = self
@@ -417,7 +436,9 @@ impl Interp {
                         .unwrap_or_default(),
                     RequestInfo::ErrorMessage => self.error_message.clone(),
                     RequestInfo::ErrorLine => self.error_line.to_string(),
+                    RequestInfo::PageContent => self.page_content.clone(),
                     RequestInfo::PathPieces => String::new(),
+                    RequestInfo::FormGenuine => String::new(),
                 };
                 Ok(Value::Text(text))
             }
@@ -1008,7 +1029,10 @@ impl Interp {
                 out.push_str(&format!("ROW {}\n", cells.join("\u{1}")));
             }
         }
-        std::fs::write(&real_path, out)
+        let tmp = real_path.with_extension("db.tmp");
+        std::fs::write(&tmp, out)
+            .map_err(|_| SeplError::runtime(format!("Cannot save the database file '{}'", real_path.display())))?;
+        std::fs::rename(&tmp, &real_path)
             .map_err(|_| SeplError::runtime(format!("Cannot save the database file '{}'", real_path.display())))
     }
 
