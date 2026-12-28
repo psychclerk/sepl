@@ -424,6 +424,47 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
             }
             Tok::Keyword(k) if k == "ask" => self.parse_primary_ask(),
             Tok::Keyword(k) if k == "the" => {
+                // web request reads: the query value "q" / the posted value "u" /
+                // the session "user" / the request path / the request method
+                if (word_is(self.peek(1), "query") || word_is(self.peek(1), "posted"))
+                    && word_is(self.peek(2), "value")
+                {
+                    let source = if word_is(self.peek(1), "query") {
+                        RequestSource::Query
+                    } else {
+                        RequestSource::Posted
+                    };
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_expression()?;
+                    return Ok(Expr::RequestValue { source, key: Some(Box::new(key)), line });
+                }
+                if word_is(self.peek(1), "session")
+                    && !word_is(self.peek(2), "to")
+                {
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_expression()?;
+                    return Ok(Expr::RequestValue {
+                        source: RequestSource::Session,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "request")
+                    && (word_is(self.peek(2), "path") || word_is(self.peek(2), "method"))
+                {
+                    let which = if word_is(self.peek(2), "path") {
+                        RequestInfo::Path
+                    } else {
+                        RequestInfo::Method
+                    };
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo { which, line });
+                }
                 if word_is(self.peek(1), "file") && word_is(self.peek(2), "exists") {
                     self.advance();
                     self.advance();

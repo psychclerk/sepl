@@ -1,0 +1,19 @@
+# counter.se — a session counter with a redirect.
+# Sessions remember one visitor across pages. The first time you set a
+# session value the runtime hands the browser a cookie automatically.
+
+set the page title to "Visits"
+
+seen = the session "visits"
+
+if seen == "":
+    set the session "visits" to "1"
+    go to "/counter.se"
+
+count = convert seen to number
+set the session "visits" to convert (count + 1) to text
+
+put a heading saying "Session counter" with level 1
+put a paragraph saying "You have loaded this page " + convert count to text + " times in this session."
+put a link to "/counter.se" saying "Reload"
+put a link to "/" saying "Home"

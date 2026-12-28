@@ -1,0 +1,34 @@
+# guestbook.se — a tiny guestbook saved in a database.
+# The database lives next to the page, so entries survive restarts.
+
+set the page title to "Guestbook"
+
+bookDb = open the database "guestbook.db"
+
+create a table called entries in bookDb:
+    add a text column called name
+    add a text column called message
+
+name = the posted value "name"
+message = the posted value "message"
+
+if name != "" and message != "":
+    add a new record to entries in bookDb with name = name, message = message
+
+put a heading saying "Guestbook" with level 1
+
+start a form
+put a text box called "name" saying "Your name"
+put a text area called "message" saying "Message"
+put a submit button saying "Sign the guestbook"
+end the form
+
+put a heading saying "Entries" with level 2
+allEntries = find all records in entries in bookDb
+if allEntries.isEmpty:
+    put a paragraph saying "No entries yet — be the first."
+otherwise:
+    rows = [["Who", "Message"]]
+    for each e in allEntries:
+        add [e.name, e.message] to rows
+    put a table with rows
