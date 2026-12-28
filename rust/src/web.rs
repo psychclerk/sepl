@@ -380,14 +380,21 @@ fn cookie_pairs(header: Option<&str>) -> Vec<(String, String)> {
 /// Map a URL path to a page file. Returns the file and the leftover path
 /// pieces (for pretty URLs: /user/42 is handled by user.se, with the
 /// pieces ["42"]). Walks up: user/42.se, then user.se, then index.se.
-fn page_file(docroot: &Path, url_path: &str) -> Option<(PathBuf, Vec<String>)> {
+fn page_file(
+    docroot: &Path,
+    url_path: &str,
+    index_override: Option<&str>,
+) -> Option<(PathBuf, Vec<String>)> {
     let segments: Vec<String> = url_path
         .split('/')
         .filter(|s| !s.is_empty() && *s != "." && *s != "..")
         .map(url_decode)
         .collect();
     if segments.is_empty() {
-        let f = docroot.join("index.se");
+        let f = match index_override {
+            Some(name) => docroot.join(name),
+            None => docroot.join("index.se"),
+        };
         return if f.exists() { Some((f, vec![])) } else { None };
     }
     // try the full path as a file
@@ -620,6 +627,12 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
 
 /// Run one SEPL page and build the response.
 pub fn serve_page(docroot: &Path, req: &Request) -> Response {
+    serve_page_as(docroot, req, None)
+}
+
+/// index_override: the page to show for "/" when the site was started with
+/// a page file instead of a folder (sepl --http 8000 examples/index.se).
+pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>) -> Response {
     // plain files (images, uploads, css) are served straight from the disk
     if !req.path.split('?').next().unwrap_or("").ends_with(".se") {
         if let Some(resp) = serve_static(docroot, &req.path) {
@@ -648,7 +661,7 @@ pub fn serve_page(docroot: &Path, req: &Request) -> Response {
             }
         }
     }
-    let (file, pieces) = match page_file(docroot, &req.path) {
+    let (file, pieces) = match page_file(docroot, &req.path, index_override) {
         Some(f) => f,
         None => {
             return error_response(
@@ -863,12 +876,36 @@ fn write_http_response(stream: &mut TcpStream, resp: &Response, head_only: bool)
 
 // ---- built-in HTTP server (for trying pages without a web server) ---------
 
+/// Decide the site root from the argument: a folder serves itself; a page
+/// file serves its folder with that page as the home page.
+pub fn site_root(arg: &Path) -> std::io::Result<(PathBuf, Option<String>)> {
+    if arg.is_file() {
+        let name = arg
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .ok_or_else(|| std::io::Error::other("bad page name"))?;
+        let dir = arg
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        return Ok((dir, Some(name)));
+    }
+    if !arg.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "the folder '{}' does not exist",
+            arg.display()
+        )));
+    }
+    Ok((arg.to_path_buf(), None))
+}
+
 pub fn run_http_on(
     host: &str,
     port: u16,
     docroot: PathBuf,
     quiet: bool,
 ) -> std::io::Result<()> {
+    let (docroot, index_override) = site_root(&docroot)?;
     let listener = TcpListener::bind((host, port))?;
     eprintln!("SEPL web server running at http://{}:{}/", host, port);
     eprintln!("Serving pages from {}", docroot.display());
@@ -879,6 +916,7 @@ pub fn run_http_on(
             Err(_) => continue,
         };
         let root = docroot.clone();
+        let index_override = index_override.clone();
         thread::spawn(move || {
             let mut stream = stream;
             let started = std::time::Instant::now();
@@ -905,7 +943,7 @@ pub fn run_http_on(
             let head_only = req.1;
             let remote = req.0.remote.clone();
             let what = format!("{} {}", req.0.method, req.0.path);
-            let resp = serve_page(&root, &req.0);
+            let resp = serve_page_as(&root, &req.0, index_override.as_deref());
             write_http_response(&mut stream, &resp, head_only);
             if !quiet {
                 log_request(&remote, &what, resp.status, started.elapsed());
@@ -1116,6 +1154,7 @@ pub fn run_fcgi_on(
     docroot: PathBuf,
     _quiet: bool,
 ) -> std::io::Result<()> {
+    let (docroot, _index_override) = site_root(&docroot)?;
     let listener = TcpListener::bind((host, port))?;
     eprintln!("SEPL FastCGI server listening on {}:{}", host, port);
     eprintln!("Serving pages from {}", docroot.display());
