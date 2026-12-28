@@ -1100,6 +1100,196 @@ impl Interp {
                             esc(&text)
                         ));
                     }
+                    "submit-danger" | "submit-plain" => {
+                        let label = get(self, label)?;
+                        let text = if label.is_empty() { "Go".to_string() } else { label };
+                        let class = if what == "submit-danger" { "btn-danger" } else { "btn-plain" };
+                        self.put_body(format!(
+                            "<div class=\"field\"><button type=\"submit\" class=\"{}\">{}</button></div>",
+                            class,
+                            esc(&text)
+                        ));
+                    }
+                    "linkbtn" => {
+                        let url = get(self, value)?;
+                        let text = get(self, label)?;
+                        self.put_body(format!(
+                            "<a class=\"btn-link\" href=\"{}\">{}</a>",
+                            esc(&url),
+                            esc(&text)
+                        ));
+                    }
+                    "badge" => {
+                        let text = get(self, value)?;
+                        let color = match items {
+                            Some(e) => get(self, &Some(e.clone()))?,
+                            None => String::new(),
+                        };
+                        let class = match color.as_str() {
+                            "green" | "success" => "badge green",
+                            "red" | "danger" => "badge red",
+                            "amber" | "warning" => "badge amber",
+                            "blue" | "info" => "badge blue",
+                            _ => "badge",
+                        };
+                        self.put_body(format!("<span class=\"{}\">{}</span>", class, esc(&text)));
+                    }
+                    "progress" => {
+                        let pct = get(self, value)?;
+                        let n: f64 = pct.trim().parse().unwrap_or(0.0);
+                        let clamped = n.clamp(0.0, 100.0);
+                        let label = get(self, label)?;
+                        let head = if label.is_empty() {
+                            String::new()
+                        } else {
+                            format!("<div class=\"progress-label\">{}</div>", esc(&label))
+                        };
+                        self.put_body(format!(
+                            "{}<div class=\"progress\"><div class=\"progress-fill\" style=\"width:{:.0}%\"></div></div>",
+                            head, clamped
+                        ));
+                    }
+                    "barchart" => {
+                        let entries = get_items(self, items)?;
+                        let mut nums: Vec<(String, f64)> = Vec::new();
+                        for e in &entries {
+                            let mut name = String::new();
+                            let mut n = 0.0;
+                            if let Value::Dict(d) = e {
+                                let dict = d.borrow();
+                                if let Some((_, v)) = dict
+                                    .entries
+                                    .iter()
+                                    .find(|(k, _)| matches!(k, Value::Text(t) if t == "label"))
+                                {
+                                    name = to_text(v);
+                                }
+                                if let Some((_, v)) = dict
+                                    .entries
+                                    .iter()
+                                    .find(|(k, _)| matches!(k, Value::Text(t) if t == "value"))
+                                {
+                                    n = match v {
+                                        Value::Int(i) => *i as f64,
+                                        Value::Float(f) => *f,
+                                        other => to_text(other).trim().parse().unwrap_or(0.0),
+                                    };
+                                }
+                            } else {
+                                name = to_text(e);
+                            }
+                            nums.push((name, n));
+                        }
+                        let max = nums.iter().map(|(_, v)| *v).fold(0.0, f64::max);
+                        let bars: Vec<String> = nums
+                            .iter()
+                            .map(|(name, v)| {
+                                let h = if max > 0.0 { v / max * 100.0 } else { 0.0 };
+                                format!(
+                                    "<div class=\"bar-col\"><div class=\"bar-val\">{}</div><div class=\"bar\" style=\"height:{:.0}%\"></div><div class=\"bar-name\">{}</div></div>",
+                                    esc(&format!("{}", v)),
+                                    h,
+                                    esc(name)
+                                )
+                            })
+                            .collect();
+                        self.put_body(format!("<div class=\"bars\">{}</div>", bars.join("")));
+                    }
+                    "emptystate" => {
+                        let text = get(self, value)?;
+                        self.put_body(format!(
+                            "<div class=\"empty-state\"><div class=\"empty-icon\">◇</div><div>{}</div></div>",
+                            esc(&text)
+                        ));
+                    }
+                    "avatar" => {
+                        let name = get(self, value)?;
+                        let initials: String = name
+                            .split_whitespace()
+                            .filter_map(|w| w.chars().next())
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .flat_map(|c| c.to_uppercase())
+                            .collect();
+                        let shown = if initials.is_empty() { "?".to_string() } else { initials };
+                        self.put_body(format!(
+                            "<span class=\"avatar\" title=\"{}\">{}</span>",
+                            esc(&name),
+                            esc(&shown)
+                        ));
+                    }
+                    "pager" => {
+                        let page = get(self, value)?;
+                        let pages = get(self, label)?;
+                        let url = match items {
+                            Some(e) => get(self, &Some(e.clone()))?,
+                            None => "?page=".to_string(),
+                        };
+                        let n: i64 = page.trim().parse().unwrap_or(1);
+                        let total: i64 = pages.trim().parse().unwrap_or(1);
+                        let link = |p: i64, text: &str, active: bool| {
+                            if active {
+                                format!("<span class=\"pg on\">{}</span>", text)
+                            } else {
+                                format!("<a class=\"pg\" href=\"{}{}\">{}</a>", esc(&url), p, esc(text))
+                            }
+                        };
+                        let mut parts: Vec<String> = Vec::new();
+                        if n > 1 {
+                            parts.push(format!("<a class=\"pg\" href=\"{}{}\">‹</a>", esc(&url), n - 1));
+                        }
+                        let from = (n - 2).max(1);
+                        let to = (n + 2).min(total);
+                        if from > 1 {
+                            parts.push(link(1, "1", false));
+                            if from > 2 {
+                                parts.push("<span class=\"pg gap\">…</span>".to_string());
+                            }
+                        }
+                        for p in from..=to {
+                            parts.push(link(p, &p.to_string(), p == n));
+                        }
+                        if to < total {
+                            if to < total - 1 {
+                                parts.push("<span class=\"pg gap\">…</span>".to_string());
+                            }
+                            parts.push(link(total, &total.to_string(), false));
+                        }
+                        if n < total {
+                            parts.push(format!("<a class=\"pg\" href=\"{}{}\">›</a>", esc(&url), n + 1));
+                        }
+                        self.put_body(format!("<div class=\"pager\">{}</div>", parts.join("")));
+                    }
+                    "kvlist" => {
+                        let source = match items {
+                            Some(e) => self.eval(e, env.clone()).at_err(*line)?,
+                            None => Value::Nothing,
+                        };
+                        let pairs: Vec<(Value, Value)> = match source {
+                            Value::Dict(d) => d.borrow().entries.clone(),
+                            Value::List(l) => l
+                                .borrow()
+                                .iter()
+                                .filter_map(|it| match it {
+                                    Value::Dict(d) => Some(d.borrow().entries.clone()),
+                                    _ => None,
+                                })
+                                .flatten()
+                                .collect(),
+                            _ => Vec::new(),
+                        };
+                        let mut html = String::from("<dl class=\"kv\">");
+                        for (k, v) in &pairs {
+                            html.push_str(&format!(
+                                "<dt>{}</dt><dd>{}</dd>",
+                                esc(&to_text(k)),
+                                esc(&to_text(v))
+                            ));
+                        }
+                        html.push_str("</dl>");
+                        self.put_body(html);
+                    }
                     "filebox" => {
                         let name = key.clone().unwrap_or_default();
                         let label = get(self, label)?;
@@ -1332,6 +1522,67 @@ impl Interp {
                     p.in_sidebar = false;
                 }
                 Ok(Flow::Normal)
+            }
+            Stmt::StartCard { title, line } => {
+                let t = match title {
+                    Some(e) => self.eval(e, env.clone()).at_err(*line)?,
+                    None => Value::Text(String::new()),
+                };
+                let head = {
+                    let text = to_text(&t);
+                    if text.is_empty() {
+                        String::new()
+                    } else {
+                        format!("<h3>{}</h3>", crate::web::html_escape(&text))
+                    }
+                };
+                self.put_body(format!("<div class=\"card\">{}\n", head));
+                Ok(Flow::Normal)
+            }
+            Stmt::EndCard { line: _ } => {
+                if let Some(p) = self.page.as_mut() {
+                    p.body.push_str("</div>\n");
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::RequireSignin { redirect, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime(
+                        "require a signed-in visitor needs the web runtime",
+                    )
+                    .at_err(*line));
+                }
+                let base = self.base_dir.clone();
+                let req = self.request.clone();
+                let who = sessions::session_get(
+                    &base,
+                    self.session_id.as_deref(),
+                    "user",
+                );
+                if matches!(who, Value::Text(t) if !t.is_empty()) {
+                    Ok(Flow::Normal)
+                } else {
+                    let target = match redirect {
+                        Some(e) => to_text(&self.eval(e, env.clone()).at_err(*line)?),
+                        None => "/signin.se".to_string(),
+                    };
+                    let mut changed = self.session_changed;
+                    sessions::flash_set(
+                        &base,
+                        &mut self.session_id,
+                        req.as_ref(),
+                        &mut changed,
+                        self.session_ttl,
+                        "warning",
+                        "Please sign in first.",
+                    );
+                    self.session_changed = changed;
+                    if let Some(p) = self.page.as_mut() {
+                        p.redirect = Some(target);
+                        p.done = true;
+                    }
+                    Ok(Flow::Stop)
+                }
             }
             Stmt::PutPageContent { line: _ } => {
                 self.put_body(self.page_content.clone());

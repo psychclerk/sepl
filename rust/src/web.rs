@@ -673,6 +673,67 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 1.8rem 0; }
   .shell { flex-direction: column; }
   .sidebar { width: 100%; flex: none; min-height: 0; }
 }
+
+/* ---- framework components ---- */
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 1.1rem 1.3rem; margin: 0 0 1.2rem;
+}
+.card h3 { margin: 0 0 0.9rem; font-size: 1.02rem; }
+.badge {
+  display: inline-block; padding: 0.14rem 0.6rem; border-radius: 999px;
+  font-size: 0.8rem; font-weight: 600; vertical-align: middle;
+  background: var(--accent-soft); color: var(--accent); margin: 0 0.15rem;
+}
+.badge.green { background: var(--ok-bg); color: var(--ok-text); }
+.badge.red { background: var(--err-bg); color: var(--err-text); }
+.badge.amber { background: var(--warn-bg); color: var(--warn-text); }
+.badge.blue { background: var(--accent-soft); color: var(--accent); }
+.progress { background: var(--line); border-radius: 999px; height: 10px; overflow: hidden; margin: 0.3rem 0 0.9rem; }
+.progress-fill { background: linear-gradient(90deg, #1e88e5, #55a0ff); height: 100%; border-radius: 999px; }
+.progress-label { font-size: 0.88rem; color: var(--muted); }
+.bars { display: flex; align-items: flex-end; gap: 1.1rem; height: 180px; padding: 0.6rem 0.2rem 0; }
+.bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 2.4rem; flex: 0 1 auto; }
+.bar { width: 2.2rem; background: linear-gradient(180deg, #55a0ff, #1565d8); border-radius: 6px 6px 0 0; min-height: 2px; }
+.bar-val { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.25rem; }
+.bar-name { font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem; max-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-state {
+  border: 1px dashed var(--line); border-radius: 12px; padding: 2.2rem 1rem;
+  text-align: center; color: var(--muted); margin: 0.6rem 0 1.2rem;
+}
+.empty-icon { font-size: 1.9rem; margin-bottom: 0.4rem; opacity: 0.7; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.1rem; height: 2.1rem; border-radius: 50%; font-size: 0.82rem;
+  font-weight: 700; color: #fff; background: linear-gradient(135deg, #1e88e5, #6a3fd0);
+  vertical-align: middle; margin: 0 0.2rem;
+}
+.pager { margin: 1rem 0; }
+.pager .pg {
+  display: inline-block; min-width: 2rem; text-align: center; padding: 0.28rem 0.55rem;
+  margin: 0 0.14rem; border-radius: 8px; border: 1px solid var(--line);
+  color: var(--text); text-decoration: none; font-size: 0.92rem;
+}
+.pager .pg:hover { border-color: var(--accent); color: var(--accent); }
+.pager .pg.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pager .pg.gap { border: none; }
+dl.kv { margin: 0.4rem 0 1rem; }
+dl.kv dt { font-size: 0.82rem; color: var(--muted); margin-top: 0.7rem; }
+dl.kv dd { margin: 0.1rem 0 0; font-size: 1rem; }
+button.btn-danger {
+  background: #d64545; border-color: #c53030;
+}
+button.btn-danger:hover { background: #c53030; }
+button.btn-plain {
+  background: transparent; color: var(--text); border: 1px solid var(--line);
+}
+button.btn-plain:hover { background: var(--line); }
+a.btn-link {
+  display: inline-block; padding: 0.5rem 1rem; border-radius: 8px;
+  background: var(--accent); color: #fff; text-decoration: none; font-weight: 600;
+  border: 1px solid var(--accent); cursor: pointer; margin: 0.2rem 0;
+}
+a.btn-link:hover { background: var(--accent-hover); }
 "#;
 
 /// Build an error response; uses the site's own error.se page if it has one.
