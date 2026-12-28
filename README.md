@@ -1614,9 +1614,11 @@ handles pretty URLs with path pieces.
 `header.se` and `footer.se` (shared pieces included by the others),
 `form.se` (a form that reads back what you posted), `counter.se`
 (a session counter with a redirect), `guestbook.se` (entries saved
-in a database file next to the page), `login.se` (sessions, password
-hashing, flash messages and logout), `api.se` (a JSON API), `upload.se`
-(file uploads) and `error.se` (the site's own error page).
+in a database file next to the page), `todo.se` (a complete todo app —
+add, mark done, undo, delete, with counts, flash messages and a
+database), `login.se` (sessions, password hashing, flash messages and
+logout), `api.se` (a JSON API), `upload.se` (file uploads) and
+`error.se` (the site's own error page).
 
 ## 17. The programs in this repository
 

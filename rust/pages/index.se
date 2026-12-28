@@ -17,6 +17,7 @@ put a heading saying "Try it" with level 2
 put a link to "/form.se" saying "A form demo"
 put a link to "/counter.se" saying "A session counter (with a redirect)"
 put a link to "/guestbook.se" saying "A guestbook saved in a database"
+put a link to "/todo.se" saying "A working todo app"
 put a link to "/login.se" saying "Sign in with sessions and flash messages"
 
 put the page "footer.se"
