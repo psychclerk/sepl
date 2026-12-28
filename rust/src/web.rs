@@ -1029,6 +1029,19 @@ a.btn-link:hover { background: #0b5ed7; text-decoration: none; }
 }
 "#;
 
+/// Shared by every theme: the hidden checkbox and hamburger button that
+/// collapse and reopen the sidebar, plus the rule that hides it.
+pub const SIDEBAR_TOGGLE_CSS: &str = r#"
+.sepl-nav-toggle { display: none; }
+.sepl-nav-btn {
+  cursor: pointer; user-select: none; font-size: 1.25rem; line-height: 1;
+  padding: 0.1rem 0.6rem; margin-left: 0.6rem;
+  border: 1px solid var(--line-strong, #ced4da); border-radius: 6px;
+}
+.sepl-nav-btn:hover { border-color: var(--accent, #0d6efd); color: var(--accent, #0d6efd); }
+#sepl-nav:checked ~ .shell .sidebar { display: none; }
+"#;
+
 /// Assemble a full page. The default theme is Bootstrap; "set the theme
 /// to \"7\"" renders a Windows 7 window (7.css), and "set the theme to
 /// \"plain\"" keeps the built-in minimal stylesheet instead.
@@ -1037,10 +1050,11 @@ pub fn wrap_html(title: &str, theme: &str, content: &str) -> String {
         format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <title>{}</title>\n{}\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
+             <title>{}</title>\n{}\n<style>\n{}\n{}\n</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
             html_escape(title),
             links,
             css,
+            SIDEBAR_TOGGLE_CSS,
             content
         )
     };
@@ -1319,7 +1333,9 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
             format!("<aside class=\"sidebar\">\n{}\n</aside>", sidebar)
         };
         format!(
-            "<div class=\"appbar\"><span class=\"brand\">{}</span>{}</div>\n\
+            "<input type=\"checkbox\" id=\"sepl-nav\" class=\"sepl-nav-toggle\">\n\
+             <div class=\"appbar\"><span class=\"brand\">{}</span>{}\
+             <label for=\"sepl-nav\" class=\"sepl-nav-btn\" title=\"Show or hide the menu\">&#9776;</label></div>\n\
              <div class=\"shell\">{}<main>\n{}\n</main></div>",
             html_escape(&appbar),
             chip,
