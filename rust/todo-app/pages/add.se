@@ -1,0 +1,34 @@
+# add.se — the add-a-task form, its own page.
+
+set the page title to "Add a task"
+set the layout to "layout.se"
+put the page "data.se"
+
+newTitle = the posted value "title"
+newNotes = the posted value "notes"
+newDue = the posted value "due"
+
+openTasks = find all records in tasks in tasksDb where done == false
+
+if newTitle != "":
+    set nextId to 1
+    for each t in openTasks:
+        if t.taskId >= nextId:
+            set nextId to t.taskId + 1
+    if newDue == "":
+        set newDue to today()
+    add a new record to tasks in tasksDb with taskId = nextId, title = newTitle, notes = newNotes, due = newDue, done = false
+    set the flash "notice" to "Task added."
+    go to "/tasks.se"
+
+put a heading saying "Add a task" with level 1
+put a breadcrumb with ["Tasks", "Add a task"]
+
+start a form
+put a text box called "title" saying "What needs doing?"
+put a text area called "notes" saying "Notes (optional)"
+put a text box called "due" saying "Due date (leave empty for today)"
+put a submit button saying "Add the task"
+end the form
+
+put a link to "/tasks.se" saying "Back to all tasks"
