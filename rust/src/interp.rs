@@ -109,6 +109,7 @@ pub struct Interp {
     pub request: Option<Request>,
     pub session_id: Option<String>,
     pub session_changed: bool,
+    pub include_depth: usize,
 }
 
 pub enum Flow {
@@ -133,6 +134,7 @@ impl Interp {
             request: None,
             session_id: None,
             session_changed: false,
+            include_depth: 0,
         }
     }
 
@@ -164,6 +166,10 @@ impl Interp {
         let pairs: &Vec<(String, String)> = match source {
             RequestSource::Query => &req.query,
             RequestSource::Posted => &req.post,
+            RequestSource::Cookie => &req.cookies,
+            RequestSource::Flash => {
+                return sessions::flash_get(self.session_id.as_deref(), key);
+            }
             RequestSource::Session => {
                 return sessions::session_get(self.session_id.as_deref(), key);
             }
@@ -1027,6 +1033,97 @@ impl Interp {
                     &to_text(&k),
                     &to_text(&v),
                 );
+                Ok(Flow::Normal)
+            }
+            Stmt::SetFlash { key, value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("the flash needs the web runtime")
+                        .at_err(*line));
+                }
+                let k = self.eval(key, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                sessions::flash_set(
+                    &mut self.session_id,
+                    self.request.as_ref(),
+                    &mut self.session_changed,
+                    &to_text(&k),
+                    &to_text(&v),
+                );
+                Ok(Flow::Normal)
+            }
+            Stmt::DestroySession { line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("the session needs the web runtime")
+                        .at_err(*line));
+                }
+                let current = self.session_id.clone();
+                let req = self.request.clone();
+                sessions::session_destroy(
+                    current.as_deref(),
+                    req.as_ref(),
+                    &mut self.session_id,
+                );
+                self.session_changed = true;
+                Ok(Flow::Normal)
+            }
+            Stmt::RenewSession { line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("the session needs the web runtime")
+                        .at_err(*line));
+                }
+                sessions::session_renew(
+                    &mut self.session_id,
+                    self.request.as_ref(),
+                    &mut self.session_changed,
+                );
+                Ok(Flow::Normal)
+            }
+            Stmt::IncludePage { file, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime(
+                        "put the page needs the web runtime",
+                    )
+                    .with_correction("Run the program with: sepl --fcgi [port] pages/")
+                    .at_err(*line));
+                }
+                let f = self.eval(file, env.clone()).at_err(*line)?;
+                let name = to_text(&f);
+                let path = if std::path::Path::new(&name).is_absolute() {
+                    PathBuf::from(&name)
+                } else {
+                    self.base_dir.join(&name)
+                };
+                if !path.starts_with(&self.base_dir) {
+                    return Err(SeplError::runtime(format!(
+                        "put the page cannot read '{}'",
+                        name
+                    ))
+                    .at_err(*line));
+                }
+                if self.include_depth >= 20 {
+                    return Err(SeplError::runtime(
+                        "pages include each other too deeply",
+                    )
+                    .at_err(*line));
+                }
+                let src = std::fs::read_to_string(&path).map_err(|_| {
+                    SeplError::runtime(format!("Cannot read the page '{}'", name))
+                        .at_err(*line)
+                })?;
+                let stmts = crate::parser::parse_source(&src)
+                    .map_err(|pe| SeplError { msg: pe.msg, line: pe.line, correction: pe.correction })?;
+                self.include_depth += 1;
+                let result = (|| -> Result<(), SeplError> {
+                    for s in &stmts {
+                        self.exec(s, env.clone())?;
+                        if self.page.as_ref().map(|p| p.done).unwrap_or(false) {
+                            break;
+                        }
+                    }
+                    Ok(())
+                })();
+                self.include_depth -= 1;
+                result?;
                 Ok(Flow::Normal)
             }
             Stmt::Gui { what, line, .. } => Err(SeplError::runtime(format!(

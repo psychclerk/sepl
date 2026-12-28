@@ -69,12 +69,15 @@ pub enum RequestSource {
     Query,
     Posted,
     Session,
+    Cookie,
+    Flash,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequestInfo {
     Path,
     Method,
+    SessionId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +145,10 @@ pub enum Stmt {
     EndForm { line: usize },
     GoTo { url: Expr, line: usize },
     SetSession { key: Expr, value: Expr, line: usize },
+    SetFlash { key: Expr, value: Expr, line: usize },
+    DestroySession { line: usize },
+    RenewSession { line: usize },
+    IncludePage { file: Expr, line: usize },
     Exit { code: Option<Expr>, line: usize },
     Wait { seconds: Expr, line: usize },
 }

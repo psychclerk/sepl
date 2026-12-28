@@ -1,17 +1,22 @@
 # index.se — the home page.
 # Every .se file in this folder is a page. The runtime turns these
 # statements into a complete HTML page with the stylesheet built in.
+# Shared pieces (header.se, footer.se) are included with "put the page".
 
 set the page title to "Welcome"
+put the page "header.se"
 
 put a heading saying "SEPL websites" with level 1
 put a paragraph saying "This whole page is SEPL — no HTML, no CSS, no JavaScript."
 put a paragraph saying "The runtime renders the markup and ships the stylesheet."
 
 put a heading saying "What you can put on a page" with level 2
-put a list with ["headings and paragraphs", "links and images", "lists and tables", "forms that post back to the page", "sessions that remember the visitor"]
+put a list with ["headings and paragraphs", "links and images", "lists and tables", "forms that post back to the page", "sessions and flash messages", "pages that include shared parts"]
 
 put a heading saying "Try it" with level 2
 put a link to "/form.se" saying "A form demo"
 put a link to "/counter.se" saying "A session counter (with a redirect)"
 put a link to "/guestbook.se" saying "A guestbook saved in a database"
+put a link to "/login.se" saying "Sign in with sessions and flash messages"
+
+put the page "footer.se"

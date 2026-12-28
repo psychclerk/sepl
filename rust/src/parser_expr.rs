@@ -425,7 +425,8 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
             Tok::Keyword(k) if k == "ask" => self.parse_primary_ask(),
             Tok::Keyword(k) if k == "the" => {
                 // web request reads: the query value "q" / the posted value "u" /
-                // the session "user" / the request path / the request method
+                // the session "user" / the cookie value "pref" / the flash "saved" /
+                // the request path / the request method / the session id
                 if (word_is(self.peek(1), "query") || word_is(self.peek(1), "posted"))
                     && word_is(self.peek(2), "value")
                 {
@@ -437,15 +438,45 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
                     self.advance();
                     self.advance();
                     self.advance();
-                    let key = self.parse_expression()?;
+                    let key = self.parse_primary()?;
                     return Ok(Expr::RequestValue { source, key: Some(Box::new(key)), line });
+                }
+                if word_is(self.peek(1), "cookie") && word_is(self.peek(2), "value") {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_primary()?;
+                    return Ok(Expr::RequestValue {
+                        source: RequestSource::Cookie,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "flash") {
+                    self.advance();
+                    self.advance();
+                    let key = self.parse_primary()?;
+                    return Ok(Expr::RequestValue {
+                        source: RequestSource::Flash,
+                        key: Some(Box::new(key)),
+                        line,
+                    });
+                }
+                if word_is(self.peek(1), "session") && word_is(self.peek(2), "id") {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(Expr::RequestInfo {
+                        which: RequestInfo::SessionId,
+                        line,
+                    });
                 }
                 if word_is(self.peek(1), "session")
                     && !word_is(self.peek(2), "to")
                 {
                     self.advance();
                     self.advance();
-                    let key = self.parse_expression()?;
+                    let key = self.parse_primary()?;
                     return Ok(Expr::RequestValue {
                         source: RequestSource::Session,
                         key: Some(Box::new(key)),

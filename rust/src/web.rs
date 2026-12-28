@@ -79,6 +79,78 @@ pub mod sessions {
     pub fn cookie_for(sid: Option<&str>) -> Option<String> {
         sid.map(|s| format!("seplsid={}; Path=/; HttpOnly; SameSite=Lax", s))
     }
+
+    /// Wipe a session's data (logout). A fresh empty session (with a fresh
+    /// id) takes its place, so a flash message set after logging out is not
+    /// lost — and the old id is dead either way.
+    pub fn session_destroy(
+        current: Option<&str>,
+        req: Option<&Request>,
+        sid_out: &mut Option<String>,
+    ) {
+        // adopt the request cookie if the page has not touched the session yet
+        let sid = match current {
+            Some(s) => Some(s.to_string()),
+            None => req.and_then(session_from),
+        };
+        if let Some(s) = &sid {
+            sessions_store().lock().unwrap().remove(s);
+        }
+        let fresh = new_sid();
+        sessions_store().lock().unwrap().insert(fresh.clone(), HashMap::new());
+        *sid_out = Some(fresh);
+    }
+
+    /// session_regenerate_id: keep the data, move it to a fresh id.
+    pub fn session_renew(
+        sid: &mut Option<String>,
+        req: Option<&Request>,
+        changed: &mut bool,
+    ) {
+        if sid.is_none() {
+            *sid = req.and_then(session_from);
+        }
+        let old = match sid.take() {
+            Some(o) => o,
+            None => return, // nothing to renew; a fresh id is made on first set
+        };
+        let new = new_sid();
+        let mut store = sessions_store().lock().unwrap();
+        let data = store.remove(&old).unwrap_or_default();
+        store.insert(new.clone(), data);
+        drop(store);
+        *sid = Some(new);
+        *changed = true;
+    }
+
+    const FLASH_PREFIX: &str = "__flash:";
+
+    /// Set a flash message: remembered until the next page reads it.
+    pub fn flash_set(
+        sid: &mut Option<String>,
+        req: Option<&Request>,
+        changed: &mut bool,
+        key: &str,
+        value: &str,
+    ) {
+        session_set(sid, req, changed, &format!("{}{}", FLASH_PREFIX, key), value);
+    }
+
+    /// Read a flash message: returns it once, then it is gone.
+    pub fn flash_get(sid: Option<&str>, key: &str) -> crate::value::Value {
+        let sid = match sid {
+            Some(s) => s,
+            None => return crate::value::Value::Text(String::new()),
+        };
+        let full = format!("{}{}", FLASH_PREFIX, key);
+        let mut store = sessions_store().lock().unwrap();
+        if let Some(data) = store.get_mut(sid) {
+            if let Some(v) = data.remove(&full) {
+                return crate::value::Value::Text(v);
+            }
+        }
+        crate::value::Value::Text(String::new())
+    }
 }
 
 // ---- helpers ----------------------------------------------------------------
