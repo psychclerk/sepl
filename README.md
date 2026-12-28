@@ -1660,6 +1660,43 @@ page for mistakes without running it:
 sepl --check pages/index.se
 ```
 
+**Apps that look like apps.** Beyond framed pages, the pages language
+can build a full admin-style application shell — top bar, sidebar,
+dashboard cards — in plain SEPL. `rust/admin-demo/` is a working
+example (run it with `sepl --http 8080 rust/admin-demo/pages`):
+
+```sepl
+# layout.se — the app frame every page renders inside
+put an app bar saying "MediBED"              # the blue top bar with the name
+put the user chip saying the session "user"  # who is signed in, top right
+
+start the sidebar
+put a text box called "search" saying ""
+put a link to "/index.se" saying "Dashboard"
+put a link to "/doctors.se" saying "Doctors"
+end the sidebar
+
+put the page content
+```
+
+```sepl
+# any app page — heading, subtitle, breadcrumb, stat cards
+put a heading saying "Dashboard" with level 1
+put a subtitle saying "Welcome to the admin dashboard"
+put a breadcrumb with ["MediBED", "Dashboard"]
+
+put a stat card saying doctors.count with label "Registered Doctors"
+put a stat card saying nurses.count with label "Registered Nurses"
+put a stat card saying patients.count with label "Registered Patients"
+put a stat card saying receptionists.count with label "Registered Receptionists"
+```
+
+The sidebar highlights the page you are on automatically, the cards
+cycle through four colours (blue, green, orange, red), the numbers are
+live database counts, and everything collapses to one column on a
+phone. The demo seeds a small clinic database and has a doctors page
+with add/remove — a real, working admin app in five short files.
+
 **Fast.** Pages are parsed once and kept in memory — a repeat request
 skips the parsing entirely, like PHP with its OPcache.
 

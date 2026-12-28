@@ -1,0 +1,19 @@
+# index.se — the dashboard: live counts from the database as stat cards.
+
+set the page title to "Dashboard"
+set the layout to "layout.se"
+put the page "data.se"
+
+put a heading saying "Dashboard" with level 1
+put a subtitle saying "Welcome to the admin dashboard"
+put a breadcrumb with ["MediBED", "Dashboard"]
+
+put a stat card saying doctors.count with label "Registered Doctors"
+put a stat card saying nurses.count with label "Registered Nurses"
+put a stat card saying patients.count with label "Registered Patients"
+put a stat card saying receptionists.count with label "Registered Receptionists"
+
+put a heading saying "Latest patients" with level 2
+latest = patients.last
+put a paragraph saying "The most recent admission is " + latest.name + " (" + latest.ward + ")."
+put a link to "/patients.se" saying "Manage patients"

@@ -1,0 +1,48 @@
+# data.se — the app's database, prepared and seeded.
+# Both pages include this file first, so they share the database and
+# the counts. Included files run with the same variables.
+
+adminDb = open the database "medibed.db"
+
+create a table called doctors in adminDb:
+    add an integer column called personId
+    add a text column called name
+    add a text column called specialty
+
+create a table called nurses in adminDb:
+    add an integer column called personId
+    add a text column called name
+    add a text column called ward
+
+create a table called patients in adminDb:
+    add an integer column called personId
+    add a text column called name
+    add a text column called ward
+
+create a table called receptionists in adminDb:
+    add an integer column called personId
+    add a text column called name
+
+Note that ---- seed the clinic once ----
+doctors = find all records in doctors in adminDb
+if doctors.count == 0:
+    add a new record to doctors in adminDb with personId = 1, name = "Amara Okafor", specialty = "Cardiology"
+    add a new record to doctors in adminDb with personId = 2, name = "Chen Wei", specialty = "Neurology"
+    add a new record to doctors in adminDb with personId = 3, name = "Fatima Noor", specialty = "Paediatrics"
+    add a new record to doctors in adminDb with personId = 4, name = "John Mensah", specialty = "Orthopaedics"
+    add a new record to nurses in adminDb with personId = 5, name = "Grace Adeyemi", ward = "Ward A"
+    add a new record to nurses in adminDb with personId = 6, name = "Ravi Kumar", ward = "Ward B"
+    add a new record to nurses in adminDb with personId = 7, name = "Lucia Fernandez", ward = "ICU"
+    add a new record to patients in adminDb with personId = 8, name = "Ahmed Khalid", ward = "Ward A"
+    add a new record to patients in adminDb with personId = 9, name = "Mary Owusu", ward = "Ward B"
+    add a new record to patients in adminDb with personId = 10, name = "Tom Becker", ward = "ICU"
+    add a new record to patients in adminDb with personId = 11, name = "Leila Hassan", ward = "Ward A"
+    add a new record to patients in adminDb with personId = 12, name = "Kofi Boateng", ward = "Ward B"
+    add a new record to patients in adminDb with personId = 13, name = "Ingrid Svensson", ward = "Ward A"
+    add a new record to receptionists in adminDb with personId = 14, name = "Zainab Ali"
+    add a new record to receptionists in adminDb with personId = 15, name = "Peter Novak"
+
+doctors = find all records in doctors in adminDb
+nurses = find all records in nurses in adminDb
+patients = find all records in patients in adminDb
+receptionists = find all records in receptionists in adminDb

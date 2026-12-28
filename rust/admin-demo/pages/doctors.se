@@ -1,0 +1,57 @@
+# doctors.se — manage the doctors: a table from the database, add and
+# delete with the Post/Redirect/Get pattern.
+
+set the page title to "Doctors"
+set the layout to "layout.se"
+put the page "data.se"
+
+put a heading saying "Doctors" with level 1
+put a subtitle saying "The clinic's medical team"
+put a breadcrumb with ["MediBED", "Doctors"]
+
+Note that ---- add a doctor (the form posts back here) ----
+newName = the posted value "name"
+newSpecialty = the posted value "specialty"
+
+if newName != "" and newSpecialty != "":
+    set nextId to 1
+    for each d in doctors:
+        if d.personId >= nextId:
+            set nextId to d.personId + 1
+    add a new record to doctors in adminDb with personId = nextId, name = newName, specialty = newSpecialty
+    set the flash "notice" to "Dr " + newName + " joined the clinic."
+    go to "/doctors.se"
+
+Note that ---- delete a doctor (?remove=<id>) ----
+removeId = the query value "remove"
+
+if removeId != "":
+    set rid to convert removeId to number
+    delete records from doctors in adminDb where personId == rid
+    set the flash "notice" to "The record was removed."
+    go to "/doctors.se"
+
+notice = the flash "notice"
+if notice != "":
+    put a notice saying notice
+
+put a heading saying "Add a doctor" with level 2
+start a form
+put a text box called "name" saying "Full name"
+put a text box called "specialty" saying "Specialty"
+put a submit button saying "Add to the clinic"
+end the form
+
+put a heading saying "The team" with level 2
+if doctors.isEmpty:
+    put a paragraph saying "No doctors yet."
+otherwise:
+    rows = [["Name", "Specialty", ""]]
+    for each d in doctors:
+        add [d.name, d.specialty, ""] to rows
+    put a table with rows
+
+put a heading saying "Remove" with level 2
+put a paragraph saying "To remove a doctor, use their id:"
+for each d in doctors:
+    put a link to "/doctors.se?remove=" + d.personId saying "Remove " + d.name

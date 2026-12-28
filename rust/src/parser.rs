@@ -445,6 +445,11 @@ impl Parser {
                 }
                 if lower == "start" {
                     self.advance();
+                    if self.match_kw(&["the", "sidebar"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::StartSidebar { line });
+                    }
                     self.consume_kw(&["a", "form"])?;
                     if self.match_kw(&["that", "posts", "to"]) {
                         self.advance();
@@ -456,6 +461,11 @@ impl Parser {
                 }
                 if lower == "end" {
                     self.advance();
+                    if self.match_kw(&["the", "sidebar"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::EndSidebar { line });
+                    }
                     if self.match_kw(&["the", "page"]) {
                         self.advance();
                         self.advance();
@@ -1475,6 +1485,38 @@ impl Parser {
             let file = self.parse_expression()?;
             return Ok(Stmt::IncludePage { file, line });
         }
+        // put an app bar saying "MediBED"  - the app's top bar with its name
+        if self.match_kw(&["an", "app", "bar"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.consume_kw(&["saying"])?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::PutPage {
+                what: "appbar".into(),
+                value: Some(value),
+                key: None,
+                label: None,
+                items: None,
+                line,
+            });
+        }
+        // put the user chip saying "Ahmed" - who is signed in, top right
+        if self.match_kw(&["the", "user"]) && crate::lexer::word_is(self.peek(2), "chip") {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.consume_kw(&["saying"])?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::PutPage {
+                what: "userchip".into(),
+                value: Some(value),
+                key: None,
+                label: None,
+                items: None,
+                line,
+            });
+        }
         // put raw <expr> / put the raw text <expr> - write without escaping
         let raw_the = self.match_kw(&["the", "raw"]);
         let raw_bare = self.match_kw(&["raw"]);
@@ -1690,6 +1732,51 @@ impl Parser {
                     key: None,
                     label: None,
                     items: None,
+                    line,
+                })
+            }
+            "subtitle" => {
+                self.consume_kw(&["saying"])?;
+                let value = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: "subtitle".into(),
+                    value: Some(value),
+                    key: None,
+                    label: None,
+                    items: None,
+                    line,
+                })
+            }
+            "stat" => {
+                // put a stat card saying 12 with "Registered Doctors"
+                if self.match_kw(&["card"]) {
+                    self.advance();
+                }
+                self.consume_kw(&["saying"])?;
+                let value = self.parse_expression()?;
+                self.consume_kw(&["with"])?;
+                if self.match_kw(&["label"]) {
+                    self.advance();
+                }
+                let label = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: "stat".into(),
+                    value: Some(value),
+                    key: None,
+                    label: Some(label),
+                    items: None,
+                    line,
+                })
+            }
+            "breadcrumb" => {
+                self.consume_kw(&["with"])?;
+                let items = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: "breadcrumb".into(),
+                    value: None,
+                    key: None,
+                    label: None,
+                    items: Some(items),
                     line,
                 })
             }
