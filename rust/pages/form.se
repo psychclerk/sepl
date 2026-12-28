@@ -1,0 +1,28 @@
+# form.se — a form that posts back to the same page.
+# start a form / end the form wrap the fields; the form posts to this
+# page by default, so one file both shows and processes the form.
+
+set the page title to "Sign up"
+
+put a heading saying "Sign up" with level 1
+
+name = the posted value "name"
+pass = the posted value "pass"
+
+if name != "":
+    if pass == "":
+        put a paragraph saying "Please choose a password."
+    otherwise:
+        put a heading saying "Welcome, " + name with level 2
+        put a paragraph saying "Your details were posted and read back with plain SEPL."
+        put a table with [["Field", "You typed"], ["Name", name], ["Colour", the posted value "colour"], ["Agreed", the posted value "agree"]]
+        put a link to "/form.se" saying "Back to the form"
+otherwise:
+    put a paragraph saying "Fill in the form and press Sign up."
+    start a form
+    put a text box called "name" saying "Your name"
+    put a password box called "pass" saying "Password"
+    put a dropdown called "colour" with ["red", "green", "blue"]
+    put a checkbox called "agree" saying "I agree to the terms"
+    put a submit button saying "Sign up"
+    end the form

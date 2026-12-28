@@ -403,6 +403,31 @@ impl Parser {
             Tok::Ident(name) => {
                 let name = name.clone();
                 let lower = name.to_lowercase();
+                if lower == "put" {
+                    return self.parse_put();
+                }
+                if lower == "start" {
+                    self.advance();
+                    self.consume_kw(&["a", "form"])?;
+                    if self.match_kw(&["that", "posts", "to"]) {
+                        self.advance();
+                        self.advance();
+                        self.advance();
+                        let _ = self.parse_expression()?;
+                    }
+                    return Ok(Stmt::StartForm { line });
+                }
+                if lower == "end" {
+                    self.advance();
+                    self.consume_kw(&["the", "form"])?;
+                    return Ok(Stmt::EndForm { line });
+                }
+                if lower == "go" {
+                    self.advance();
+                    self.consume_kw(&["to"])?;
+                    let url = self.parse_expression()?;
+                    return Ok(Stmt::GoTo { url, line });
+                }
                 if lower == "update" || lower == "delete" || lower == "change" {
                     return self.parse_db_change();
                 }
@@ -1163,6 +1188,22 @@ impl Parser {
     fn parse_set(&mut self) -> PResult<Stmt> {
         let line = self.line();
         self.advance();
+        if self.match_kw(&["the", "page", "title", "to"]) {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::PageTitle { value, line });
+        }
+        if self.match_kw(&["the", "session"]) {
+            self.advance();
+            self.advance();
+            let key = self.parse_expression()?;
+            self.consume_kw(&["to"])?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetSession { key, value, line });
+        }
         if self.match_kw(&["item"]) {
             self.advance();
             let idx = self.parse_expression()?;
@@ -1257,6 +1298,200 @@ impl Parser {
             }
         }
         Ok(Stmt::Gui { what: "setProp".into(), detail: vec![name, prop], line })
+    }
+
+    fn parse_put(&mut self) -> PResult<Stmt> {
+        let line = self.line();
+        self.advance();
+        // put <expr>                          - a paragraph of text
+        // put a heading saying "..." [with level N]
+        // put a paragraph saying "..."
+        // put a link to "/x" saying "Label"
+        // put an image with source "/logo.png" [saying "alt"]
+        // put a list with [...]
+        // put a table with [...]
+        // put a text box called "name" [saying "Label"]
+        // put a password box called "pass" [saying "Label"]
+        // put a text area called "msg" [saying "Label"]
+        // put a dropdown called "pick" with [...]
+        // put a checkbox called "ok" saying "I agree"
+        // put a submit button saying "Save"
+        if !self.match_kw(&["a"]) && !self.match_kw(&["an"]) {
+            let value = self.parse_expression()?;
+            return Ok(Stmt::PutPage {
+                what: "paragraph".into(),
+                value: Some(value),
+                key: None,
+                label: None,
+                items: None,
+                line,
+            });
+        }
+        self.advance();
+        let word = self.expect_ident()?;
+        let what = word.to_lowercase();
+        let key_of = |s: &mut Self| -> Option<String> {
+            if s.match_kw(&["called"]) {
+                s.advance();
+                let t = s.tok().clone();
+                if matches!(t.tok, Tok::Str(_)) {
+                    s.advance();
+                    return Some(crate::lexer::tok_text(&t));
+                }
+                return Some(s.expect_ident().ok()?);
+            }
+            None
+        };
+        let saying_of = |s: &mut Self| -> PResult<Option<Expr>> {
+            if s.match_kw(&["saying"]) {
+                s.advance();
+                return Ok(Some(s.parse_expression()?));
+            }
+            Ok(None)
+        };
+        let items_of = |s: &mut Self| -> PResult<Option<Expr>> {
+            if s.match_kw(&["with"]) {
+                s.advance();
+                return Ok(Some(s.parse_expression()?));
+            }
+            Ok(None)
+        };
+        match what.as_str() {
+            "heading" | "paragraph" | "title" => {
+                self.consume_kw(&["saying"])?;
+                let value = self.parse_expression()?;
+                let mut level = String::new();
+                if what == "heading" && self.match_kw(&["with", "level"]) {
+                    self.advance();
+                    self.advance();
+                    if let Tok::Int(n) = self.tok().tok {
+                        level = n.to_string();
+                        self.advance();
+                    }
+                }
+                Ok(Stmt::PutPage {
+                    what: if what == "paragraph" { "paragraph".into() } else { "heading".into() },
+                    value: Some(value),
+                    key: if level.is_empty() { None } else { Some(level) },
+                    label: None,
+                    items: None,
+                    line,
+                })
+            }
+            "link" => {
+                self.consume_kw(&["to"])?;
+                let url = self.parse_expression()?;
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "link".into(),
+                    value: Some(url),
+                    key: None,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "image" => {
+                self.consume_kw(&["with", "source"])?;
+                let src = self.parse_expression()?;
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "image".into(),
+                    value: Some(src),
+                    key: None,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "list" | "table" => {
+                self.consume_kw(&["with"])?;
+                let items = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what,
+                    value: None,
+                    key: None,
+                    label: None,
+                    items: Some(items),
+                    line,
+                })
+            }
+            "text" | "password" => {
+                // "text box" / "password box" / "text area"
+                if self.match_kw(&["box"]) {
+                    self.advance();
+                }
+                let mut kind = if what == "text" { "textbox" } else { "password" };
+                if what == "text" && self.match_kw(&["area"]) {
+                    self.advance();
+                    kind = "textarea";
+                }
+                let key = key_of(self);
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: kind.into(),
+                    value: None,
+                    key,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "area" => {
+                let key = key_of(self);
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "textarea".into(),
+                    value: None,
+                    key,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "dropdown" => {
+                let key = key_of(self);
+                let items = items_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "dropdown".into(),
+                    value: None,
+                    key,
+                    label: None,
+                    items,
+                    line,
+                })
+            }
+            "checkbox" => {
+                let key = key_of(self);
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "checkbox".into(),
+                    value: None,
+                    key,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            "submit" => {
+                if self.match_kw(&["button"]) {
+                    self.advance();
+                }
+                let label = saying_of(self)?;
+                Ok(Stmt::PutPage {
+                    what: "submit".into(),
+                    value: None,
+                    key: None,
+                    label,
+                    items: None,
+                    line,
+                })
+            }
+            _ => Err(self.err(
+                &format!("SEPL cannot put a '{}' on the page", what),
+                "Try: put a heading/paragraph/link/image/list/table, or a form field",
+            )),
+        }
     }
 
     fn parse_db_change(&mut self) -> PResult<Stmt> {

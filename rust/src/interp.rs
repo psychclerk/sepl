@@ -3,6 +3,7 @@
 
 use crate::ast::*;
 use crate::builtins;
+use crate::web::sessions;
 use crate::value::{truthy, to_text, type_name, values_eq, Dict, SeplModule, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -78,14 +79,36 @@ pub struct Table {
     pub rows: Vec<BTreeMap<String, Value>>,
 }
 
+pub struct PageState {
+    pub title: String,
+    pub body: String,
+    pub redirect: Option<String>,
+    pub done: bool,
+    pub form_open: bool,
+}
+
+#[derive(Clone)]
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    pub query: Vec<(String, String)>,
+    pub post: Vec<(String, String)>,
+    pub cookies: Vec<(String, String)>,
+}
+
 pub struct Interp {
     pub globals: Env,
     pub modules: HashMap<String, Rc<SeplModule>>,
     pub databases: HashMap<String, Rc<RefCell<Database>>>,
     pub current_db: Option<String>,
     pub script_dir: PathBuf,
+    pub base_dir: PathBuf,
     pub query_result: Value,
     pub exit_code: Option<i32>,
+    pub page: Option<PageState>,
+    pub request: Option<Request>,
+    pub session_id: Option<String>,
+    pub session_changed: bool,
 }
 
 pub enum Flow {
@@ -103,15 +126,64 @@ impl Interp {
             databases: HashMap::new(),
             current_db: None,
             script_dir,
+            base_dir: PathBuf::from("."),
             query_result: Value::Nothing,
             exit_code: None,
+            page: None,
+            request: None,
+            session_id: None,
+            session_changed: false,
         }
+    }
+
+    /// Turn on web-page mode for this request.
+    pub fn begin_page(&mut self, req: Request) {
+        self.session_id = sessions::session_from(&req);
+        self.page = Some(PageState {
+            title: String::new(),
+            body: String::new(),
+            redirect: None,
+            done: false,
+            form_open: false,
+        });
+        self.request = Some(req);
+    }
+
+    fn put_body(&mut self, html: String) {
+        if let Some(p) = self.page.as_mut() {
+            p.body.push_str(&html);
+            p.body.push('\n');
+        }
+    }
+
+    pub fn req_lookup(&self, source: &RequestSource, key: &str) -> Value {
+        let req = match &self.request {
+            Some(r) => r,
+            None => return Value::Text(String::new()),
+        };
+        let pairs: &Vec<(String, String)> = match source {
+            RequestSource::Query => &req.query,
+            RequestSource::Posted => &req.post,
+            RequestSource::Session => {
+                return sessions::session_get(self.session_id.as_deref(), key);
+            }
+        };
+        Value::Text(
+            pairs
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default(),
+        )
     }
 
     pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), SeplError> {
         for s in stmts {
             self.exec(s, self.globals.clone())?;
             if self.exit_code.is_some() {
+                break;
+            }
+            if self.page.as_ref().map(|p| p.done).unwrap_or(false) {
                 break;
             }
         }
@@ -126,7 +198,7 @@ impl Interp {
         Self::env_set(env, name, value);
     }
 
-    fn env_get(env: &Env, name: &str) -> Option<Value> {
+    pub(crate) fn env_get(env: &Env, name: &str) -> Option<Value> {
         let mut cur = Some(env.clone());
         while let Some(e) = cur {
             if let Some(v) = e.borrow().vars.get(name) {
@@ -208,6 +280,10 @@ impl Interp {
                 } else {
                     None
                 };
+                if self.page.is_some() {
+                    self.put_body(format!("<p>{}</p>", crate::web::html_escape(&text)));
+                    return Ok(Flow::Normal);
+                }
                 let end = match ending {
                     Some(e) => to_text(&self.eval(e, env.clone()).at_err(*line)?),
                     None => "\n".to_string(),
@@ -730,8 +806,231 @@ impl Interp {
                 }
                 Ok(Flow::Normal)
             }
+            Stmt::PageTitle { value, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.title = to_text(&v);
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::PutPage { what, value, key, label, items, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime(
+                        "page statements need the web runtime",
+                    )
+                    .with_correction("Run the program with: sepl --fcgi [port] pages/")
+                    .at_err(*line));
+                }
+                let get = |i: &mut Self, e: &Option<Expr>| -> Result<String, SeplError> {
+                    match e {
+                        Some(e) => Ok(to_text(&i.eval(e, env.clone()).at_err(*line)?)),
+                        None => Ok(String::new()),
+                    }
+                };
+                let get_items =
+                    |i: &mut Self, e: &Option<Expr>| -> Result<Vec<Value>, SeplError> {
+                        match e {
+                            Some(e) => {
+                                let v = i.eval(e, env.clone()).at_err(*line)?;
+                                match v {
+                                    Value::List(l) => Ok(l.borrow().clone()),
+                                    other => Err(SeplError::runtime(format!(
+                                        "put a {} with needs a list, not {}",
+                                        what,
+                                        type_name(&other)
+                                    ))
+                                    .at_err(*line)),
+                                }
+                            }
+                            None => Ok(vec![]),
+                        }
+                    };
+                let esc = crate::web::html_escape;
+                match what.as_str() {
+                    "paragraph" => {
+                        let text = get(self, value)?;
+                        self.put_body(format!("<p>{}</p>", esc(&text)));
+                    }
+                    "heading" => {
+                        let text = get(self, value)?;
+                        let lvl = key.clone().unwrap_or_else(|| "2".into());
+                        let lvl = match lvl.parse::<u8>() {
+                            Ok(n) if (1..=6).contains(&n) => n,
+                            _ => 2,
+                        };
+                        self.put_body(format!("<h{0}>{1}</h{0}>", lvl, esc(&text)));
+                    }
+                    "link" => {
+                        let url = get(self, value)?;
+                        let label = get(self, label)?;
+                        let text = if label.is_empty() { url.clone() } else { label };
+                        self.put_body(format!(
+                            "<a href=\"{}\">{}</a>",
+                            esc(&url),
+                            esc(&text)
+                        ));
+                    }
+                    "image" => {
+                        let src = get(self, value)?;
+                        let alt = get(self, label)?;
+                        self.put_body(format!(
+                            "<img src=\"{}\" alt=\"{}\">",
+                            esc(&src),
+                            esc(&alt)
+                        ));
+                    }
+                    "list" => {
+                        let entries = get_items(self, items)?;
+                        let mut html = String::from("<ul>");
+                        for it in &entries {
+                            html.push_str(&format!("<li>{}</li>", esc(&to_text(it))));
+                        }
+                        html.push_str("</ul>");
+                        self.put_body(html);
+                    }
+                    "table" => {
+                        let rows = get_items(self, items)?;
+                        let mut html = String::from("<table>");
+                        for (ri, row) in rows.iter().enumerate() {
+                            let cells: Vec<Value> = match row {
+                                Value::List(l) => l.borrow().clone(),
+                                other => vec![other.clone()],
+                            };
+                            html.push_str("<tr>");
+                            for cell in &cells {
+                                if ri == 0 {
+                                    html.push_str(&format!("<th>{}</th>", esc(&to_text(cell))));
+                                } else {
+                                    html.push_str(&format!("<td>{}</td>", esc(&to_text(cell))));
+                                }
+                            }
+                            html.push_str("</tr>");
+                        }
+                        html.push_str("</table>");
+                        self.put_body(html);
+                    }
+                    "textbox" | "password" | "textarea" => {
+                        let name = key.clone().unwrap_or_default();
+                        let label = get(self, label)?;
+                        let field_type = if what == "password" { "password" } else { "text" };
+                        let control = if what == "textarea" {
+                            format!("<textarea id=\"f-{0}\" name=\"{0}\"></textarea>", esc(&name))
+                        } else {
+                            format!(
+                                "<input type=\"{1}\" id=\"f-{0}\" name=\"{0}\">",
+                                esc(&name),
+                                field_type
+                            )
+                        };
+                        let html = if label.is_empty() {
+                            format!("<div class=\"field\">{}</div>", control)
+                        } else {
+                            format!(
+                                "<div class=\"field\"><label for=\"f-{0}\">{1}</label>{2}</div>",
+                                esc(&name),
+                                esc(&label),
+                                control
+                            )
+                        };
+                        self.put_body(html);
+                    }
+                    "dropdown" => {
+                        let name = key.clone().unwrap_or_default();
+                        let entries = get_items(self, items)?;
+                        let mut html = format!("<select id=\"f-{0}\" name=\"{0}\">", esc(&name));
+                        for it in &entries {
+                            html.push_str(&format!(
+                                "<option>{}</option>",
+                                esc(&to_text(it))
+                            ));
+                        }
+                        html.push_str("</select>");
+                        self.put_body(format!("<div class=\"field\">{}</div>", html));
+                    }
+                    "checkbox" => {
+                        let name = key.clone().unwrap_or_default();
+                        let label = get(self, label)?;
+                        self.put_body(format!(
+                            "<div class=\"field check\"><input type=\"checkbox\" id=\"f-{0}\" name=\"{0}\" value=\"1\"><label for=\"f-{0}\">{1}</label></div>",
+                            esc(&name),
+                            esc(&label)
+                        ));
+                    }
+                    "submit" => {
+                        let label = get(self, label)?;
+                        let text = if label.is_empty() { "Go".to_string() } else { label };
+                        self.put_body(format!(
+                            "<div class=\"field\"><button type=\"submit\">{}</button></div>",
+                            esc(&text)
+                        ));
+                    }
+                    other => {
+                        return Err(SeplError::runtime(format!(
+                            "SEPL cannot put a '{}' on the page",
+                            other
+                        ))
+                        .at_err(*line))
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::StartForm { line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("page statements need the web runtime")
+                        .at_err(*line));
+                }
+                let action = self
+                    .request
+                    .as_ref()
+                    .map(|r| r.path.clone())
+                    .unwrap_or_default();
+                {
+                    let p = self.page.as_mut().unwrap();
+                    p.form_open = true;
+                    p.body
+                        .push_str(&format!("<form method=\"post\" action=\"{}\">\n", crate::web::html_escape(&action)));
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::EndForm { .. } => {
+                if let Some(p) = self.page.as_mut() {
+                    if p.form_open {
+                        p.body.push_str("</form>\n");
+                        p.form_open = false;
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::GoTo { url, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("'go to' needs the web runtime")
+                        .at_err(*line));
+                }
+                let u = self.eval(url, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.redirect = Some(to_text(&u));
+                    p.done = true;
+                }
+                Ok(Flow::Stop)
+            }
+            Stmt::SetSession { key, value, line } => {
+                if self.page.is_none() {
+                    return Err(SeplError::runtime("the session needs the web runtime")
+                        .at_err(*line));
+                }
+                let k = self.eval(key, env.clone()).at_err(*line)?;
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                sessions::session_set(
+                    &mut self.session_id,
+                    self.request.as_ref(),
+                    &mut self.session_changed,
+                    &to_text(&k),
+                    &to_text(&v),
+                );
+                Ok(Flow::Normal)
+            }
             Stmt::Gui { what, line, .. } => Err(SeplError::runtime(format!(
-                "'{}' needs a screen; the console runtime cannot show a GUI",
+                "'{}' needs a screen; this runtime cannot show a desktop GUI",
                 gui_what(what)
             ))
             .with_correction("Run this program with the desktop or web runtime")

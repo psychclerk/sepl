@@ -1342,9 +1342,9 @@ What this means:
 
 ### The console runtime in Rust (`rust/`)
 
-`rust/` holds a standalone, console-only SEPL interpreter written in
-Rust. It needs no Python, no wx and no browser: it is one native binary
-for scripts, automation and systems work.
+`rust/` holds a standalone SEPL interpreter written in Rust. It needs no
+Python, no wx and no browser: it is one native binary for scripts,
+automation, systems work and serving websites (see the next section).
 
 Build it (any machine with [Rust](https://rustup.rs)):
 
@@ -1359,6 +1359,8 @@ The binary lands at `rust/target/release/sepl` (or
 ```
 sepl examples/test.se
 sepl --version
+sepl --http 8080 pages          # serve a folder of SEPL pages
+sepl --fcgi 9000 pages          # FastCGI for nginx/Apache
 ```
 
 What it runs — the whole console language, verified by the full test
@@ -1390,6 +1392,97 @@ files are not byte-compatible with sepl.py's .db files.
 
 It is also fast: the test suite runs in ~30 ms, about ten times faster
 than sepl.py.
+
+### Websites with SEPL pages (`rust/` FastCGI)
+
+The Rust runtime can serve whole websites from `.se` pages — you write
+only SEPL, never HTML, CSS or JavaScript. Each `.se` file in the pages
+folder is one page; the runtime renders the complete HTML (including a
+built-in stylesheet) for every statement you put on the page.
+
+Try it without any web server:
+
+```
+sepl --http 8080 rust/pages     # then open http://localhost:8080/
+```
+
+For real hosting, run it as a FastCGI responder and point nginx, Apache
+or Caddy at it — the PHP-style deployment:
+
+```
+sepl --fcgi 9000 /var/www/mysite
+```
+
+nginx, for example:
+
+```
+location ~ \.se$ {
+    fastcgi_pass 127.0.0.1:9000;
+    include fastcgi_params;
+}
+location / {
+    rewrite ^ /index.se last;
+}
+```
+
+Apache 2.4+ (mod_proxy_fcgi — enable `proxy` and `proxy_fcgi`):
+
+```
+ProxyPassMatch ^/(.*\.se)$ fcgi://127.0.0.1:9000/var/www/mysite/$1
+```
+
+Routing: `/` serves `index.se`, `/about.se` serves `about.se`, a
+request for a folder uses its `index.se`, and requests cannot escape
+the pages folder. Pages that fail render a plain error page (HTTP 500)
+showing the line number.
+
+The page language — the same SEPL you already know, plus these
+statements and reads:
+
+```sepl
+# what the page shows
+set the page title to "My site"
+put a heading saying "Hello" with level 1        # level 1 to 6
+put a paragraph saying "Plain text on the page."
+put "Any expression here: " + 40 + 2              # a paragraph
+put a link to "/other.se" saying "Go there"
+put an image with source "/logo.png" saying "The logo"
+put a list with ["one", "two", "three"]
+put a table with [["Name", "Age"], ["Anika", 10]]  # first row = headings
+
+# forms — the form posts back to the same page by default
+start a form
+put a text box called "name" saying "Your name"
+put a password box called "pass" saying "Password"
+put a text area called "msg" saying "Message"
+put a dropdown called "colour" with ["red", "green", "blue"]
+put a checkbox called "agree" saying "I agree"
+put a submit button saying "Send"
+end the form
+
+# reading the request
+who = the posted value "name"        # from a form POST
+what = the query value "q"           # from ?q=... in the address
+here = the request path              # e.g. "/guestbook.se"
+how = the request method             # "GET" or "POST"
+
+# sessions — remember each visitor; the cookie is handled for you
+set the session "user" to who
+user = the session "user"
+
+# go to another page instead of showing this one (a redirect)
+go to "/thanks.se"
+```
+
+`say` inside a page simply puts a paragraph on it, and `go to` stops the
+page and sends the browser to the other address. Sessions keep working
+across page loads; the first `set the session` hands the browser a
+cookie automatically.
+
+`rust/pages/` holds working examples: `index.se` (a menu page),
+`form.se` (a form that reads back what you posted), `counter.se`
+(a session counter with a redirect) and `guestbook.se` (entries saved
+in a database file next to the page).
 
 ## 17. The programs in this repository
 

@@ -60,6 +60,21 @@ pub enum Expr {
     FindAll { table: String, db: String, where_: Option<(String, String, Box<Expr>)>, line: usize },
     QueryDb { db: String, sql: Box<Expr>, params: Box<Expr>, line: usize },
     AskDialog { kind: AskKind, prompt: Option<Box<Expr>>, choices: Option<Vec<Expr>>, line: usize },
+    RequestValue { source: RequestSource, key: Option<Box<Expr>>, line: usize },
+    RequestInfo { which: RequestInfo, line: usize },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RequestSource {
+    Query,
+    Posted,
+    Session,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RequestInfo {
+    Path,
+    Method,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,6 +136,12 @@ pub enum Stmt {
     Gui { what: String, detail: Vec<String>, line: usize },
     RunEventLoop { window: Option<String>, line: usize },
     CopyToClipboard { value: Expr, line: usize },
+    PageTitle { value: Expr, line: usize },
+    PutPage { what: String, value: Option<Expr>, key: Option<String>, label: Option<Expr>, items: Option<Expr>, line: usize },
+    StartForm { line: usize },
+    EndForm { line: usize },
+    GoTo { url: Expr, line: usize },
+    SetSession { key: Expr, value: Expr, line: usize },
     Exit { code: Option<Expr>, line: usize },
     Wait { seconds: Expr, line: usize },
 }

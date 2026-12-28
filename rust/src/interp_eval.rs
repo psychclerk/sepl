@@ -2,6 +2,7 @@
 //! database for the SEPL console runtime.
 
 use crate::ast::*;
+use crate::ast::RequestInfo;
 use crate::builtins;
 use crate::interp::{compare_values, Database, Env, Interp, SeplError, Table};
 use crate::value::{truthy, to_text, type_name, values_eq, Dict, ObjInstance, SeplModule, Value};
@@ -361,6 +362,23 @@ impl Interp {
                 self.query_result = rows.clone();
                 Interp::env_set_pub(&self.globals, "queryResult", rows);
                 Ok(Value::Nothing)
+            }
+            Expr::RequestValue { source, key, line } => {
+                let v = match key {
+                    Some(k) => self.eval(k, env.clone()).at_err(*line)?,
+                    None => Value::Nothing,
+                };
+                Ok(self.req_lookup(source, &to_text(&v)))
+            }
+            Expr::RequestInfo { which, line: _ } => {
+                let text = match self.request.as_ref() {
+                    Some(r) => match which {
+                        RequestInfo::Path => r.path.clone(),
+                        RequestInfo::Method => r.method.clone(),
+                    },
+                    None => String::new(),
+                };
+                Ok(Value::Text(text))
             }
             Expr::AskDialog { kind, prompt, choices: _, line } => {
                 let prompt_text = match prompt {
@@ -862,7 +880,54 @@ impl Interp {
         if self.databases.contains_key(path) {
             return Ok(());
         }
-        let tables = HashMap::new();
+        let mut tables: HashMap<String, Table> = HashMap::new();
+        let real_path = if PathBuf::from(path).is_relative() {
+            self.base_dir.join(path)
+        } else {
+            PathBuf::from(path)
+        };
+        if let Ok(text) = std::fs::read_to_string(&real_path) {
+            let mut cur: Option<String> = None;
+            for line in text.lines() {
+                if let Some(tname) = line.strip_prefix("TABLE ") {
+                    cur = Some(tname.to_string());
+                    tables.insert(tname.to_string(), Table {
+                        columns: Vec::new(),
+                        rows: Vec::new(),
+                    });
+                } else if let Some(cols) = line.strip_prefix("COLUMNS ") {
+                    if let Some(tname) = &cur {
+                        if let Some(t) = tables.get_mut(tname) {
+                            for spec in cols.split(',') {
+                                let parts: Vec<&str> = spec.split(':').collect();
+                                if parts.len() >= 2 {
+                                    t.columns.push((
+                                        parts[0].to_string(),
+                                        parts[1].to_string(),
+                                        parts.get(2).map(|p| *p == "1").unwrap_or(false),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(row) = line.strip_prefix("ROW ") {
+                    if let Some(tname) = &cur {
+                        let col_names: Vec<String> = tables
+                            .get(tname)
+                            .map(|t| t.columns.iter().map(|(n, _, _)| n.clone()).collect())
+                            .unwrap_or_default();
+                        let cells: Vec<&str> = row.split('\u{1}').collect();
+                        if let Some(t) = tables.get_mut(tname) {
+                            let mut r = BTreeMap::new();
+                            for (i, cn) in col_names.iter().enumerate() {
+                                r.insert(cn.clone(), cells.get(i).map(|c| db_decode(c)).unwrap_or(Value::Nothing));
+                            }
+                            t.rows.push(r);
+                        }
+                    }
+                }
+            }
+        }
         let db = Rc::new(RefCell::new(Database {
             path: PathBuf::from(path),
             tables,
@@ -875,6 +940,11 @@ impl Interp {
 
     pub(crate) fn save_db(&self, db: &Rc<RefCell<Database>>) -> Result<(), SeplError> {
         let b = db.borrow();
+        let real_path = if b.path.is_relative() {
+            self.base_dir.join(&b.path)
+        } else {
+            b.path.clone()
+        };
         let mut out = String::from("SEPLDB1\n");
         for (tname, table) in &b.tables {
             out.push_str(&format!("TABLE {}\n", tname));
@@ -897,8 +967,8 @@ impl Interp {
                 out.push_str(&format!("ROW {}\n", cells.join("\u{1}")));
             }
         }
-        std::fs::write(&b.path, out)
-            .map_err(|_| SeplError::runtime(format!("Cannot save the database file '{}'", b.path.display())))
+        std::fs::write(&real_path, out)
+            .map_err(|_| SeplError::runtime(format!("Cannot save the database file '{}'", real_path.display())))
     }
 
     pub fn db_create_table(
@@ -908,19 +978,43 @@ impl Interp {
         columns: &[(String, String, bool)],
     ) -> Result<(), SeplError> {
         let dbc = self.get_db(db)?;
-        let mut t = Table { columns: Vec::new(), rows: Vec::new() };
-        for (n, ty, pk) in columns {
-            t.columns.push((n.clone(), ty.clone(), *pk));
+        let mut b = dbc.borrow_mut();
+        let cols: Vec<(String, String, bool)> = columns
+            .iter()
+            .map(|(n, ty, pk)| (n.clone(), ty.clone(), *pk))
+            .collect();
+        match b.tables.get_mut(table) {
+            Some(existing) => {
+                if existing.columns.is_empty() {
+                    existing.columns = cols;
+                }
+            }
+            None => {
+                b.tables.insert(
+                    table.to_string(),
+                    Table { columns: cols, rows: Vec::new() },
+                );
+            }
         }
-        dbc.borrow_mut().tables.insert(table.to_string(), t);
+        drop(b);
         self.save_db(&dbc)
     }
 
     pub fn get_db(&mut self, db: &str) -> Result<Rc<RefCell<Database>>, SeplError> {
-        if let Some(d) = self.databases.get(db) {
-            return Ok(d.clone());
+        if self.databases.contains_key(db) {
+            return Ok(self.databases.get(db).unwrap().clone());
         }
-        self.load_db(db)?;
+        let resolved = match Self::env_get(&self.globals, db) {
+            Some(Value::Text(t)) if t.starts_with("<database ") && t.ends_with('>') => {
+                t["<database ".len()..t.len() - 1].to_string()
+            }
+            _ => db.to_string(),
+        };
+        if !self.databases.contains_key(&resolved) {
+            self.load_db(&resolved)?;
+        }
+        let d = self.databases.get(&resolved).unwrap().clone();
+        self.databases.insert(db.to_string(), d);
         Ok(self.databases.get(db).unwrap().clone())
     }
 
@@ -1195,6 +1289,29 @@ fn db_encode(v: &Value) -> String {
         Value::Nothing => "~".into(),
         other => format!("t:{}", to_text(other)),
     }
+}
+
+fn db_decode(s: &str) -> Value {
+    if s == "~" {
+        return Value::Nothing;
+    }
+    if let Some(rest) = s.strip_prefix("t:") {
+        return Value::Text(rest.to_string());
+    }
+    if let Some(rest) = s.strip_prefix("i:") {
+        if let Ok(i) = rest.parse::<i128>() {
+            return Value::Int(i);
+        }
+    }
+    if let Some(rest) = s.strip_prefix("f:") {
+        if let Ok(f) = rest.parse::<f64>() {
+            return Value::Float(f);
+        }
+    }
+    if let Some(rest) = s.strip_prefix("b:") {
+        return Value::Bool(rest == "true");
+    }
+    Value::Text(s.to_string())
 }
 
 fn ask_console(kind: &AskKind, prompt: &str) -> Result<Value, SeplError> {
