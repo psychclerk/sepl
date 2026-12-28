@@ -161,6 +161,8 @@ pub enum Stmt {
     RenewSession { line: usize },
     IncludePage { file: Expr, line: usize },
     PutPageContent { line: usize },
+    StartSidebar { line: usize },
+    EndSidebar { line: usize },
     SetHeader { name: Expr, value: Expr, line: usize },
     SetLayout { value: Expr, line: usize },
     ResponseType { value: Expr, line: usize },

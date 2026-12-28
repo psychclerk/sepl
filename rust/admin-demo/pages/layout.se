@@ -1,0 +1,16 @@
+# layout.se — the admin app shell.
+# Every page of the app renders inside this frame: the blue app bar
+# with the clinic's name and the signed-in user, the dark sidebar with
+# its menu, then the page itself.
+
+put an app bar saying "MediBED"
+put the user chip saying the session "user"
+
+start the sidebar
+put a text box called "search" saying ""
+put a link to "/index.se" saying "Dashboard"
+put a link to "/doctors.se" saying "Doctors"
+put a link to "/patients.se" saying "Patients"
+end the sidebar
+
+put the page content

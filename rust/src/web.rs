@@ -625,6 +625,54 @@ code, pre { background: var(--accent-soft); border-radius: 5px; font-size: 0.93e
 code { padding: 0.1rem 0.35rem; }
 pre { padding: 0.85rem; overflow-x: auto; line-height: 1.5; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 1.8rem 0; }
+
+/* ---- the app shell: top bar, sidebar, dashboard ---- */
+.appbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.55rem 1.4rem; color: #fff;
+  background: linear-gradient(135deg, #1565d8, #0a3f91);
+  box-shadow: var(--shadow);
+}
+.appbar .brand { font-weight: 700; font-size: 1.15rem; letter-spacing: 0.02em; }
+.chip {
+  background: rgba(255, 255, 255, 0.16); border-radius: 999px;
+  padding: 0.25rem 0.9rem; font-size: 0.9rem; font-weight: 500;
+}
+.shell { display: flex; align-items: flex-start; min-height: calc(100vh - 3.1rem); }
+.sidebar {
+  width: 220px; flex: 0 0 220px; background: #1b2431; color: #cfd8e3;
+  padding: 1.1rem 0.8rem; min-height: calc(100vh - 3.1rem);
+}
+.sidebar a {
+  display: block; color: #cfd8e3; padding: 0.5rem 0.85rem; margin: 0.15rem 0;
+  border-radius: 8px; font-weight: 500;
+}
+.sidebar a:hover { background: rgba(255, 255, 255, 0.07); text-decoration: none; }
+.sidebar a.active { background: var(--accent); color: #fff; }
+.sidebar input {
+  width: 100%; max-width: none; margin-bottom: 0.9rem; background: #232e3d;
+  border-color: #2f3b4c; color: #e7ecf3;
+}
+.shell main { flex: 1 1 auto; max-width: none; margin: 0; padding: 1.6rem 2.2rem 4rem; }
+.subtitle { color: var(--muted); margin-top: -0.3rem; font-size: 1.02rem; }
+.crumbs { color: var(--muted); font-size: 0.88rem; margin: 0.2rem 0 1rem; }
+.crumbs .sep { margin: 0 0.45rem; }
+.stat {
+  display: inline-block; vertical-align: top; width: calc(50% - 0.55rem);
+  margin: 0 0.5rem 0.9rem 0; border-radius: 12px; padding: 1.05rem 1.2rem;
+  color: #fff; box-shadow: var(--shadow);
+}
+.stat-num { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+.stat-label { font-size: 0.92rem; opacity: 0.92; }
+.stat-c0 { background: linear-gradient(135deg, #1e88e5, #1565d8); }
+.stat-c1 { background: linear-gradient(135deg, #2e9e5b, #1d7a43); }
+.stat-c2 { background: linear-gradient(135deg, #f2994a, #d97b1f); }
+.stat-c3 { background: linear-gradient(135deg, #e05252, #c53030); }
+@media (max-width: 720px) {
+  .stat { width: 100%; margin-right: 0; }
+  .shell { flex-direction: column; }
+  .sidebar { width: 100%; flex: none; min-height: 0; }
+}
 "#;
 
 /// Build an error response; uses the site's own error.se page if it has one.
@@ -650,6 +698,11 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
                     extra_headers: Vec::new(),
                     file_out: None,
                     layout: None,
+                    appbar: String::new(),
+                    userchip: String::new(),
+                    sidebar: String::new(),
+                    in_sidebar: false,
+                    stat_index: 0,
                 });
                 return Response {
                     status: page.status.unwrap_or(status),
@@ -767,6 +820,11 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
         extra_headers: Vec::new(),
         file_out: None,
         layout: None,
+        appbar: String::new(),
+        userchip: String::new(),
+        sidebar: String::new(),
+        in_sidebar: false,
+        stat_index: 0,
     });
     if let Err(e) = result {
         let msg = format!(
@@ -818,6 +876,9 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
     };
     let mut layout_status = page.status;
     let mut layout_headers = page.extra_headers;
+    let mut appbar = page.appbar.clone();
+    let mut userchip = page.userchip.clone();
+    let mut sidebar = page.sidebar.clone();
     if let Some(layout_name) = &page.layout {
         let layout_path = docroot.join(crate::web::safe_relative(layout_name));
         if layout_path.is_file() && layout_path.starts_with(docroot) {
@@ -841,19 +902,51 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
                         if !lp.extra_headers.is_empty() {
                             layout_headers = lp.extra_headers;
                         }
+                        // the shell (app bar, sidebar) lives in the layout
+                        if !lp.appbar.is_empty() {
+                            appbar = lp.appbar;
+                        }
+                        if !lp.userchip.is_empty() {
+                            userchip = lp.userchip;
+                        }
+                        if !lp.sidebar.is_empty() {
+                            sidebar = lp.sidebar;
+                        }
                     }
                 }
             }
         }
     }
     let cookie = cookie_header(&req, interp.session_id.as_deref());
+    let content = if appbar.is_empty() && sidebar.is_empty() {
+        format!("<main>\n{}\n</main>", body)
+    } else {
+        let chip = if userchip.is_empty() {
+            String::new()
+        } else {
+            format!("<span class=\"chip\">{}</span>", html_escape(&userchip))
+        };
+        let side = if sidebar.is_empty() {
+            String::new()
+        } else {
+            format!("<aside class=\"sidebar\">\n{}\n</aside>", sidebar)
+        };
+        format!(
+            "<div class=\"appbar\"><span class=\"brand\">{}</span>{}</div>\n\
+             <div class=\"shell\">{}<main>\n{}\n</main></div>",
+            html_escape(&appbar),
+            chip,
+            side,
+            body
+        )
+    };
     let html = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n<main>\n{}\n</main>\n</body>\n</html>\n",
+         <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
         html_escape(&title),
         DEFAULT_CSS,
-        body
+        content
     );
     let mut headers = vec![
         ("X-Content-Type-Options".to_string(), "nosniff".to_string()),

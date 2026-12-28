@@ -90,6 +90,11 @@ pub struct PageState {
     pub extra_headers: Vec<(String, String)>,
     pub file_out: Option<(Vec<u8>, String)>,
     pub layout: Option<String>,
+    pub appbar: String,
+    pub userchip: String,
+    pub sidebar: String,
+    pub in_sidebar: bool,
+    pub stat_index: usize,
 }
 
 #[derive(Clone)]
@@ -170,14 +175,24 @@ impl Interp {
             extra_headers: Vec::new(),
             file_out: None,
             layout: None,
+            appbar: String::new(),
+            userchip: String::new(),
+            sidebar: String::new(),
+            in_sidebar: false,
+            stat_index: 0,
         });
         self.request = Some(req);
     }
 
     fn put_body(&mut self, html: String) {
         if let Some(p) = self.page.as_mut() {
-            p.body.push_str(&html);
-            p.body.push('\n');
+            if p.in_sidebar {
+                p.sidebar.push_str(&html);
+                p.sidebar.push('\n');
+            } else {
+                p.body.push_str(&html);
+                p.body.push('\n');
+            }
         }
     }
 
@@ -963,9 +978,22 @@ impl Interp {
                         let url = get(self, value)?;
                         let label = get(self, label)?;
                         let text = if label.is_empty() { url.clone() } else { label };
+                        let here = self
+                            .request
+                            .as_ref()
+                            .map(|r| r.path.clone())
+                            .unwrap_or_default();
+                        let active = self
+                            .page
+                            .as_ref()
+                            .map(|p| p.in_sidebar)
+                            .unwrap_or(false)
+                            && url == here;
+                        let class = if active { " class=\"active\"" } else { "" };
                         self.put_body(format!(
-                            "<a href=\"{}\">{}</a>",
+                            "<a href=\"{}\"{}>{}</a>",
                             esc(&url),
+                            class,
                             esc(&text)
                         ));
                     }
@@ -1091,6 +1119,51 @@ impl Interp {
                     }
                     "emptyline" => {
                         self.put_body("<br>".to_string());
+                    }
+                    "appbar" => {
+                        let text = get(self, value)?;
+                        if let Some(p) = self.page.as_mut() {
+                            p.appbar = text;
+                        }
+                    }
+                    "userchip" => {
+                        let text = get(self, value)?;
+                        if let Some(p) = self.page.as_mut() {
+                            p.userchip = text;
+                        }
+                    }
+                    "subtitle" => {
+                        let text = get(self, value)?;
+                        self.put_body(format!("<p class=\"subtitle\">{}</p>", esc(&text)));
+                    }
+                    "stat" => {
+                        let num = get(self, value)?;
+                        let label = get(self, label)?;
+                        let idx = self
+                            .page
+                            .as_ref()
+                            .map(|p| p.stat_index)
+                            .unwrap_or(0);
+                        if let Some(p) = self.page.as_mut() {
+                            p.stat_index += 1;
+                        }
+                        self.put_body(format!(
+                            "<div class=\"stat stat-c{}\"><div class=\"stat-num\">{}</div><div class=\"stat-label\">{}</div></div>",
+                            idx % 4,
+                            esc(&num),
+                            esc(&label)
+                        ));
+                    }
+                    "breadcrumb" => {
+                        let entries = get_items(self, items)?;
+                        let parts: Vec<String> = entries
+                            .iter()
+                            .map(|e| format!("<span>{}</span>", esc(&to_text(e))))
+                            .collect();
+                        self.put_body(format!(
+                            "<div class=\"crumbs\">{}</div>",
+                            parts.join("<span class=\"sep\">›</span>")
+                        ));
                     }
                     "notice" | "warning" | "errorbox" => {
                         let text = get(self, value)?;
@@ -1237,6 +1310,18 @@ impl Interp {
                     req.as_ref(),
                     &mut self.session_changed,
                 );
+                Ok(Flow::Normal)
+            }
+            Stmt::StartSidebar { line: _ } => {
+                if let Some(p) = self.page.as_mut() {
+                    p.in_sidebar = true;
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::EndSidebar { line: _ } => {
+                if let Some(p) = self.page.as_mut() {
+                    p.in_sidebar = false;
+                }
                 Ok(Flow::Normal)
             }
             Stmt::PutPageContent { line: _ } => {

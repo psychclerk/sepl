@@ -1,0 +1,10 @@
+# error.se — shown when a page of the app fails.
+
+set the page title to "Something went wrong"
+set the layout to "layout.se"
+
+put a heading saying "Something went wrong" with level 1
+put an error saying the error message
+if the error line != "0":
+    put a paragraph saying "The problem is on line " + the error line + " of the page."
+put a link to "/index.se" saying "Back to the dashboard"
