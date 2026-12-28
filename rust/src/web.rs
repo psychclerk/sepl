@@ -865,36 +865,195 @@ a.btn-link:hover { text-decoration: none; filter: brightness(1.05); }
 }
 "#;
 
-/// Assemble a full page. The default theme is 7.css (a Windows 7 window
-/// around the content); "set the theme to \"plain\"" keeps the built-in
-/// minimal stylesheet instead.
+/// Compatibility layer loaded with Bootstrap (the default theme):
+/// SEPL's own components restyled on top of Bootstrap's Reboot.
+pub const BOOTSTRAP_CSS: &str = r#"
+body { background: #f6f7f9; }
+main { max-width: 46rem; margin: 2.2rem auto 4rem; padding: 0 1.25rem; }
+h1, h2, h3 { font-weight: 600; }
+h1 { font-size: 1.85rem; letter-spacing: -0.015em; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+main > a:first-child, main > p:first-child > a { border-radius: 50rem; }
+main > a {
+  display: inline-block; padding: 0.35rem 1rem; margin: 0 0.35rem 0.55rem 0;
+  background: #fff; border: 1px solid #ced4da; border-radius: 50rem;
+  font-weight: 500; font-size: 0.92rem; color: #212529;
+}
+main > a:hover { border-color: #0d6efd; color: #0d6efd; text-decoration: none; }
+main > a:first-child { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+table {
+  width: 100%; margin: 1rem 0; background: #fff; border: 1px solid #dee2e6;
+  border-radius: 0.4rem; border-collapse: separate; border-spacing: 0;
+  font-size: 0.95rem; overflow: hidden;
+}
+th, td { padding: 0.55rem 0.9rem; text-align: left; }
+th { font-weight: 600; font-size: 0.8rem; text-transform: uppercase;
+     letter-spacing: 0.05em; color: #6c757d; border-bottom: 2px solid #dee2e6; }
+tr + tr td { border-top: 1px solid #dee2e6; }
+form {
+  background: #fff; border: 1px solid #dee2e6; border-radius: 0.5rem;
+  padding: 1.15rem 1.3rem; margin: 1.1rem 0;
+}
+.field { margin: 0.85rem 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.field.check { flex-direction: row; align-items: center; gap: 0.55rem; }
+.field.check input { width: auto; }
+label { font-weight: 500; font-size: 0.92rem; }
+input, textarea, select {
+  font: inherit; padding: 0.45rem 0.7rem; border: 1px solid #ced4da;
+  border-radius: 0.4rem; background: #fff; color: #212529;
+  width: 100%; max-width: 26rem;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none; border-color: #86b7fe;
+  box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+}
+button {
+  font: inherit; font-weight: 500; padding: 0.45rem 1.2rem; border: 1px solid #0d6efd;
+  border-radius: 0.4rem; background: #0d6efd; color: #fff; cursor: pointer;
+  width: auto; transition: background 0.15s;
+}
+button:hover { background: #0b5ed7; border-color: #0a58ca; }
+.notice, .warning, .error {
+  border-radius: 0.4rem; padding: 0.75rem 1rem; margin: 0.9rem 0; font-weight: 500;
+}
+.notice { background: #d1e7dd; border: 1px solid #a3cfbb; color: #0a3622; }
+.warning { background: #fff3cd; border: 1px solid #ffe69c; color: #664d03; }
+.error { background: #f8d7da; border: 1px solid #f1aeb5; color: #842029; }
+.subtitle { color: #6c757d; margin-top: -0.2rem; font-size: 1rem; }
+.crumbs { color: #6c757d; font-size: 0.86rem; margin: 0.2rem 0 1.1rem; }
+.crumbs .sep { margin: 0 0.45rem; }
+.appbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.65rem 1.3rem; background: #0d6efd;
+}
+.appbar .brand { font-weight: 600; font-size: 1.05rem; color: #fff; }
+.chip {
+  border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 50rem;
+  padding: 0.2rem 0.85rem; font-size: 0.88rem; font-weight: 500; color: #fff;
+}
+.shell { display: flex; align-items: stretch; }
+.sidebar {
+  width: 220px; flex: 0 0 220px; background: #fff; padding: 1.1rem 0.8rem;
+  border-right: 1px solid #dee2e6;
+}
+.sidebar a {
+  display: block; color: #495057; padding: 0.45rem 0.85rem; margin: 0.1rem 0;
+  border-radius: 0.4rem; font-weight: 500; font-size: 0.95rem;
+}
+.sidebar a:hover { color: #0d6efd; background: #f1f7ff; text-decoration: none; }
+.sidebar a.active { background: #0d6efd; color: #fff; font-weight: 600; }
+.sidebar input { max-width: none; margin-bottom: 0.8rem; }
+.shell main { flex: 1 1 auto; max-width: none; margin: 0; padding: 1.7rem 2.1rem 3.5rem; }
+.stat {
+  display: inline-block; vertical-align: top; width: calc(25% - 0.85rem);
+  margin: 0 0.5rem 0.8rem 0; border-radius: 0.5rem; padding: 1rem 1.1rem;
+  background: #fff; border: 1px solid #dee2e6;
+}
+.stat-num { font-size: 1.9rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.stat-label { font-size: 0.86rem; color: #6c757d; }
+.stat-c0 .stat-num { color: #0d6efd; }
+.stat-c1 .stat-num { color: #198754; }
+.stat-c2 .stat-num { color: #ffc107; }
+.stat-c3 .stat-num { color: #dc3545; }
+.card {
+  background: #fff; border: 1px solid #dee2e6; border-radius: 0.5rem;
+  padding: 1.1rem 1.3rem; margin: 0 0 1.2rem;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.card h3 { margin: 0 0 0.8rem; font-size: 1rem; }
+.badge {
+  display: inline-block; padding: 0.14rem 0.6rem; border-radius: 50rem;
+  font-size: 0.78rem; font-weight: 600; vertical-align: middle;
+  background: #e9ecef; color: #495057; margin: 0 0.15rem;
+}
+.badge.green { background: #d1e7dd; color: #0a3622; }
+.badge.red { background: #f8d7da; color: #842029; }
+.badge.amber { background: #fff3cd; color: #664d03; }
+.badge.blue { background: #cfe2ff; color: #084298; }
+.progress { background: #e9ecef; border-radius: 50rem; height: 8px; overflow: hidden; margin: 0.35rem 0 0.9rem; }
+.progress-fill { background: #0d6efd; height: 100%; border-radius: 50rem; }
+.progress-label { font-size: 0.86rem; color: #6c757d; }
+.bars { display: flex; align-items: flex-end; gap: 1.1rem; height: 170px; padding: 0.6rem 0.2rem 0; }
+.bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 2.4rem; flex: 0 1 auto; }
+.bar { width: 2rem; background: #0d6efd; border-radius: 0.25rem 0.25rem 0 0; min-height: 2px; }
+.bar-val { font-size: 0.76rem; color: #6c757d; margin-bottom: 0.3rem; }
+.bar-name { font-size: 0.78rem; color: #6c757d; margin-top: 0.4rem; max-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-state {
+  border: 1px dashed #ced4da; border-radius: 0.5rem; padding: 2.4rem 1rem;
+  text-align: center; color: #6c757d; margin: 0.6rem 0 1.2rem; font-size: 0.95rem;
+}
+.empty-icon { font-size: 1.6rem; margin-bottom: 0.3rem; opacity: 0.5; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.1rem; height: 2.1rem; border-radius: 50%; font-size: 0.78rem;
+  font-weight: 600; color: #fff; background: #0d6efd;
+  vertical-align: middle; margin: 0 0.2rem;
+}
+.pager { margin: 1.15rem 0; }
+.pager .pg {
+  display: inline-block; min-width: 2rem; text-align: center; padding: 0.28rem 0.55rem;
+  margin: 0 0.14rem; border-radius: 0.4rem; border: 1px solid #dee2e6;
+  color: #0d6efd; text-decoration: none; font-size: 0.9rem; background: #fff;
+}
+.pager .pg:hover { border-color: #0d6efd; text-decoration: none; }
+.pager .pg.on { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+.pager .pg.gap { border: none; background: transparent; }
+dl.kv { margin: 0.4rem 0 1rem; }
+dl.kv dt { font-size: 0.8rem; color: #6c757d; margin-top: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+dl.kv dd { margin: 0.1rem 0 0; font-size: 0.98rem; }
+button.btn-danger {
+  background: #dc3545; border-color: #dc3545; color: #fff;
+}
+button.btn-danger:hover { background: #bb2d3b; border-color: #b02a37; }
+button.btn-plain {
+  background: #fff; color: #212529; border: 1px solid #ced4da;
+}
+button.btn-plain:hover { background: #f8f9fa; border-color: #ced4da; }
+a.btn-link {
+  display: inline-block; padding: 0.45rem 1.2rem; border-radius: 0.4rem;
+  background: #0d6efd; color: #fff; text-decoration: none; font-weight: 500;
+  border: 1px solid #0d6efd; cursor: pointer; margin: 0.2rem 0;
+}
+a.btn-link:hover { background: #0b5ed7; text-decoration: none; }
+@media (max-width: 900px) {
+  .stat { width: calc(50% - 0.55rem); }
+}
+@media (max-width: 720px) {
+  .stat { width: 100%; margin-right: 0; }
+  .shell { flex-direction: column; }
+  .sidebar { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid #dee2e6; padding: 0.7rem 0.8rem; }
+  .sidebar a { display: inline-block; }
+  .shell main { padding: 1.2rem 1.25rem 3rem; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+}
+"#;
+
+/// Assemble a full page. The default theme is Bootstrap; "set the theme
+/// to \"7\"" renders a Windows 7 window (7.css), and "set the theme to
+/// \"plain\"" keeps the built-in minimal stylesheet instead.
 pub fn wrap_html(title: &str, theme: &str, content: &str) -> String {
-    let plain = matches!(theme, "plain" | "minimal" | "none" | "sepl");
-    if plain {
+    let head_css = |links: &str, css: &str| {
         format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
+             <title>{}</title>\n{}\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
             html_escape(title),
-            DEFAULT_CSS,
+            links,
+            css,
             content
         )
-    } else {
-        format!(
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <title>{}</title>\n\
-             <link rel=\"stylesheet\" href=\"https://unpkg.com/7.css\">\n\
-             <style>{}</style>\n</head>\n<body>\n\
-             <div class=\"window sepl-window\">\n\
-             <div class=\"title-bar\"><div class=\"title-bar-text\">{}</div><div class=\"title-bar-controls\"><button aria-label=\"Minimize\"></button><button aria-label=\"Maximize\"></button><button aria-label=\"Close\"></button></div></div>\n\
-             <div class=\"window-body\">\n{}\n</div>\n</div>\n\
-             </body>\n</html>\n",
-            html_escape(title),
+    };
+    match theme {
+        "plain" | "minimal" | "none" | "sepl" => head_css("", DEFAULT_CSS),
+        "7" | "seven" | "win7" => head_css(
+            "<link rel=\"stylesheet\" href=\"https://unpkg.com/7.css\">",
             SEVEN_CSS,
-            html_escape(title),
-            content
-        )
+        ),
+        _ => head_css(
+            "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css\">",
+            BOOTSTRAP_CSS,
+        ),
     }
 }
 
@@ -935,7 +1094,7 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
                         .unwrap_or_else(|| "text/html; charset=utf-8".into()),
                     body: wrap_html(
                         &page.title,
-                        page.theme.as_deref().unwrap_or("7"),
+                        page.theme.as_deref().unwrap_or("bootstrap"),
                         &format!("<main>\n{}\n</main>", page.body),
                     )
                     .into_bytes(),
@@ -1098,7 +1257,7 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
     } else {
         page.title
     };
-    let mut theme = page.theme.clone().unwrap_or_else(|| "7".into());
+    let mut theme = page.theme.clone().unwrap_or_else(|| "bootstrap".into());
     let mut layout_status = page.status;
     let mut layout_headers = page.extra_headers;
     let mut appbar = page.appbar.clone();
