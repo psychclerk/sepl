@@ -163,5 +163,4 @@ pub enum Stmt {
     SendFile { path: Expr, line: usize },
     SessionLife { seconds: Expr, line: usize },
     Exit { code: Option<Expr>, line: usize },
-    Wait { seconds: Expr, line: usize },
 }
