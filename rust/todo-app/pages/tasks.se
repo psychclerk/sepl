@@ -1,4 +1,4 @@
-# tasks.se — all open tasks, with the add form.
+# tasks.se — all open tasks in a table, with a button per row.
 
 set the page title to "All tasks"
 set the layout to "layout.se"
@@ -6,25 +6,8 @@ put the page "data.se"
 
 openTasks = find all records in tasks in tasksDb where done == false
 
-Note that ---- add a task (the form posts back here) ----
-newTitle = the posted value "title"
-newNotes = the posted value "notes"
-newDue = the posted value "due"
-
-if newTitle != "":
-    set nextId to 1
-    for each t in openTasks:
-        if t.taskId >= nextId:
-            set nextId to t.taskId + 1
-    if newDue == "":
-        set newDue to today()
-    add a new record to tasks in tasksDb with taskId = nextId, title = newTitle, notes = newNotes, due = newDue, done = false
-    set the flash "notice" to "Task added."
-    go to "/tasks.se"
-
-Note that ---- mark a task done from this list (?complete=<id>) ----
+Note that ---- mark a task done (?complete=<id>) ----
 completeId = the query value "complete"
-
 if completeId != "":
     set cid to convert completeId to number
     update tasks in tasksDb:
@@ -32,9 +15,8 @@ if completeId != "":
     set the flash "notice" to "Task done."
     go to "/tasks.se"
 
-Note that ---- delete from this list (?remove=<id>) ----
+Note that ---- delete a task (?remove=<id>) ----
 removeId = the query value "remove"
-
 if removeId != "":
     set rid to convert removeId to number
     delete records from tasks in tasksDb where taskId == rid
@@ -43,26 +25,15 @@ if removeId != "":
 
 put a heading saying "All tasks" with level 1
 put a subtitle saying openTasks.count + " open"
+put a link to "/add.se" saying "Add a task"
 put a breadcrumb with ["Tasks", "All tasks"]
+
+rows = [["Task", "Due", "Actions"]]
+for each t in openTasks:
+    add [{"text": t.title, "href": "/task.se?id=" + t.taskId}, t.due, [{"text": "Open", "href": "/task.se?id=" + t.taskId}, {"text": "Done", "href": "/tasks.se?complete=" + t.taskId}, {"text": "Delete", "href": "/tasks.se?remove=" + t.taskId}]] to rows
+
+put a table with rows
 
 note = the flash "notice"
 if note != "":
     put a notice saying note
-
-put a heading saying "Add a task" with level 2
-start a form
-put a text box called "title" saying "What needs doing?"
-put a text area called "notes" saying "Notes (optional)"
-put a text box called "due" saying "Due date (leave empty for today)"
-put a submit button saying "Add the task"
-end the form
-
-put a heading saying "Open" with level 2
-if openTasks.isEmpty:
-    put a notice saying "All clear — every task is done."
-otherwise:
-    for each t in openTasks:
-        put a paragraph saying "• " + t.title
-        put a link to "/task.se?id=" + t.taskId saying "Open"
-        put a link to "/tasks.se?complete=" + t.taskId saying "Done"
-        put a link to "/tasks.se?remove=" + t.taskId saying "Delete"

@@ -1028,9 +1028,9 @@ impl Interp {
                             html.push_str("<tr>");
                             for cell in &cells {
                                 if ri == 0 {
-                                    html.push_str(&format!("<th>{}</th>", esc(&to_text(cell))));
+                                    html.push_str(&format!("<th>{}</th>", table_cell(cell)));
                                 } else {
-                                    html.push_str(&format!("<td>{}</td>", esc(&to_text(cell))));
+                                    html.push_str(&format!("<td>{}</td>", table_cell(cell)));
                                 }
                             }
                             html.push_str("</tr>");
@@ -1834,5 +1834,54 @@ pub trait AtErr<T> {
 impl<T> AtErr<T> for Result<T, SeplError> {
     fn at_err(self, line: usize) -> Result<T, SeplError> {
         self.map_err(|e| e.at(line))
+    }
+}
+
+/// Render one table cell: a dict with "text"/"href"/"class" becomes a
+/// link (a row button), anything else is escaped plain text.
+fn table_cell(v: &Value) -> String {
+    match v {
+        Value::Dict(d) => {
+            let text = d
+                .borrow()
+                .entries
+                .iter()
+                .find(|(k, _)| matches!(k, Value::Text(t) if t == "text"))
+                .map(|(_, val)| to_text(val))
+                .unwrap_or_default();
+            let href = d
+                .borrow()
+                .entries
+                .iter()
+                .find(|(k, _)| matches!(k, Value::Text(t) if t == "href"))
+                .map(|(_, val)| to_text(val));
+            let class = d
+                .borrow()
+                .entries
+                .iter()
+                .find(|(k, _)| matches!(k, Value::Text(t) if t == "class"))
+                .map(|(_, val)| to_text(val));
+            match (href, class) {
+                (Some(h), Some(cl)) => format!(
+                    "<a class=\"{}\" href=\"{}\">{}</a>",
+                    crate::web::html_escape(&cl),
+                    crate::web::html_escape(&h),
+                    crate::web::html_escape(&text)
+                ),
+                (Some(h), None) => format!(
+                    "<a href=\"{}\">{}</a>",
+                    crate::web::html_escape(&h),
+                    crate::web::html_escape(&text)
+                ),
+                _ => crate::web::html_escape(&text),
+            }
+        }
+        Value::List(items) => items
+            .borrow()
+            .iter()
+            .map(table_cell)
+            .collect::<Vec<_>>()
+            .join(" "),
+        other => crate::web::html_escape(&to_text(other)),
     }
 }
