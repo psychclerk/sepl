@@ -185,6 +185,12 @@ impl Parser {
                         let _ = self.expect_ident()?;
                         return Ok(Stmt::Gui { what: "stopTimer".into(), detail: vec![], line });
                     }
+                    // stop the page / stop this page - stop rendering
+                    if self.match_kw(&["the", "page"]) || self.match_kw(&["this", "page"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::StopLoop(line));
+                    }
                     if self.match_kw(&["repeating"]) {
                         self.advance();
                     }
@@ -252,6 +258,15 @@ impl Parser {
                     "Define the class first with 'define a class called ...:'",
                 )),
                 "query" | "find" | "open" | "convert" | "read" | "value" | "text" => {
+                    // `value = 5` / `text = "x"` name variables, sepl.py style
+                    if matches!(&self.peek(1).tok, Tok::Op(v) if v == "=") {
+                        let value = {
+                            self.advance();
+                            self.advance();
+                            self.parse_expression()?
+                        };
+                        return Ok(Stmt::Assign { name: k.clone(), value, line });
+                    }
                     let e = self.parse_expression()?;
                     Ok(Stmt::CallExprStmt { expr: e, line })
                 }
@@ -405,10 +420,22 @@ impl Parser {
                     }
                     Ok(Stmt::ListInsert { value, target, pos, line })
                 }
-                _ => Err(self.err(
-                    &format!("SEPL cannot read the word '{}'", k),
-                    "Check the spelling of this statement",
-                )),
+                // sepl.py convention: a keyword followed by '=' is a plain
+                // assignment, so `error = 5` names a variable called error
+                _ => {
+                    if matches!(&self.peek(1).tok, Tok::Op(v) if v == "=") {
+                        let value = {
+                            self.advance();
+                            self.advance();
+                            self.parse_expression()?
+                        };
+                        return Ok(Stmt::Assign { name: k.clone(), value, line });
+                    }
+                    Err(self.err(
+                        &format!("SEPL cannot read the word '{}'", k),
+                        "Check the spelling of this statement",
+                    ))
+                }
             },
             Tok::Ident(name) => {
                 let name = name.clone();
@@ -429,6 +456,11 @@ impl Parser {
                 }
                 if lower == "end" {
                     self.advance();
+                    if self.match_kw(&["the", "page"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::StopLoop(line));
+                    }
                     if self.match_kw(&["the", "session"]) {
                         self.advance();
                         self.advance();
@@ -1212,13 +1244,6 @@ impl Parser {
             let target = self.expect_ident()?;
             return Ok(Stmt::ListRemove { value: None, index: Some(idx), target, line });
         }
-        if self.match_kw(&["item"]) {
-            self.advance();
-            let v = self.parse_expression()?;
-            self.consume_kw(&["from"])?;
-            let target = self.expect_ident()?;
-            return Ok(Stmt::ListRemove { value: Some(v), index: None, target, line });
-        }
         if self.match_kw(&["the", "menu", "item"]) {
             for _ in 0..4 {
                 self.advance();
@@ -1235,21 +1260,30 @@ impl Parser {
             let _ = self.expect_ident()?;
             return Ok(Stmt::Gui { what: "removeTab".into(), detail: vec![], line });
         }
-        // a string/number literal first (avoids the "key from dict" read)
-        let v = match self.tok().tok.clone() {
+        // sepl.py conventions: a literal removes that value from a list;
+        // a variable name removes that key from a dictionary
+        let (v, from_dict) = match self.tok().tok.clone() {
             Tok::Str(_) | Tok::Int(_) | Tok::Float(_) => {
                 let t = self.advance();
                 let text = crate::lexer::tok_text(&t);
-                match t.tok {
+                let e = match t.tok {
                     Tok::Str(_) => Expr::Str(text),
                     Tok::Int(i) => Expr::Int(i),
                     _ => Expr::Float(text.parse().unwrap_or(0.0)),
-                }
+                };
+                (e, false)
             }
-            _ => self.parse_expression()?,
+            Tok::Ident(name) => {
+                self.advance();
+                (Expr::Ident(name), true)
+            }
+            _ => (self.parse_expression()?, false),
         };
         self.consume_kw(&["from"])?;
         let target = self.expect_ident()?;
+        if from_dict {
+            return Ok(Stmt::DictRemove { key: v, dict: target, line });
+        }
         Ok(Stmt::ListRemove { value: Some(v), index: None, target, line })
     }
 
@@ -1343,6 +1377,15 @@ impl Parser {
                 let _ = self.parse_expression()?;
             }
             return Ok(Stmt::Gui { what: "setIts".into(), detail: vec![prop], line });
+        }
+        // set <name> to <value> - a plain variable assignment, in words
+        if matches!(&self.tok().tok, Tok::Ident(_))
+            && crate::lexer::word_is(self.peek(1), "to")
+        {
+            let name = self.expect_ident()?;
+            self.advance();
+            let value = self.parse_expression()?;
+            return Ok(Stmt::Assign { name, value, line });
         }
         let name = self.expect_ident()?;
         if self.match_kw(&["layout", "to"]) {
@@ -1620,6 +1663,18 @@ impl Parser {
                     value: None,
                     key,
                     label,
+                    items: None,
+                    line,
+                })
+            }
+            "empty" => {
+                // put an empty line - a visual gap on the page
+                self.consume_kw(&["line"])?;
+                Ok(Stmt::PutPage {
+                    what: "emptyline".into(),
+                    value: None,
+                    key: None,
+                    label: None,
                     items: None,
                     line,
                 })

@@ -57,6 +57,51 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
                     let right = self.parse_additive()?;
                     left = Expr::BinOp(v.clone(), Box::new(left), Box::new(right), op_tok.line);
                 }
+                // natural comparisons: is empty / is not empty /
+                // is bigger than / is smaller than / is at least / is at most
+                Tok::Keyword(k) if k == "is" => {
+                    let line = op_tok.line;
+                    let negated = word_is(self.peek(1), "not");
+                    let skip = if negated { 2 } else { 1 };
+                    let (op, empty): (&str, bool) = if word_is(self.peek(skip), "empty") {
+                        (if negated { "!=" } else { "==" }, true)
+                    } else if word_is(self.peek(skip), "bigger")
+                        || word_is(self.peek(skip), "greater")
+                    {
+                        (">", false)
+                    } else if word_is(self.peek(skip), "smaller")
+                        || word_is(self.peek(skip), "less")
+                    {
+                        ("<", false)
+                    } else if word_is(self.peek(skip), "at")
+                        && word_is(self.peek(skip + 1), "least")
+                    {
+                        (">=", false)
+                    } else if word_is(self.peek(skip), "at")
+                        && word_is(self.peek(skip + 1), "most")
+                    {
+                        ("<=", false)
+                    } else {
+                        break;
+                    };
+                    for _ in 0..skip {
+                        self.advance();
+                    }
+                    if empty {
+                        self.advance();
+                        left = Expr::BinOp(
+                            op.into(),
+                            Box::new(left),
+                            Box::new(Expr::Str(String::new())),
+                            line,
+                        );
+                    } else {
+                        self.advance();
+                        self.advance();
+                        let right = self.parse_additive()?;
+                        left = Expr::BinOp(op.into(), Box::new(left), Box::new(right), line);
+                    }
+                }
                 Tok::Keyword(k) if k == "has" && word_is(self.peek(1), "key") => {
                     self.advance();
                     self.advance();
@@ -100,16 +145,26 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
 
     fn parse_additive(&mut self) -> PResult<Expr> {
         let mut left = self.parse_multiplicative()?;
-        while let Tok::Op(v) = &self.tok().tok {
-            if v == "+" || v == "-" {
-                let op = v.clone();
-                let line = self.line();
+        loop {
+            let mut joined_with = false;
+            let op = match &self.tok().tok {
+                Tok::Op(v) if v == "+" || v == "-" => v.clone(),
+                // "joined with" reads like + but keeps its plain words
+                Tok::Ident(k) if k.eq_ignore_ascii_case("joined")
+                    && word_is(self.peek(1), "with") =>
+                {
+                    joined_with = true;
+                    "+".to_string()
+                }
+                _ => break,
+            };
+            let line = self.line();
+            self.advance();
+            if joined_with {
                 self.advance();
-                let right = self.parse_multiplicative()?;
-                left = Expr::BinOp(op, Box::new(left), Box::new(right), line);
-            } else {
-                break;
             }
+            let right = self.parse_multiplicative()?;
+            left = Expr::BinOp(op, Box::new(left), Box::new(right), line);
         }
         Ok(left)
     }
@@ -410,7 +465,8 @@ pub fn parse_call_expr(&mut self) -> PResult<Expr> {
             }
             Tok::Keyword(k) if k == "convert" => {
                 self.advance();
-                let val = self.parse_primary()?;
+                // the operand runs to the "to" word: convert count + 1 to text
+                let val = self.parse_additive()?;
                 self.consume_kw(&["to"])?;
                 let ttype = tok_text(self.tok());
                 self.advance();

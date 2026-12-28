@@ -1400,6 +1400,28 @@ only SEPL, never HTML, CSS or JavaScript. Each `.se` file in the pages
 folder is one page; the runtime renders the complete HTML (including a
 built-in stylesheet) for every statement you put on the page.
 
+**Writing it the way you think.** The dialect accepts plain sentences
+wherever there is no ambiguity:
+
+```sepl
+set total to 5                       # or: total = 5
+if name is empty:
+    ...
+if name is not empty:
+    ...
+if total is bigger than 3:           # or is smaller than, is at least, is at most
+    ...
+greeting = "Hi" joined with " there"
+say convert total + 5 to text        # no parentheses needed
+```
+
+`contains` reads the same everywhere — a substring in text, a member in
+a list, a key in a dictionary — and statements may start with a capital
+(`Say "Hello"`). Words like `error`, `current`, `value`, `text` and
+`list` work as variable names. Removing follows one rule set:
+`remove row 2 from scores` (by position), `remove "Rahul" from scores`
+(by value), `remove key "a" from d` (a dictionary key).
+
 Try it without any web server:
 
 ```
@@ -1531,6 +1553,15 @@ the page as path pieces:
 ```sepl
 pieces = the path pieces            # for /user/42 this is a list: ["42"]
 say pieces.first                    # "42"
+```
+
+Two small page helpers: `put an empty line` makes a visual gap, and
+`end the page` (or `stop the page`) stops rendering right there:
+
+```sepl
+put a paragraph saying "one"
+put an empty line                    # a visual gap
+end the page                         # stop rendering here
 ```
 
 **Uploads.** `put a file box called "photo" saying "Choose a picture"`

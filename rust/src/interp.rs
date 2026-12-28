@@ -268,11 +268,14 @@ impl Interp {
 
     pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), SeplError> {
         for s in stmts {
-            self.exec(s, self.globals.clone())?;
+            let flow = self.exec(s, self.globals.clone())?;
             if self.exit_code.is_some() {
                 break;
             }
             if self.page.as_ref().map(|p| p.done).unwrap_or(false) {
+                break;
+            }
+            if matches!(flow, Flow::Stop) {
                 break;
             }
         }
@@ -1079,6 +1082,9 @@ impl Interp {
                             p.body.push('\n');
                         }
                     }
+                    "emptyline" => {
+                        self.put_body("<br>".to_string());
+                    }
                     other => {
                         return Err(SeplError::runtime(format!(
                             "SEPL cannot put a '{}' on the page",
@@ -1369,12 +1375,6 @@ impl Interp {
                 };
                 self.exit_code = Some(c);
                 Ok(Flow::Stop)
-            }
-            Stmt::Wait { seconds, line } => {
-                let v = self.eval(seconds, env.clone()).at_err(*line)?;
-                let s = num_of(&v).map_err(|e| e.at_err(*line))?;
-                std::thread::sleep(std::time::Duration::from_secs_f64(s.max(0.0)));
-                Ok(Flow::Normal)
             }
         }
     }

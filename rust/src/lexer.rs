@@ -234,8 +234,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                         }
                     }
                     let word: String = chars[pos..end].iter().collect();
-                    if is_keyword(&word) {
-                        tokens.push(Token { tok: Tok::Keyword(word), line: line_num });
+                    // sepl.py convention: a word whose lowercase form is a
+                    // keyword lexes as the lowercase keyword, so `Say` and
+                    // `say` are the same word
+                    let low = word.to_lowercase();
+                    if is_keyword(&low) {
+                        tokens.push(Token { tok: Tok::Keyword(low), line: line_num });
                     } else {
                         tokens.push(Token { tok: Tok::Ident(word), line: line_num });
                     }

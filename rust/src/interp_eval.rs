@@ -204,9 +204,15 @@ impl Interp {
                 let d = Interp::env_get_pub(&env, dict).ok_or_else(|| {
                     SeplError::runtime(format!("'{}' is not defined", dict)).at_err(*line)
                 })?;
+                // sepl.py convention: contains reads the same on text
+                // (a substring), lists (a member) and dictionaries (a key)
                 match &d {
                     Value::Dict(dv) => Ok(Value::Bool(
                         dv.borrow().get(&crate::value::dict_key_value(&k)).is_some(),
+                    )),
+                    Value::Text(s) => Ok(Value::Bool(s.contains(&to_text(&k)))),
+                    Value::List(l) => Ok(Value::Bool(
+                        l.borrow().iter().any(|i| values_eq(i, &k)),
                     )),
                     other => Err(SeplError::runtime(format!(
                         "'{}' is a {}, not a dictionary",
