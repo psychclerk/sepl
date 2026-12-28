@@ -160,6 +160,7 @@ pub enum Stmt {
     DestroySession { line: usize },
     RenewSession { line: usize },
     IncludePage { file: Expr, line: usize },
+    PutPageContent { line: usize },
     SetHeader { name: Expr, value: Expr, line: usize },
     SetLayout { value: Expr, line: usize },
     ResponseType { value: Expr, line: usize },

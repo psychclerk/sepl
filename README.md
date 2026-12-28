@@ -1467,6 +1467,9 @@ set the page title to "My site"
 put a heading saying "Hello" with level 1        # level 1 to 6
 put a paragraph saying "Plain text on the page."
 put "Any expression here: " + 40 + 2              # a paragraph
+put a notice saying "Saved."                      # a green callout box
+put a warning saying "Wrong password."            # an amber one
+put an error saying "That failed."                # a red one
 put a link to "/other.se" saying "Go there"
 put an image with source "/logo.png" saying "The logo"
 put a list with ["one", "two", "three"]
@@ -1600,7 +1603,7 @@ put a paragraph saying "line " + the error line
 **Layouts — one frame for the whole site.** Instead of including a
 header and footer on every page, write the frame once and let each page
 render inside it. Wherever `put the page content` stands in the layout,
-the page's own content appears:
+the page's own content appears (inserted as it is — never escaped):
 
 ```sepl
 # layout.se — the site's frame

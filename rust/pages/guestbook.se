@@ -23,7 +23,7 @@ put a heading saying "Guestbook" with level 1
 
 notice = the flash "notice"
 if notice != "":
-    put a paragraph saying notice
+    put a notice saying notice
 
 start a form
 put a text box called "name" saying "Your name"

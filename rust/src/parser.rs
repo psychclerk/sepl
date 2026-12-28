@@ -1462,12 +1462,16 @@ impl Parser {
         let line = self.line();
         self.advance();
         // put the page "header.se"        - include another page inline
-        // (but "put the page content" is the layout read, not an include)
+        // put the page content            - a layout inserts the page here
         let content_read = crate::lexer::word_is(self.peek(1), "page")
             && matches!(&self.peek(2).tok, Tok::Ident(w) if w.eq_ignore_ascii_case("content"));
-        if self.match_kw(&["the", "page"]) && !content_read {
+        if self.match_kw(&["the", "page"]) {
             self.advance();
             self.advance();
+            if content_read {
+                self.advance();
+                return Ok(Stmt::PutPageContent { line });
+            }
             let file = self.parse_expression()?;
             return Ok(Stmt::IncludePage { file, line });
         }
@@ -1683,6 +1687,19 @@ impl Parser {
                 Ok(Stmt::PutPage {
                     what: "emptyline".into(),
                     value: None,
+                    key: None,
+                    label: None,
+                    items: None,
+                    line,
+                })
+            }
+            "notice" | "warning" | "error" => {
+                // put a notice/warning/error saying "..." - a callout box
+                self.consume_kw(&["saying"])?;
+                let value = self.parse_expression()?;
+                Ok(Stmt::PutPage {
+                    what: if what == "error" { "errorbox".into() } else { what.into() },
+                    value: Some(value),
                     key: None,
                     label: None,
                     items: None,

@@ -33,9 +33,9 @@ Note that ---- messages left by the previous request ----
 notice = the flash "notice"
 problem = the flash "error"
 if notice != "":
-    put a paragraph saying notice
+    put a notice saying notice
 if problem != "":
-    put a paragraph saying problem
+    put a warning saying problem
 
 Note that ---- show either the app or the form ----
 who = the session "user"
