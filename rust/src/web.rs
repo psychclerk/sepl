@@ -741,6 +741,163 @@ a.btn-link {
 a.btn-link:hover { opacity: 0.85; text-decoration: none; }
 "#;
 
+/// Small compatibility layer loaded with 7.css (the default theme):
+/// SEPL's own components restyled to sit inside a Windows 7 window.
+pub const SEVEN_CSS: &str = r#"
+body { background: #54718c; }
+.sepl-window {
+  max-width: 1080px; margin: 24px auto; min-height: calc(100vh - 48px);
+  display: flex; flex-direction: column;
+}
+.sepl-window > .window-body { flex: 1 1 auto; padding: 0; }
+main { max-width: 46rem; margin: 1.6rem auto 3rem; padding: 0 1.4rem; }
+.subtitle { color: #5a5a5a; margin-top: -0.2rem; font-size: 1rem; }
+.crumbs { color: #5a5a5a; font-size: 0.86rem; margin: 0.2rem 0 1.1rem; }
+.crumbs .sep { margin: 0 0.45rem; }
+.appbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.6rem 1.2rem; background: #f1f1f1; border-bottom: 1px solid #d8d8d8;
+}
+.appbar .brand { font-weight: 700; font-size: 1.05rem; color: #1a1a1a; }
+.chip {
+  border: 1px solid #b8b8b8; border-radius: 3px; background: #fdfdfd;
+  padding: 0.2rem 0.8rem; font-size: 0.85rem; color: #333;
+}
+.shell { display: flex; align-items: stretch; }
+.sidebar {
+  width: 210px; flex: 0 0 210px; background: #f4f6f8; padding: 1rem 0.7rem;
+  border-right: 1px solid #d8d8d8;
+}
+.sidebar a {
+  display: block; color: #24406b; padding: 0.4rem 0.8rem; margin: 0.1rem 0;
+  border-radius: 3px; font-weight: 500; font-size: 0.95rem;
+}
+.sidebar a:hover { background: #e2ecf8; text-decoration: none; }
+.sidebar a.active { background: #d3e4f8; color: #10233d; font-weight: 600; }
+.sidebar input { max-width: none; margin-bottom: 0.8rem; }
+.shell main { flex: 1 1 auto; max-width: none; margin: 0; padding: 1.6rem 2rem 3rem; }
+.stat {
+  display: inline-block; vertical-align: top; width: calc(25% - 0.85rem);
+  margin: 0 0.5rem 0.8rem 0; border-radius: 0; padding: 0.9rem 1rem;
+  background: #fdfdfd; border: 1px solid #b8b8b8;
+  box-shadow: inset 0 0 0 1px #fff;
+}
+.stat-num { font-size: 1.9rem; font-weight: 700; line-height: 1.15; }
+.stat-label { font-size: 0.85rem; color: #5a5a5a; }
+.stat-c0 .stat-num { color: #1a5fb4; }
+.stat-c1 .stat-num { color: #1a7f43; }
+.stat-c2 .stat-num { color: #a36410; }
+.stat-c3 .stat-num { color: #b42318; }
+.card {
+  background: #fdfdfd; border: 1px solid #b8b8b8; border-radius: 0;
+  box-shadow: inset 0 0 0 1px #fff; padding: 1rem 1.2rem; margin: 0 0 1.1rem;
+}
+.card h3 { margin: 0 0 0.7rem; font-size: 0.98rem; }
+.badge {
+  display: inline-block; padding: 0.1rem 0.55rem; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; vertical-align: middle;
+  background: #e8e8e8; color: #444; margin: 0 0.15rem; border: 1px solid #c6c6c6;
+}
+.badge.green { background: #e2f2e5; color: #1a6b3c; border-color: #b4d8bd; }
+.badge.red { background: #fbe6e4; color: #a02218; border-color: #e3b8b4; }
+.badge.amber { background: #faf0dc; color: #7d5310; border-color: #e3d0a4; }
+.badge.blue { background: #e2ecfa; color: #1a5fb4; border-color: #b4cbe8; }
+.progress {
+  background: #fff; border: 1px solid #b8b8b8; border-radius: 0; height: 16px;
+  padding: 2px; margin: 0.3rem 0 0.9rem;
+}
+.progress-fill { background: linear-gradient(180deg, #7cb8ee, #2f74b8); height: 100%; }
+.progress-label { font-size: 0.85rem; color: #5a5a5a; }
+.bars { display: flex; align-items: flex-end; gap: 1.1rem; height: 170px; padding: 0.6rem 0.2rem 0; }
+.bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 2.4rem; flex: 0 1 auto; }
+.bar { width: 2rem; background: linear-gradient(180deg, #7cb8ee, #2f74b8); border: 1px solid #20599c; border-radius: 0; min-height: 2px; }
+.bar-val { font-size: 0.76rem; color: #5a5a5a; margin-bottom: 0.3rem; }
+.bar-name { font-size: 0.78rem; color: #5a5a5a; margin-top: 0.4rem; max-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-state {
+  border: 1px dashed #b8b8b8; padding: 2.2rem 1rem; text-align: center;
+  color: #5a5a5a; margin: 0.6rem 0 1.1rem; font-size: 0.95rem; background: #fbfbfb;
+}
+.empty-icon { font-size: 1.6rem; margin-bottom: 0.3rem; opacity: 0.6; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.1rem; height: 2.1rem; border-radius: 3px; font-size: 0.78rem;
+  font-weight: 700; color: #fff; background: linear-gradient(180deg, #5a92cc, #2f74b8);
+  border: 1px solid #20599c; vertical-align: middle; margin: 0 0.2rem;
+}
+.pager { margin: 1.1rem 0; }
+.pager .pg {
+  display: inline-block; min-width: 2rem; text-align: center; padding: 0.25rem 0.5rem;
+  margin: 0 0.14rem; border-radius: 0; border: 1px solid #b8b8b8;
+  color: #1a1a1a; text-decoration: none; font-size: 0.9rem; background: #fdfdfd;
+}
+.pager .pg:hover { border-color: #2f74b8; text-decoration: none; }
+.pager .pg.on { background: #d3e4f8; border-color: #2f74b8; color: #10233d; font-weight: 600; }
+.pager .pg.gap { border: none; background: transparent; }
+dl.kv { margin: 0.4rem 0 1rem; }
+dl.kv dt { font-size: 0.78rem; color: #5a5a5a; margin-top: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+dl.kv dd { margin: 0.1rem 0 0; font-size: 0.98rem; color: #1a1a1a; }
+button.btn-danger { color: #fff; }
+button.btn-plain { color: #1a1a1a; }
+a.btn-link {
+  display: inline-block; padding: 0.35rem 1.1rem; border-radius: 3px;
+  background: linear-gradient(180deg, #7cb8ee, #2f74b8); color: #fff;
+  text-decoration: none; font-weight: 500; border: 1px solid #20599c;
+  cursor: pointer; margin: 0.2rem 0; font-size: 0.95rem;
+}
+a.btn-link:hover { text-decoration: none; filter: brightness(1.05); }
+.notice, .warning, .error {
+  border-radius: 0; padding: 0.7rem 1rem; margin: 0.9rem 0; font-weight: 500;
+}
+.notice { background: #e2f2e5; border: 1px solid #b4d8bd; color: #1a6b3c; }
+.warning { background: #faf0dc; border: 1px solid #e3d0a4; color: #7d5310; }
+.error { background: #fbe6e4; border: 1px solid #e3b8b4; color: #a02218; }
+@media (max-width: 900px) {
+  .stat { width: calc(50% - 0.55rem); }
+}
+@media (max-width: 720px) {
+  .sepl-window { margin: 8px; min-height: calc(100vh - 16px); }
+  .stat { width: 100%; margin-right: 0; }
+  .shell { flex-direction: column; }
+  .sidebar { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid #d8d8d8; }
+  .sidebar a { display: inline-block; }
+  .shell main { padding: 1.1rem 1.2rem 2.5rem; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+}
+"#;
+
+/// Assemble a full page. The default theme is 7.css (a Windows 7 window
+/// around the content); "set the theme to \"plain\"" keeps the built-in
+/// minimal stylesheet instead.
+pub fn wrap_html(title: &str, theme: &str, content: &str) -> String {
+    let plain = matches!(theme, "plain" | "minimal" | "none" | "sepl");
+    if plain {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+             <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
+            html_escape(title),
+            DEFAULT_CSS,
+            content
+        )
+    } else {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+             <title>{}</title>\n\
+             <link rel=\"stylesheet\" href=\"https://unpkg.com/7.css\">\n\
+             <style>{}</style>\n</head>\n<body>\n\
+             <div class=\"window sepl-window\">\n\
+             <div class=\"title-bar\"><div class=\"title-bar-text\">{}</div><div class=\"title-bar-controls\"><button aria-label=\"Minimize\"></button><button aria-label=\"Maximize\"></button><button aria-label=\"Close\"></button></div></div>\n\
+             <div class=\"window-body\">\n{}\n</div>\n</div>\n\
+             </body>\n</html>\n",
+            html_escape(title),
+            SEVEN_CSS,
+            html_escape(title),
+            content
+        )
+    }
+}
+
 /// Build an error response; uses the site's own error.se page if it has one.
 fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status: u16) -> Response {
     let error_page = docroot.join("error.se");
@@ -764,6 +921,7 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
                     extra_headers: Vec::new(),
                     file_out: None,
                     layout: None,
+                    theme: None,
                     appbar: String::new(),
                     userchip: String::new(),
                     sidebar: String::new(),
@@ -775,11 +933,10 @@ fn error_response(docroot: &Path, req: &Request, msg: &str, line: usize, status:
                     content_type: page
                         .content_type
                         .unwrap_or_else(|| "text/html; charset=utf-8".into()),
-                    body: format!(
-                        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n                         <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n<main>\n{}\n</main>\n</body>\n</html>\n",
-                        html_escape(&page.title),
-                        DEFAULT_CSS,
-                        page.body
+                    body: wrap_html(
+                        &page.title,
+                        page.theme.as_deref().unwrap_or("7"),
+                        &format!("<main>\n{}\n</main>", page.body),
                     )
                     .into_bytes(),
                     location: page.redirect,
@@ -886,6 +1043,7 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
         extra_headers: Vec::new(),
         file_out: None,
         layout: None,
+        theme: None,
         appbar: String::new(),
         userchip: String::new(),
         sidebar: String::new(),
@@ -940,6 +1098,7 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
     } else {
         page.title
     };
+    let mut theme = page.theme.clone().unwrap_or_else(|| "7".into());
     let mut layout_status = page.status;
     let mut layout_headers = page.extra_headers;
     let mut appbar = page.appbar.clone();
@@ -961,6 +1120,9 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
                         }
                         if !lp.title.is_empty() {
                             title = lp.title;
+                        }
+                        if let Some(t) = &lp.theme {
+                            theme = t.clone();
                         }
                         if lp.status.is_some() {
                             layout_status = lp.status;
@@ -1006,14 +1168,7 @@ pub fn serve_page_as(docroot: &Path, req: &Request, index_override: Option<&str>
             body
         )
     };
-    let html = format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{}</title>\n<style>{}</style>\n</head>\n<body>\n{}\n</body>\n</html>\n",
-        html_escape(&title),
-        DEFAULT_CSS,
-        content
-    );
+    let html = wrap_html(&title, &theme, &content);
     let mut headers = vec![
         ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
         ("X-Frame-Options".to_string(), "SAMEORIGIN".to_string()),

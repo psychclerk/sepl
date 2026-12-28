@@ -90,6 +90,7 @@ pub struct PageState {
     pub extra_headers: Vec<(String, String)>,
     pub file_out: Option<(Vec<u8>, String)>,
     pub layout: Option<String>,
+    pub theme: Option<String>,
     pub appbar: String,
     pub userchip: String,
     pub sidebar: String,
@@ -175,6 +176,7 @@ impl Interp {
             extra_headers: Vec::new(),
             file_out: None,
             layout: None,
+            theme: None,
             appbar: String::new(),
             userchip: String::new(),
             sidebar: String::new(),
@@ -1634,6 +1636,13 @@ impl Interp {
                 })();
                 self.include_depth -= 1;
                 result?;
+                Ok(Flow::Normal)
+            }
+            Stmt::SetTheme { value, line } => {
+                let v = self.eval(value, env.clone()).at_err(*line)?;
+                if let Some(p) = self.page.as_mut() {
+                    p.theme = Some(to_text(&v).to_lowercase());
+                }
                 Ok(Flow::Normal)
             }
             Stmt::SetHeader { name, value, line } => {

@@ -168,6 +168,7 @@ pub enum Stmt {
     RequireSignin { redirect: Option<Expr>, line: usize },
     SetHeader { name: Expr, value: Expr, line: usize },
     SetLayout { value: Expr, line: usize },
+    SetTheme { value: Expr, line: usize },
     ResponseType { value: Expr, line: usize },
     ResponseCode { value: Expr, line: usize },
     SendFile { path: Expr, line: usize },

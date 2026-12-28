@@ -1397,12 +1397,23 @@ than sepl.py.
 
 The Rust runtime can serve whole websites from `.se` pages — you write
 only SEPL, never HTML, CSS or JavaScript. Each `.se` file in the pages
-folder is one page; the runtime renders the complete HTML (including a
-built-in stylesheet) for every statement you put on the page. The
-stylesheet is deliberately minimal — flat colours, hairline borders,
-no gradients or shadows — typography does the work, it follows the
-reader's light or dark mode automatically, and every component
-collapses cleanly on a phone.
+folder is one page; the runtime renders the complete HTML for every
+statement you put on the page.
+
+**Themes.** By default every page renders inside a Windows 7–style
+window, styled by [7.css](https://khang-nd.github.io/7.css/) (loaded
+from a CDN) plus a small built-in compatibility layer that dresses the
+app shell and components to match. If you prefer the plain look, one
+line switches back to the built-in minimal stylesheet:
+
+```sepl
+set the theme to "plain"     # the default is "7"
+```
+
+The plain theme is deliberately minimal — flat colours, hairline
+borders, no gradients or shadows — typography does the work, it follows
+the reader's light or dark mode automatically, and every component
+collapses cleanly on a phone. Both themes are responsive.
 
 **Writing it the way you think.** The dialect accepts plain sentences
 wherever there is no ambiguity:
