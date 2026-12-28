@@ -1,0 +1,8 @@
+# header.se — a shared piece every page can include.
+# put the page "header.se" runs this file's statements where it is
+# included, with the same variables — PHP-include style.
+
+put a link to "/" saying "Home"
+put a link to "/form.se" saying "Form"
+put a link to "/guestbook.se" saying "Guestbook"
+put a link to "/login.se" saying "Login"

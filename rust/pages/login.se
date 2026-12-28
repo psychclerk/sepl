@@ -1,0 +1,52 @@
+# login.se — a PHP-style login page: sessions, a fresh session id on
+# login (to stop session fixation), flash messages across the redirect,
+# and a logout that destroys the session.
+
+set the page title to "Sign in"
+put the page "header.se"
+
+put a heading saying "Sign in" with level 1
+
+Note that ---- logout: any link or form back to this page with ?logout ----
+if the query value "logout" == "1":
+    destroy the session
+    set the flash "notice" to "You have been signed out."
+    go to "/login.se"
+
+Note that ---- process the login form ----
+user = the posted value "user"
+pass = the posted value "pass"
+
+if user != "" and pass != "":
+    if pass == "sepl":
+        renew the session id
+        set the session "user" to user
+        set the flash "notice" to "Welcome back, " + user + "!"
+        go to "/login.se"
+    otherwise:
+        set the flash "error" to "Wrong password — try 'sepl'."
+        go to "/login.se"
+
+Note that ---- messages left by the previous request ----
+notice = the flash "notice"
+problem = the flash "error"
+if notice != "":
+    put a paragraph saying notice
+if problem != "":
+    put a paragraph saying problem
+
+Note that ---- show either the app or the form ----
+who = the session "user"
+if who != "":
+    put a heading saying "Hello, " + who with level 2
+    put a paragraph saying "Your session id starts with " + substring(the session id, 0, 12) + "... — renewed when you signed in."
+    put a link to "/login.se?logout=1" saying "Sign out"
+otherwise:
+    put a paragraph saying "Demo account: any name, password 'sepl'."
+    start a form
+    put a text box called "user" saying "Name"
+    put a password box called "pass" saying "Password"
+    put a submit button saying "Sign in"
+    end the form
+
+put the page "footer.se"

@@ -1463,12 +1463,24 @@ end the form
 # reading the request
 who = the posted value "name"        # from a form POST
 what = the query value "q"           # from ?q=... in the address
-here = the request path              # e.g. "/guestbook.se"
+where = the request path             # e.g. "/guestbook.se"
 how = the request method             # "GET" or "POST"
+which = the cookie value "theme"     # a cookie the browser sent
 
 # sessions — remember each visitor; the cookie is handled for you
 set the session "user" to who
 user = the session "user"
+me = the session id                  # the visitor's session id
+
+# flash messages — shown once on the NEXT page, then gone
+set the flash "notice" to "Saved."   # then redirect; the next page reads it
+note = the flash "notice"            # reading it clears it
+
+# professional session care
+renew the session id                 # fresh id, same data (call it on login,
+                                     # to stop session fixation)
+destroy the session                  # log out: all data gone (also: clear
+                                     # the session / end the session)
 
 # go to another page instead of showing this one (a redirect)
 go to "/thanks.se"
@@ -1479,10 +1491,34 @@ page and sends the browser to the other address. Sessions keep working
 across page loads; the first `set the session` hands the browser a
 cookie automatically.
 
+**Modular pages.** Bigger sites share pieces — a header, a footer, a
+menu. Any page can run another page's statements inline, with the same
+variables, PHP-include style:
+
+```sepl
+put the page "header.se"
+... the page's own content ...
+put the page "footer.se"
+```
+
+The included file is read from the pages folder (it cannot escape it),
+and includes can nest — this is how you build a site from shared parts
+instead of repeating yourself on every page.
+
+**A professional app shape.** `rust/pages/login.se` shows the whole
+pattern in one small file: a sign-in form that posts back to the page,
+`renew the session id` on successful login (to stop session fixation),
+a flash message that survives the redirect ("Welcome back, Anika!"),
+and `destroy the session` on the logout link. `guestbook.se` uses the
+Post/Redirect/Get pattern — save, flash, redirect — so refreshing never
+double-posts.
+
 `rust/pages/` holds working examples: `index.se` (a menu page),
+`header.se` and `footer.se` (shared pieces included by the others),
 `form.se` (a form that reads back what you posted), `counter.se`
-(a session counter with a redirect) and `guestbook.se` (entries saved
-in a database file next to the page).
+(a session counter with a redirect), `guestbook.se` (entries saved
+in a database file next to the page) and `login.se` (sessions, flash
+messages and logout).
 
 ## 17. The programs in this repository
 

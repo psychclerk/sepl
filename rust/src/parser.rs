@@ -308,6 +308,11 @@ impl Parser {
                 }
                 "focus" | "destroy" => {
                     self.advance();
+                    if self.match_kw(&["the", "session"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::DestroySession { line });
+                    }
                     if self.match_kw(&["the", "window"]) {
                         self.advance();
                         self.advance();
@@ -377,6 +382,11 @@ impl Parser {
                 }
                 "clear" => {
                     self.advance();
+                    if self.match_kw(&["the", "session"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::DestroySession { line });
+                    }
                     let target = self.expect_ident()?;
                     Ok(Stmt::ListClear { target, line })
                 }
@@ -419,6 +429,11 @@ impl Parser {
                 }
                 if lower == "end" {
                     self.advance();
+                    if self.match_kw(&["the", "session"]) {
+                        self.advance();
+                        self.advance();
+                        return Ok(Stmt::DestroySession { line });
+                    }
                     self.consume_kw(&["the", "form"])?;
                     return Ok(Stmt::EndForm { line });
                 }
@@ -427,6 +442,22 @@ impl Parser {
                     self.consume_kw(&["to"])?;
                     let url = self.parse_expression()?;
                     return Ok(Stmt::GoTo { url, line });
+                }
+                if lower == "renew" || lower == "regenerate" {
+                    self.advance();
+                    if self.match_kw(&["the"]) {
+                        self.advance();
+                    }
+                    self.consume_kw(&["session", "id"])?;
+                    return Ok(Stmt::RenewSession { line });
+                }
+                if lower == "destroy" {
+                    self.advance();
+                    if self.match_kw(&["the"]) {
+                        self.advance();
+                    }
+                    self.consume_kw(&["session"])?;
+                    return Ok(Stmt::DestroySession { line });
                 }
                 if lower == "update" || lower == "delete" || lower == "change" {
                     return self.parse_db_change();
@@ -1204,6 +1235,14 @@ impl Parser {
             let value = self.parse_expression()?;
             return Ok(Stmt::SetSession { key, value, line });
         }
+        if self.match_kw(&["the", "flash"]) {
+            self.advance();
+            self.advance();
+            let key = self.parse_expression()?;
+            self.consume_kw(&["to"])?;
+            let value = self.parse_expression()?;
+            return Ok(Stmt::SetFlash { key, value, line });
+        }
         if self.match_kw(&["item"]) {
             self.advance();
             let idx = self.parse_expression()?;
@@ -1303,6 +1342,13 @@ impl Parser {
     fn parse_put(&mut self) -> PResult<Stmt> {
         let line = self.line();
         self.advance();
+        // put the page "header.se"        - include another page inline
+        if self.match_kw(&["the", "page"]) {
+            self.advance();
+            self.advance();
+            let file = self.parse_expression()?;
+            return Ok(Stmt::IncludePage { file, line });
+        }
         // put <expr>                          - a paragraph of text
         // put a heading saying "..." [with level N]
         // put a paragraph saying "..."

@@ -371,12 +371,18 @@ impl Interp {
                 Ok(self.req_lookup(source, &to_text(&v)))
             }
             Expr::RequestInfo { which, line: _ } => {
-                let text = match self.request.as_ref() {
-                    Some(r) => match which {
-                        RequestInfo::Path => r.path.clone(),
-                        RequestInfo::Method => r.method.clone(),
-                    },
-                    None => String::new(),
+                let text = match which {
+                    RequestInfo::Path => self
+                        .request
+                        .as_ref()
+                        .map(|r| r.path.clone())
+                        .unwrap_or_default(),
+                    RequestInfo::Method => self
+                        .request
+                        .as_ref()
+                        .map(|r| r.method.clone())
+                        .unwrap_or_default(),
+                    RequestInfo::SessionId => self.session_id.clone().unwrap_or_default(),
                 };
                 Ok(Value::Text(text))
             }
