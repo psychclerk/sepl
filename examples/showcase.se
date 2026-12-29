@@ -218,7 +218,7 @@ Note that ============================================================
 
 add a tab called pickersTab saying "Pickers" to mainTabs
 create a vertical layout called pickersCol on pickersTab
-add a heading saying "Date, font and color pickers" to pickersCol
+add a heading saying "Date, time, font and color pickers" to pickersCol
 create a grid layout called pickersGrid on pickersCol
 
 add a label called dateLabel to pickersGrid
@@ -226,6 +226,14 @@ set dateLabel caption to "Date picker:"
 add a date picker called dueDate to pickersGrid
 set dueDate value to "2026-01-15"
 
+add a label called timeLabel to pickersGrid
+set timeLabel caption to "Time picker:"
+add a time picker called meetingTime to pickersGrid
+
+add a label called calLabel to pickersCol
+set calLabel caption to "Calendar — pick a day:"
+add a label called pickedDateLabel to pickersCol
+set pickedDateLabel caption to "Picked: 2026-01-15"
 add a calendar called monthView to pickersCol
 set monthView value to "2026-01-15"
 
@@ -238,7 +246,7 @@ set colorLabel caption to "Color picker:"
 add a color picker called colorPick to pickersGrid
 
 add a button called readPickersBtn to pickersCol
-set readPickersBtn caption to "Read all three pickers"
+set readPickersBtn caption to "Read all the pickers"
 add a label called pickerInfoLabel to pickersCol
 set pickerInfoLabel caption to "Picker values appear here"
 
@@ -586,7 +594,9 @@ when swapBtn is clicked:
 when resetPicBtn is clicked:
     set demoPic image to "images/logo.png"
 when readPickersBtn is clicked:
-    set pickerInfoLabel caption to "Date: " + value in dueDate + "   Font: " + value in fontPick + "   Color: " + value in colorPick
+    set pickerInfoLabel caption to "Date: " + value in dueDate + "   Time: " + value in meetingTime + "   Calendar: " + value in monthView + "   Font: " + value in fontPick + "   Color: " + value in colorPick
+when monthView is changed:
+    set pickedDateLabel caption to "Picked: " + value in monthView
 when clipCopyBtn is clicked:
     copy "Hello from SEPL" to the clipboard
     set sysInfoLabel caption to "Copied to the clipboard"
