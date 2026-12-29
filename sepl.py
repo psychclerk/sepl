@@ -882,6 +882,7 @@ class AddControl(Node):
     window_or_layout: str
     text: Optional[str] = None
     align: Optional[str] = None
+    date_format: Optional[str] = None
 
 
 @dataclass
@@ -2399,10 +2400,15 @@ class Parser:
             if self.match_keyword("a", "date", "picker", "called"):
                 self.consume_keyword("a", "date", "picker", "called")
                 name = self.expect_name().value
+                date_format = None
+                if self.match_keyword("with", "format"):
+                    self.consume_keyword("with", "format")
+                    date_format = self.expect("STRING").value
                 self.consume_keyword("to")
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "datepicker", name,
-                                                   target))
+                                                   target,
+                                                   date_format=date_format))
             if self.match_keyword("a", "font", "picker", "called"):
                 self.consume_keyword("a", "font", "picker", "called")
                 name = self.expect_name().value
@@ -4801,6 +4807,17 @@ class Interpreter:
                     w = dp_cls(container,
                                style=getattr(wx, "DP_DROPDOWN", 0)
                                | getattr(wx, "DP_SHOWCENTURY", 0))
+                    date_fmt = _wx_date_format(
+                        getattr(node, "date_format", None) or "YYYY-MM-DD")
+                    w._sepl_date_format = date_fmt
+                    try:
+                        w.SetFormat(date_fmt)
+                    except Exception:
+                        pass
+                    try:
+                        w.SetValue(wx.DateTime.Now())
+                    except Exception:
+                        pass
                 else:
                     w = wx.TextCtrl(container)
                 sizer.Add(w, 0, plain, 4)
@@ -5190,14 +5207,20 @@ class Interpreter:
                     txt = str(val)
                     if isinstance(widget, wx.TextCtrl):
                         widget.SetValue(txt)
-                    elif len(txt.split("-")) == 3:
-                        d = wx.DateTime()
-                        d.ParseFormat(txt, "%Y-%m-%d")
-                        widget.SetValue(d)
                     else:
-                        raise SEPLRuntimeError(
-                            "Use YYYY-MM-DD for date picker values",
-                            node.line)
+                        fmt = getattr(widget, "_sepl_date_format",
+                                      "%Y-%m-%d")
+                        d = wx.DateTime()
+                        parsed = False
+                        if txt:
+                            parsed = bool(d.ParseFormat(txt, fmt))
+                            if not parsed and fmt != "%Y-%m-%d":
+                                d = wx.DateTime()
+                                parsed = bool(d.ParseFormat(txt, "%Y-%m-%d"))
+                        if parsed:
+                            widget.SetValue(d)
+                        else:
+                            widget.SetValue(wx.DateTime.Today())
                 elif wtype == "fontpicker":
                     f = wx.Font(int(val)) if str(val).isdigit() \
                         else wx.FFont(int(val) if val else 12,
@@ -7265,8 +7288,12 @@ class Interpreter:
                 d = widget.GetValue()
                 if isinstance(d, str):
                     return d
-                return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
-                                           d.GetDay())
+                fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
+                try:
+                    return d.Format(fmt)
+                except Exception:
+                    return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                               d.GetDay())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
@@ -7440,8 +7467,12 @@ class Interpreter:
                 d = widget.GetValue()
                 if isinstance(d, str):
                     return d
-                return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
-                                           d.GetDay())
+                fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
+                try:
+                    return d.Format(fmt)
+                except Exception:
+                    return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                               d.GetDay())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
@@ -8445,6 +8476,15 @@ def execute_source(source: str, interpreter: Optional[Interpreter] = None):
 import keyword as _jit_keyword
 import pickle as _jit_pickle
 import base64 as _jit_base64
+
+
+def _wx_date_format(fmt):
+    """Convert a SEPL date format (DD-MM-YYYY) to a wx/strftime pattern."""
+    out = str(fmt)
+    for token, pattern in (("YYYY", "%Y"), ("MM", "%m"),
+                           ("DD", "%d"), ("YY", "%y")):
+        out = out.replace(token, pattern)
+    return out
 
 
 class JITCompiler:
