@@ -5220,6 +5220,12 @@ class Interpreter:
                             f"Cannot align text on '{node.control}'",
                             node.line)
                     widget.SetLabel(str(val))
+                elif wtype in ("checkbox", "tristate", "radiobutton"):
+                    if node.align:
+                        raise SEPLRuntimeError(
+                            f"Cannot align text on '{node.control}'",
+                            node.line)
+                    widget.SetLabel(str(val))
                 else:
                     raise SEPLRuntimeError(
                         f"Cannot set text on '{node.control}'", node.line
@@ -5450,12 +5456,21 @@ class Interpreter:
                 raise SEPLRuntimeError(
                     f"Statusbar '{node.control}' not found", node.line)
             field = int(node.field) - 1
-            if field < 0 or field >= widget.GetFieldsCount():
+            count = widget.GetFieldsCount()
+            if count < 1:
+                # a statusbar with no fields yet: give it one
+                widget.SetFieldsCount(1)
+                count = 1
+            if field < 0:
                 raise SEPLRuntimeError(
                     f"Field {node.field} does not exist on '{node.control}'",
                     node.line,
-                    correction=f"The statusbar has "
-                               f"{widget.GetFieldsCount()} field(s)")
+                    correction="Fields start at 1")
+            if field >= count:
+                # grow the statusbar to fit the field that was named
+                widget.SetFieldsCount(field + 1)
+                widget.SetStatusWidths(
+                    [-1] + [170] * (field))
             widget.SetStatusText(str(self.eval(node.value, env)), field)
         elif isinstance(node, EditorEditOp):
             wname = self._resolve_widget_name(node.widget, env)
