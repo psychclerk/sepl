@@ -2106,6 +2106,8 @@ add a date picker called ___ with format "DD-MM-YYYY" to ___
 add a time picker called ___ to ___     # value in: "HH:MM" — a wx-native
                                         # date picker; a real calendar is
                                         # used when the build lacks one
+add a calendar called ___ to ___        # a full month grid (wx CalendarCtrl);
+                                        # value in: "YYYY-MM-DD"
 add a font picker called ___ to ___     # value in: the font's name
 add a color picker called ___ to ___    # value in: "#RRGGBB"
 add ___ to ___ aligned left | right | center | top | bottom  # pick one

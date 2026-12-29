@@ -226,6 +226,9 @@ set dateLabel caption to "Date picker:"
 add a date picker called dueDate to pickersGrid
 set dueDate value to "2026-01-15"
 
+add a calendar called monthView to pickersCol
+set monthView value to "2026-01-15"
+
 add a label called fontLabel to pickersGrid
 set fontLabel caption to "Font picker:"
 add a font picker called fontPick to pickersGrid
