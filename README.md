@@ -705,6 +705,9 @@ add a three state checkbox called maybeBox to mainCol
                                         # value can also be "unknown"
 add a date picker called dueDate to mainCol
                                         # value in: "YYYY-MM-DD"
+add a date picker called dueDate with format "DD-MM-YYYY" to mainCol
+                                        # any DD/MM/YY(YY) order; values in
+                                        # and out use that format
 add a font picker called fontPick to mainCol
                                         # value in: the chosen font's name
 add a color picker called colorPick to mainCol
@@ -2098,6 +2101,8 @@ add a radio button called ___ saying "___" to ___   # same-window radios
                                                     # form a group
 add a three state checkbox called ___ to ___   # value can be "unknown"
 add a date picker called ___ to ___     # value in: "YYYY-MM-DD"
+add a date picker called ___ with format "DD-MM-YYYY" to ___
+                                        # dates read and written in that format
 add a font picker called ___ to ___     # value in: the font's name
 add a color picker called ___ to ___    # value in: "#RRGGBB"
 add ___ to ___ aligned left | right | center | top | bottom  # pick one
