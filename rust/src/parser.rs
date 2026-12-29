@@ -1725,6 +1725,34 @@ impl Parser {
                     line,
                 })
             }
+            "date" => {
+                // put a date picker called "due" saying "Due date"
+                // [with value "2026-01-31"] - a real date widget
+                if self.match_kw(&["picker"]) {
+                    self.advance();
+                }
+                if self.match_kw(&["box"]) {
+                    self.advance();
+                }
+                let key = key_of(self);
+                let label = saying_of(self)?;
+                let mut default_value = None;
+                if self.match_kw(&["with"]) {
+                    self.advance();
+                    if self.match_kw(&["value"]) {
+                        self.advance();
+                    }
+                    default_value = Some(self.parse_expression()?);
+                }
+                Ok(Stmt::PutPage {
+                    what: "datepicker".into(),
+                    value: None,
+                    key,
+                    label,
+                    items: default_value,
+                    line,
+                })
+            }
             "area" => {
                 let key = key_of(self);
                 let label = saying_of(self)?;

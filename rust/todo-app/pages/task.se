@@ -74,7 +74,7 @@ put a heading saying "Edit" with level 2
 start a form
 put a text box called "title" saying "Task" with value theTask.title
 put a text area called "notes" saying "Notes" with value theTask.notes
-put a text box called "due" saying "Due date" with value theTask.due
+put a date picker called "due" saying "Due date" with value theTask.due
 put a submit button saying "Save changes"
 end the form
 
