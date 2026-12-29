@@ -2409,6 +2409,13 @@ class Parser:
                 return self._with_align(AddControl(line, "datepicker", name,
                                                    target,
                                                    date_format=date_format))
+            if self.match_keyword("a", "time", "picker", "called"):
+                self.consume_keyword("a", "time", "picker", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "timepicker", name,
+                                                   target))
             if self.match_keyword("a", "font", "picker", "called"):
                 self.consume_keyword("a", "font", "picker", "called")
                 name = self.expect_name().value
@@ -4799,10 +4806,7 @@ class Interpreter:
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
             elif node.control_type == "datepicker":
-                dp_cls = getattr(wx, "DatePickerCtrl", None)
-                if dp_cls is None:
-                    dp_cls = getattr(getattr(wx, "adv", None),
-                                     "DatePickerCtrl", None)
+                dp_cls = _find_wx_class("DatePickerCtrl")
                 if dp_cls is not None:
                     w = dp_cls(container,
                                style=getattr(wx, "DP_DROPDOWN", 0)
@@ -4814,6 +4818,33 @@ class Interpreter:
                         w.SetFormat(date_fmt)
                     except Exception:
                         pass
+                    try:
+                        w.SetValue(wx.DateTime.Now())
+                    except Exception:
+                        pass
+                else:
+                    # no DatePickerCtrl on this wx build: show a real
+                    # calendar instead of falling back to an edit box
+                    cal_cls = _find_wx_class("CalendarCtrl")
+                    if cal_cls is not None:
+                        adv = getattr(wx, "adv", None)
+                        style = getattr(adv, "CAL_SHOW_HOLIDAYS", 0) if adv else 0
+                        w = cal_cls(container, -1, wx.DateTime.Today(),
+                                    style=style)
+                        w._sepl_date_format = _wx_date_format(
+                            getattr(node, "date_format", None) or "YYYY-MM-DD")
+                        try:
+                            w.SetValue(wx.DateTime.Today())
+                        except Exception:
+                            pass
+                    else:
+                        w = wx.TextCtrl(container)
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
+            elif node.control_type == "timepicker":
+                tp_cls = _find_wx_class("TimePickerCtrl")
+                if tp_cls is not None:
+                    w = tp_cls(container)
                     try:
                         w.SetValue(wx.DateTime.Now())
                     except Exception:
@@ -5221,6 +5252,20 @@ class Interpreter:
                             widget.SetValue(d)
                         else:
                             widget.SetValue(wx.DateTime.Today())
+                elif wtype == "timepicker":
+                    txt = str(val)
+                    if isinstance(widget, wx.TextCtrl):
+                        widget.SetValue(txt)
+                    else:
+                        d = wx.DateTime()
+                        parsed = bool(d.ParseFormat(txt, "%H:%M")) if txt else False
+                        if not parsed and txt:
+                            d = wx.DateTime()
+                            parsed = bool(d.ParseFormat(txt, "%H:%M:%S"))
+                        if parsed:
+                            widget.SetValue(d)
+                        else:
+                            widget.SetValue(wx.DateTime.Now())
                 elif wtype == "fontpicker":
                     f = wx.Font(int(val)) if str(val).isdigit() \
                         else wx.FFont(int(val) if val else 12,
@@ -6564,6 +6609,20 @@ class Interpreter:
                 widget.Bind(wx.EVT_LISTBOX, handler)
             elif wtype == "slider":
                 widget.Bind(wx.EVT_SLIDER, handler)
+            elif wtype == "datepicker":
+                ev = getattr(wx, "EVT_DATE_CHANGED", None)
+                if ev is None:
+                    adv = getattr(wx, "adv", None)
+                    ev = getattr(adv, "EVT_DATE_CHANGED", None) if adv else None
+                if ev is not None:
+                    widget.Bind(ev, handler)
+            elif wtype == "timepicker":
+                ev = getattr(wx, "EVT_TIME_CHANGED", None)
+                if ev is None:
+                    adv = getattr(wx, "adv", None)
+                    ev = getattr(adv, "EVT_TIME_CHANGED", None) if adv else None
+                if ev is not None:
+                    widget.Bind(ev, handler)
             elif wtype == "listview":
                 widget.Bind(wx.EVT_LIST_ITEM_SELECTED, handler)
             elif wtype == "tree":
@@ -7294,6 +7353,11 @@ class Interpreter:
                 except Exception:
                     return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
                                                d.GetDay())
+            if wtype == "timepicker":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                return "%02d:%02d" % (d.GetHour(), d.GetMinute())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
@@ -7473,6 +7537,11 @@ class Interpreter:
                 except Exception:
                     return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
                                                d.GetDay())
+            if wtype == "timepicker":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                return "%02d:%02d" % (d.GetHour(), d.GetMinute())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
@@ -8485,6 +8554,23 @@ def _wx_date_format(fmt):
                            ("DD", "%d"), ("YY", "%y")):
         out = out.replace(token, pattern)
     return out
+
+
+def _find_wx_class(name):
+    """Find a wx control class, importing wx.adv if it lives there."""
+    cls = getattr(wx, name, None)
+    if cls is not None:
+        return cls
+    try:
+        mod = sys.modules.get("wx.adv")
+        if mod is None:
+            mod = importlib.import_module("wx.adv")
+            sys.modules["wx.adv"] = mod
+        if not hasattr(wx, "adv"):
+            wx.adv = mod
+        return getattr(mod, name, None)
+    except Exception:
+        return None
 
 
 class JITCompiler:

@@ -2103,6 +2103,9 @@ add a three state checkbox called ___ to ___   # value can be "unknown"
 add a date picker called ___ to ___     # value in: "YYYY-MM-DD"
 add a date picker called ___ with format "DD-MM-YYYY" to ___
                                         # dates read and written in that format
+add a time picker called ___ to ___     # value in: "HH:MM" — a wx-native
+                                        # date picker; a real calendar is
+                                        # used when the build lacks one
 add a font picker called ___ to ___     # value in: the font's name
 add a color picker called ___ to ___    # value in: "#RRGGBB"
 add ___ to ___ aligned left | right | center | top | bottom  # pick one
