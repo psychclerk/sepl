@@ -2416,6 +2416,13 @@ class Parser:
                 target = self.expect_name().value
                 return self._with_align(AddControl(line, "timepicker", name,
                                                    target))
+            if self.match_keyword("a", "calendar", "called"):
+                self.consume_keyword("a", "calendar", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                target = self.expect_name().value
+                return self._with_align(AddControl(line, "calendar", name,
+                                                   target))
             if self.match_keyword("a", "font", "picker", "called"):
                 self.consume_keyword("a", "font", "picker", "called")
                 name = self.expect_name().value
@@ -4853,6 +4860,18 @@ class Interpreter:
                     w = wx.TextCtrl(container)
                 sizer.Add(w, 0, plain, 4)
                 self.widgets[new_name] = w
+            elif node.control_type == "calendar":
+                cal_cls = _find_wx_class("CalendarCtrl")
+                if cal_cls is None:
+                    raise SEPLRuntimeError(
+                        "The calendar widget needs wx.adv.CalendarCtrl, "
+                        "which this wx build does not have", node.line)
+                adv = getattr(wx, "adv", None)
+                style = getattr(adv, "CAL_SHOW_HOLIDAYS", 0) if adv else 0
+                w = cal_cls(container, -1, wx.DateTime.Today(), style=style)
+                w._sepl_date_format = "%Y-%m-%d"
+                sizer.Add(w, 0, plain, 4)
+                self.widgets[new_name] = w
             elif node.control_type == "fontpicker":
                 w = wx.FontPickerCtrl(container)
                 sizer.Add(w, 0, plain, 4)
@@ -5266,6 +5285,13 @@ class Interpreter:
                             widget.SetValue(d)
                         else:
                             widget.SetValue(wx.DateTime.Now())
+                elif wtype == "calendar":
+                    txt = str(val)
+                    d = wx.DateTime()
+                    if txt and d.ParseFormat(txt, "%Y-%m-%d"):
+                        widget.SetValue(d)
+                    else:
+                        widget.SetValue(wx.DateTime.Today())
                 elif wtype == "fontpicker":
                     f = wx.Font(int(val)) if str(val).isdigit() \
                         else wx.FFont(int(val) if val else 12,
@@ -6623,6 +6649,13 @@ class Interpreter:
                     ev = getattr(adv, "EVT_TIME_CHANGED", None) if adv else None
                 if ev is not None:
                     widget.Bind(ev, handler)
+            elif wtype == "calendar":
+                ev = None
+                adv = getattr(wx, "adv", None)
+                if adv is not None:
+                    ev = getattr(adv, "EVT_CALENDAR_SEL_CHANGED", None)
+                if ev is not None:
+                    widget.Bind(ev, handler)
             elif wtype == "listview":
                 widget.Bind(wx.EVT_LIST_ITEM_SELECTED, handler)
             elif wtype == "tree":
@@ -7358,6 +7391,16 @@ class Interpreter:
                 if isinstance(d, str):
                     return d
                 return "%02d:%02d" % (d.GetHour(), d.GetMinute())
+            if wtype == "calendar":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
+                try:
+                    return d.Format(fmt)
+                except Exception:
+                    return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                               d.GetDay())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
@@ -7542,6 +7585,16 @@ class Interpreter:
                 if isinstance(d, str):
                     return d
                 return "%02d:%02d" % (d.GetHour(), d.GetMinute())
+            if wtype == "calendar":
+                d = widget.GetValue()
+                if isinstance(d, str):
+                    return d
+                fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
+                try:
+                    return d.Format(fmt)
+                except Exception:
+                    return "%04d-%02d-%02d" % (d.GetYear(), d.GetMonth() + 1,
+                                               d.GetDay())
             if wtype == "fontpicker":
                 return widget.GetSelectedFont().GetFaceName()
             if wtype == "colorpicker":
