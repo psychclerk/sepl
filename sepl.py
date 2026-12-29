@@ -4841,7 +4841,7 @@ class Interpreter:
                         w._sepl_date_format = _wx_date_format(
                             getattr(node, "date_format", None) or "YYYY-MM-DD")
                         try:
-                            w.SetValue(wx.DateTime.Today())
+                            _date_widget_set(w, wx.DateTime.Today())
                         except Exception:
                             pass
                     else:
@@ -5274,9 +5274,9 @@ class Interpreter:
                                 d = wx.DateTime()
                                 parsed = bool(d.ParseFormat(txt, "%Y-%m-%d"))
                         if parsed:
-                            widget.SetValue(d)
+                            _date_widget_set(widget, d)
                         else:
-                            widget.SetValue(wx.DateTime.Today())
+                            _date_widget_set(widget, wx.DateTime.Today())
                 elif wtype == "timepicker":
                     txt = str(val)
                     if isinstance(widget, wx.TextCtrl):
@@ -5295,9 +5295,9 @@ class Interpreter:
                     txt = str(val)
                     d = wx.DateTime()
                     if txt and d.ParseFormat(txt, "%Y-%m-%d"):
-                        widget.SetValue(d)
+                        _date_widget_set(widget, d)
                     else:
-                        widget.SetValue(wx.DateTime.Today())
+                        _date_widget_set(widget, wx.DateTime.Today())
                 elif wtype == "fontpicker":
                     f = wx.Font(int(val)) if str(val).isdigit() \
                         else wx.FFont(int(val) if val else 12,
@@ -7392,7 +7392,7 @@ class Interpreter:
                     return None
                 return widget.GetItemText(selected)
             if wtype == "datepicker":
-                d = widget.GetValue()
+                d = _date_widget_get(widget)
                 if isinstance(d, str):
                     return d
                 fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
@@ -7407,7 +7407,7 @@ class Interpreter:
                     return d
                 return "%02d:%02d" % (d.GetHour(), d.GetMinute())
             if wtype == "calendar":
-                d = widget.GetValue()
+                d = _date_widget_get(widget)
                 if isinstance(d, str):
                     return d
                 fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
@@ -7586,7 +7586,7 @@ class Interpreter:
             if wtype == "radiobutton":
                 return bool(widget.GetValue())
             if wtype == "datepicker":
-                d = widget.GetValue()
+                d = _date_widget_get(widget)
                 if isinstance(d, str):
                     return d
                 fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
@@ -7601,7 +7601,7 @@ class Interpreter:
                     return d
                 return "%02d:%02d" % (d.GetHour(), d.GetMinute())
             if wtype == "calendar":
-                d = widget.GetValue()
+                d = _date_widget_get(widget)
                 if isinstance(d, str):
                     return d
                 fmt = getattr(widget, "_sepl_date_format", "%Y-%m-%d")
@@ -8639,6 +8639,22 @@ def _find_wx_class(name):
         return getattr(mod, name, None)
     except Exception:
         return None
+
+
+def _date_widget_set(widget, d):
+    """Set a date on a wx date control: DatePicker/TimePicker use SetValue,
+    CalendarCtrl uses SetDate."""
+    if hasattr(widget, "SetValue"):
+        widget.SetValue(d)
+    else:
+        widget.SetDate(d)
+
+
+def _date_widget_get(widget):
+    """Read a date from a wx date control, whichever getter it has."""
+    if hasattr(widget, "GetValue"):
+        return widget.GetValue()
+    return widget.GetDate()
 
 
 class JITCompiler:
