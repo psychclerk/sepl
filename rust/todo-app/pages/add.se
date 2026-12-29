@@ -8,11 +8,11 @@ newTitle = the posted value "title"
 newNotes = the posted value "notes"
 newDue = the posted value "due"
 
-openTasks = find all records in tasks in tasksDb where done == false
+allTasks = find all records in tasks in tasksDb
 
 if newTitle != "":
     set nextId to 1
-    for each t in openTasks:
+    for each t in allTasks:
         if t.taskId >= nextId:
             set nextId to t.taskId + 1
     if newDue == "":
@@ -27,7 +27,7 @@ put a breadcrumb with ["Tasks", "Add a task"]
 start a form
 put a text box called "title" saying "What needs doing?"
 put a text area called "notes" saying "Notes (optional)"
-put a text box called "due" saying "Due date (leave empty for today)"
+put a date picker called "due" saying "Due date (leave empty for today)"
 put a submit button saying "Add the task"
 end the form
 

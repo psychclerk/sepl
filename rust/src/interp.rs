@@ -1072,6 +1072,30 @@ impl Interp {
                         };
                         self.put_body(html);
                     }
+                    "datepicker" => {
+                        let name = key.clone().unwrap_or_default();
+                        let label = get(self, label)?;
+                        let default_value = match items {
+                            Some(e) => get(self, &Some(e.clone()))?,
+                            None => String::new(),
+                        };
+                        let control = format!(
+                            "<input type=\"date\" id=\"f-{0}\" name=\"{0}\" value=\"{1}\">",
+                            esc(&name),
+                            esc(&default_value)
+                        );
+                        let html = if label.is_empty() {
+                            format!("<div class=\"field\">{}</div>", control)
+                        } else {
+                            format!(
+                                "<div class=\"field\"><label for=\"f-{0}\">{1}</label>{2}</div>",
+                                esc(&name),
+                                esc(&label),
+                                control
+                            )
+                        };
+                        self.put_body(html);
+                    }
                     "dropdown" => {
                         let name = key.clone().unwrap_or_default();
                         let entries = get_items(self, items)?;

@@ -1497,6 +1497,7 @@ put a text box called "name" saying "Your name"
 put a password box called "pass" saying "Password"
 put a text area called "msg" saying "Message"
 put a dropdown called "colour" with ["red", "green", "blue"]
+put a date picker called "due" saying "Due date"      # a real date widget
 put a checkbox called "agree" saying "I agree"
 put a submit button saying "Send"
 end the form
