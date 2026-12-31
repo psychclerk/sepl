@@ -100,7 +100,8 @@ center the window mainWindow
 
 create a horizontal layout called outer on mainWindow
 
-create a vertical layout called palCol on outer
+create a horizontal layout called palWrap on outer
+create a vertical layout called palCol on palWrap
 add a button called palLabel to palCol
 set palLabel caption to "Label"
 add a button called palHeading to palCol
@@ -592,4 +593,4 @@ when board is released:
 
 renderBoard()
 show the mainWindow
-run the event loop
+run the event loop for mainWindow
