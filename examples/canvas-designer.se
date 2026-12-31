@@ -315,7 +315,9 @@ define a task called addPart:
     autoName(t)
     defSize(t)
     newCount = newCount + 1
-    add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + newCount * 17, recY = 60 + newCount * 13, recW = defW, recH = defH
+    existingParts = find all records in parts in db
+    dropSlot = length(existingParts) % 6
+    add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + dropSlot * 24, recY = 60 + dropSlot * 20, recW = defW, recH = defH
     taken = find all records in parts in db where recName == candidate
     selId = taken.first.recId
     renderBoard()
