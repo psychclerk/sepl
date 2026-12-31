@@ -175,7 +175,7 @@ KEYWORDS = {
     # oop
     "give", "it", "property", "new", "constructor", "extends",
     # gui
-    "window", "button", "label", "box", "heading", "layout",
+    "window", "button", "label", "box", "heading", "layout", "draw",
     "vertical", "horizontal", "grid", "scrollable", "tab",
     "its", "title", "size", "by", "show", "caption", "when",
     "clicked", "entered", "run", "event", "loop", "bind",
@@ -993,6 +993,20 @@ class ReadCaret(Node):
 
 
 @dataclass
+class ReadCanvasMouse(Node):
+    target: str
+
+
+@dataclass
+class DrawOn(Node):
+    target: str
+    kind: str  # rectangle / circle / line / text
+    params: dict
+    color: Any = None
+    filled: bool = False
+
+
+@dataclass
 class SetStatusField(Node):
     control: str
     value: Any
@@ -1545,6 +1559,12 @@ class Parser:
                 self.consume_keyword("clear", "the", "menu")
                 mname = self.expect_name().value
                 return MenuClear(line, mname)
+            if kw == "clear" and self.match_keyword("clear", "the", "canvas"):
+                self.consume_keyword("clear", "the", "canvas")
+                cname = self.expect_name().value
+                return DrawOn(line, cname, "clear", {})
+            if kw == "draw":
+                return self.parse_draw()
             if kw == "clear":
                 self.advance()
                 var = self.expect("IDENT").value
@@ -2293,6 +2313,12 @@ class Parser:
                 self.consume_keyword("to")
                 win = self.expect("IDENT").value
                 return self._with_align(AddControl(line, "heading", "", win, text))
+            if self.match_keyword("a", "canvas", "called"):
+                self.consume_keyword("a", "canvas", "called")
+                name = self.expect_name().value
+                self.consume_keyword("to")
+                win = self.expect_name().value
+                return self._with_align(AddControl(line, "canvas", name, win))
             if (self.match_keyword("a", "code", "editor", "called")
                     or self.match_keyword("a", "scintilla", "editor", "called")):
                 self.consume_keyword("a", "code", "editor", "called")
@@ -3064,6 +3090,71 @@ class Parser:
                 break
         return FromImport(line, module, names)
 
+    def parse_draw(self) -> Node:
+        """draw a rectangle/circle/line/text on a canvas control."""
+        line = self.peek().line
+        self.advance()  # draw
+        if self.match_keyword("a", "rectangle"):
+            kind = "rectangle"
+            self.consume_keyword("a", "rectangle")
+        elif self.match_keyword("a", "circle"):
+            kind = "circle"
+            self.consume_keyword("a", "circle")
+        elif self.match_keyword("a", "line"):
+            kind = "line"
+            self.consume_keyword("a", "line")
+        elif self.match_keyword("text"):
+            kind = "text"
+            self.consume_keyword("text")
+        else:
+            raise SEPLParseError(
+                "Unknown 'draw' form",
+                line,
+                correction="draw a rectangle / a circle / a line / text "
+                           "... on <canvas>")
+        params = {}
+        if kind == "text":
+            params["text"] = self.parse_expression()
+            self.consume_keyword("on")
+            target = self.expect_name().value
+            self.consume_keyword("at")
+            params["x"] = self.parse_expression()
+            params["y"] = self.parse_expression()
+        else:
+            self.consume_keyword("on")
+            target = self.expect_name().value
+            if kind == "line":
+                self.consume_keyword("from")
+                params["x"] = self.parse_expression()
+                params["y"] = self.parse_expression()
+                self.consume_keyword("to")
+                params["x2"] = self.parse_expression()
+                params["y2"] = self.parse_expression()
+            else:
+                self.consume_keyword("at")
+                params["x"] = self.parse_expression()
+                params["y"] = self.parse_expression()
+                self.consume_keyword("with", "size")
+                if kind == "rectangle":
+                    params["w"] = self.parse_expression()
+                    if self.match_keyword("by"):
+                        self.consume_keyword("by")
+                    params["h"] = self.parse_expression()
+                else:
+                    params["r"] = self.parse_expression()
+        color = None
+        filled = False
+        while True:
+            if color is None and self.match_keyword("color"):
+                self.consume_keyword("color")
+                color = self.parse_expression()
+            elif not filled and self.match_keyword("filled"):
+                self.advance()
+                filled = True
+            else:
+                break
+        return DrawOn(line, target, kind, params, color, filled)
+
     def parse_when(self) -> Node:
         line = self.peek().line
         self.consume_keyword("when")
@@ -3507,6 +3598,15 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadControlValue(line, cname)
+        if (tok.type in ("IDENT", "KEYWORD")
+                and str(tok.value).lower() == "canvas"
+                and str(self.peek(1).value).lower() == "mouse"
+                and str(self.peek(2).value).lower() == "in"):
+            self.advance()
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadCanvasMouse(line, cname)
         if tok.type in ("IDENT", "KEYWORD") and str(tok.value).lower() \
                 in ("position", "size", "scroll") \
                 and self.peek(1).type in ("KEYWORD", "IDENT") \
@@ -5096,6 +5196,26 @@ class Interpreter:
                 w.AddRoot("root")
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
+            elif node.control_type == "canvas":
+                w = wx.Panel(container, size=(400, 300),
+                             style=wx.FULL_REPAINT_ON_RESIZE)
+                w.SetBackgroundColour(wx.Colour(255, 255, 255))
+                w._sepl_ops = []
+                w._sepl_mouse = (0, 0)
+                w.Bind(wx.EVT_PAINT,
+                       lambda evt, p=w: _paint_canvas(p))
+                def _track_canvas_mouse(ev, p=w):
+                    try:
+                        pos = ev.GetPosition()
+                        p._sepl_mouse = (pos.x, pos.y)
+                    except Exception:
+                        pass
+                w.Bind(wx.EVT_MOTION, _track_canvas_mouse)
+                w.Bind(wx.EVT_LEFT_DOWN, _track_canvas_mouse)
+                w.Bind(wx.EVT_LEFT_UP, _track_canvas_mouse)
+                sizer.Add(w, 1, expand, 4)
+                self.widgets[new_name] = w
+                self.widget_types[new_name] = "canvas"
             elif node.control_type == "separator":
                 w = wx.StaticLine(container)
                 sizer.Add(w, 0, expand, 8)
@@ -5449,6 +5569,29 @@ class Interpreter:
                 raise SEPLRuntimeError(
                     f"Unknown property '{node.prop}'", node.line
                 )
+        elif isinstance(node, DrawOn):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None or self.widget_types.get(cname) != "canvas":
+                raise SEPLRuntimeError(
+                    f"Canvas {node.target!r} not found — "
+                    f"add a canvas called {node.target} first",
+                    node.line)
+            if node.kind == "clear":
+                widget._sepl_ops = []
+                widget.Refresh()
+                return
+            params = {k: self.eval(v, env)
+                      for k, v in node.params.items()}
+            params["kind"] = node.kind
+            if node.color is not None:
+                params["color"] = self.eval(node.color, env)
+            else:
+                params["color"] = "black"
+            params["filled"] = bool(node.filled)
+            widget._sepl_ops.append(params)
+            widget.Refresh()
+
         elif isinstance(node, SetStatusField):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
@@ -6625,10 +6768,26 @@ class Interpreter:
                 widget.Bind(wx.EVT_BUTTON, handler)
             elif wtype == "checkbox":
                 widget.Bind(wx.EVT_CHECKBOX, handler)
+            elif wtype == "canvas":
+                widget.Bind(wx.EVT_LEFT_DOWN, handler)
             else:
                 raise SEPLRuntimeError(
-                    f"'{name}' does not support clicked events", line
-                )
+                    f"'{name}' does not support clicked events",
+                    line)
+        elif event_word == "dragged":
+            if wtype == "canvas":
+                widget.Bind(wx.EVT_MOTION, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support dragged events",
+                    line)
+        elif event_word == "released":
+            if wtype == "canvas":
+                widget.Bind(wx.EVT_LEFT_UP, handler)
+            else:
+                raise SEPLRuntimeError(
+                    f"'{name}' does not support released events",
+                    line)
         elif event_word == "entered":
             if wtype == "textbox":
                 widget.Bind(wx.EVT_TEXT_ENTER, handler)
@@ -7325,29 +7484,62 @@ class Interpreter:
                 "Only lists and dictionaries support [index]", node.line)
         if isinstance(node, DictGet):
             key = self.eval(node.key, env)
-            d = env[node.dict_var]
+            if node.dict_var in env:
+                d = env[node.dict_var]
+            elif node.dict_var in self.globals:
+                d = self.globals[node.dict_var]
+            else:
+                raise SEPLRuntimeError(
+                    f"'{node.dict_var}' is not defined", node.line)
+            if not isinstance(d, dict):
+                raise SEPLRuntimeError(
+                    f"'{node.dict_var}' is not a dictionary", node.line)
             if key not in d:
                 raise SEPLRuntimeError(f"Key '{key}' not found in dictionary", node.line)
             return d[key]
         if isinstance(node, DictContains):
             key = self.eval(node.key, env)
-            d = env[node.dict_var]
-            return key in d
+            if node.dict_var in env:
+                d = env[node.dict_var]
+            elif node.dict_var in self.globals:
+                d = self.globals[node.dict_var]
+            else:
+                d = ""
+            if isinstance(d, dict):
+                return key in d
+            return str(key) in str(d)
         if isinstance(node, DictKeys):
-            d = env[node.dict_var]
+            if node.dict_var in env:
+                d = env[node.dict_var]
+            elif node.dict_var in self.globals:
+                d = self.globals[node.dict_var]
+            else:
+                raise SEPLRuntimeError(
+                    f"'{node.dict_var}' is not defined", node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return list(d.keys())
         if isinstance(node, DictValues):
-            d = env[node.dict_var]
+            if node.dict_var in env:
+                d = env[node.dict_var]
+            elif node.dict_var in self.globals:
+                d = self.globals[node.dict_var]
+            else:
+                raise SEPLRuntimeError(f"'{node.dict_var}' is not defined", node.line)
             if not isinstance(d, dict):
                 raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
             return list(d.values())
         if isinstance(node, DictHasKey):
-            d = env[node.dict_var]
-            if not isinstance(d, dict):
-                raise SEPLRuntimeError(f"'{node.dict_var}' is not a dictionary", node.line)
-            return self.eval(node.key, env) in d
+            key = self.eval(node.key, env)
+            if node.dict_var in env:
+                d = env[node.dict_var]
+            elif node.dict_var in self.globals:
+                d = self.globals[node.dict_var]
+            else:
+                d = ""
+            if isinstance(d, dict):
+                return key in d
+            return str(key) in str(d)
         if isinstance(node, ReadCaret):
             cname = self._resolve_widget_name(node.control, env)
             widget = self.widgets.get(cname)
@@ -7472,6 +7664,15 @@ class Interpreter:
             if node.which == "maximized":
                 return bool(win.IsMaximized())
             return bool(win.IsIconized())
+        if isinstance(node, ReadCanvasMouse):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            pos = getattr(widget, "_sepl_mouse", (0, 0))
+            return self._new_list([int(pos[0]), int(pos[1])])
+
         if isinstance(node, ReadItemCount):
             cname = self._resolve_widget_name(node.target, env)
             widget = self.widgets.get(cname)
@@ -8613,6 +8814,57 @@ def execute_source(source: str, interpreter: Optional[Interpreter] = None):
 import keyword as _jit_keyword
 import pickle as _jit_pickle
 import base64 as _jit_base64
+
+
+def _wx_colour(spec):
+    """A wx colour from a name, #rrggbb or 'r g b'."""
+    try:
+        s = str(spec).strip()
+        if s.startswith("#") and len(s) == 7:
+            return wx.Colour(int(s[1:3], 16), int(s[3:5], 16),
+                             int(s[5:7], 16))
+        parts = s.replace(",", " ").split()
+        if len(parts) == 3 and all(x.isdigit() for x in parts):
+            return wx.Colour(int(parts[0]), int(parts[1]), int(parts[2]))
+        c = wx.Colour(s)
+        if c.IsOk():
+            return c
+    except Exception:
+        pass
+    return wx.Colour(30, 30, 30)
+
+
+def _paint_canvas(panel):
+    """Repaint a canvas control from its stored draw operations."""
+    try:
+        dc = wx.AutoBufferedPaintDC(panel)
+    except Exception:
+        return
+    dc.SetBackground(wx.Brush(panel.GetBackgroundColour()))
+    dc.Clear()
+    for op in getattr(panel, "_sepl_ops", []):
+        try:
+            kind = op.get("kind")
+            if kind == "rectangle":
+                color = _wx_colour(op["color"])
+                dc.SetPen(wx.Pen(color))
+                dc.SetBrush(wx.Brush(color) if op["filled"]
+                            else wx.TRANSPARENT_BRUSH)
+                dc.DrawRectangle(op["x"], op["y"], op["w"], op["h"])
+            elif kind == "circle":
+                color = _wx_colour(op["color"])
+                dc.SetPen(wx.Pen(color))
+                dc.SetBrush(wx.Brush(color) if op["filled"]
+                            else wx.TRANSPARENT_BRUSH)
+                dc.DrawCircle(op["x"], op["y"], op["r"])
+            elif kind == "line":
+                dc.SetPen(wx.Pen(_wx_colour(op["color"])))
+                dc.DrawLine(op["x"], op["y"], op["x2"], op["y2"])
+            elif kind == "text":
+                dc.SetTextForeground(_wx_colour(op["color"]))
+                dc.DrawText(str(op["text"]), op["x"], op["y"])
+        except Exception:
+            pass
 
 
 def _wx_date_format(fmt):
