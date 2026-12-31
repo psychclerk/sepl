@@ -124,6 +124,28 @@ add a button called palDate to palCol
 set palDate caption to "Date picker"
 add a button called palSep to palCol
 set palSep caption to "Separator"
+add a button called palTime to palCol
+set palTime caption to "Time picker"
+add a button called palCalendar to palCol
+set palCalendar caption to "Calendar"
+add a button called palFont to palCol
+set palFont caption to "Font picker"
+add a button called palColor to palCol
+set palColor caption to "Color picker"
+add a button called palTri to palCol
+set palTri caption to "Three-state check"
+add a button called palImage to palCol
+set palImage caption to "Image"
+add a button called palListView to palCol
+set palListView caption to "List view"
+add a button called palCode to palCol
+set palCode caption to "Code editor"
+add a button called palMarkdown to palCol
+set palMarkdown caption to "Markdown viewer"
+add a button called palWeb to palCol
+set palWeb caption to "Web view"
+add a button called palTree to palCol
+set palTree caption to "Tree"
 add a label called hintLabel to palCol
 set hintLabel caption to "Drag to move\nHandle = resize\nDbl-click = edit\nRight-click = edit\nArrows nudge, Del\nCorner grip = resize window"
 
@@ -314,6 +336,70 @@ define a task called drawPart:
         draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
         draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
         draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "timepicker":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "calendar":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw 22 filled color "#305496"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        calX = dx + 10
+        calY = dy + 34
+        repeat while calY < dy + dh - 8:
+            draw a line on board from dx + 8 calY to dx + dw - 8 calY color "#e2e2e2"
+            calY = calY + 22
+    otherwise if rec.recType == "fontpicker" or rec.recType == "colorpicker":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        if rec.recType == "colorpicker":
+            draw a rectangle on board at dx + 4 dy + 4 with size dw - 24 dh - 8 filled color "#4670b4"
+    otherwise if rec.recType == "tristate":
+        draw a rectangle on board at dx dy + 4 with size 14 14 filled color "#ffffff"
+        draw a rectangle on board at dx dy + 4 with size 14 14 color "#6e6e6e"
+        draw a rectangle on board at dx + 4 dy + 8 with size 6 6 filled color "#6e6e6e"
+        draw text dt on board at dx + 22 dy + 3 color "#1e1e1e"
+    otherwise if rec.recType == "image":
+        draw a rectangle on board at dx dy with size dw dh filled color "#f0f0f0"
+        draw a line on board from dx + 4 dy + dh - 6 to dx + dw / 2 dy + 6 color "#b0b0b0"
+        draw a line on board from dx + dw / 2 dy + 6 to dx + dw - 4 dy + dh - 6 color "#b0b0b0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "listview":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw 20 filled color "#d8d8d8"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        lvY = dy + 40
+        repeat while lvY < dy + dh - 6:
+            draw a line on board from dx + 2 lvY to dx + dw - 2 lvY color "#e2e2e2"
+            lvY = lvY + 22
+    otherwise if rec.recType == "codeeditor":
+        draw a rectangle on board at dx dy with size dw dh filled color "#2b2b2b"
+        ceY = dy + 18
+        repeat while ceY < dy + dh - 8:
+            draw a line on board from dx + 10 ceY to dx + dw - 10 ceY color "#4a4a4a"
+            ceY = ceY + 18
+        draw a rectangle on board at dx dy with size dw dh color "#555555"
+    otherwise if rec.recType == "markdownviewer":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw text dt on board at dx + 8 dy + 8 color "#1e1e1e"
+        mdY = dy + 40
+        repeat while mdY < dy + dh - 10:
+            draw a line on board from dx + 8 mdY to dx + dw - 8 mdY color "#d8d8d8"
+            mdY = mdY + 20
+    otherwise if rec.recType == "webview":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw 24 filled color "#e8e8e8"
+        draw a rectangle on board at dx + 6 dy + 4 with size dw - 12 16 filled color "#ffffff"
+        draw a rectangle on board at dx + 6 dy + 4 with size dw - 12 16 color "#b0b0b0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "tree":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw text "v item one" on board at dx + 8 dy + 8 color "#1e1e1e"
+        draw text "v item two" on board at dx + 22 dy + 28 color "#1e1e1e"
+        draw text "item three" on board at dx + 36 dy + 48 color "#1e1e1e"
     otherwise if rec.recType == "separator":
         draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
 
@@ -415,6 +501,42 @@ define a task called defSize:
     otherwise if t == "datepicker":
         defW = 120
         defH = 26
+    otherwise if t == "timepicker":
+        defW = 120
+        defH = 26
+    otherwise if t == "calendar":
+        defW = 220
+        defH = 180
+    otherwise if t == "fontpicker":
+        defW = 130
+        defH = 26
+    otherwise if t == "colorpicker":
+        defW = 130
+        defH = 26
+    otherwise if t == "tristate":
+        defW = 140
+        defH = 24
+        defText = "Maybe"
+    otherwise if t == "image":
+        defW = 120
+        defH = 90
+    otherwise if t == "listview":
+        defW = 180
+        defH = 120
+    otherwise if t == "codeeditor":
+        defW = 220
+        defH = 140
+        defText = "# code"
+    otherwise if t == "markdownviewer":
+        defW = 220
+        defH = 140
+        defText = "# Title"
+    otherwise if t == "webview":
+        defW = 260
+        defH = 160
+    otherwise if t == "tree":
+        defW = 180
+        defH = 140
     otherwise if t == "separator":
         defW = 200
         defH = 8
@@ -609,6 +731,28 @@ define a task called labelFor:
         dispName = "Progress bar"
     otherwise if t == "datepicker":
         dispName = "Date picker"
+    otherwise if t == "timepicker":
+        dispName = "Time picker"
+    otherwise if t == "calendar":
+        dispName = "Calendar"
+    otherwise if t == "fontpicker":
+        dispName = "Font picker"
+    otherwise if t == "colorpicker":
+        dispName = "Color picker"
+    otherwise if t == "tristate":
+        dispName = "Three-state check"
+    otherwise if t == "image":
+        dispName = "Image"
+    otherwise if t == "listview":
+        dispName = "List view"
+    otherwise if t == "codeeditor":
+        dispName = "Code editor"
+    otherwise if t == "markdownviewer":
+        dispName = "Markdown viewer"
+    otherwise if t == "webview":
+        dispName = "Web view"
+    otherwise if t == "tree":
+        dispName = "Tree"
     otherwise if t == "separator":
         dispName = "Separator"
     otherwise:
@@ -953,6 +1097,16 @@ define a task called emitPart:
         code = code + "add an image called " + nm + " to " + rowVar + nl
         if dt2 != "":
             code = code + "set " + nm + " image to \"" + dt2 + "\"" + nl
+    otherwise if t == "listview":
+        code = code + "add a list view called " + nm + " to " + rowVar + nl
+    otherwise if t == "codeeditor":
+        code = code + "add a code editor called " + nm + " to " + rowVar + nl
+    otherwise if t == "markdownviewer":
+        code = code + "add a markdown viewer called " + nm + " to " + rowVar + nl
+    otherwise if t == "webview":
+        code = code + "add a web view called " + nm + " to " + rowVar + nl
+    otherwise if t == "tree":
+        code = code + "add a tree called " + nm + " to " + rowVar + nl
     otherwise if t == "separator":
         code = code + "add a separator to " + rowVar + nl
     if t == "dropdown" or t == "list":
@@ -1106,6 +1260,28 @@ when palDate is clicked:
     addPart("datepicker")
 when palSep is clicked:
     addPart("separator")
+when palTime is clicked:
+    addPart("timepicker")
+when palCalendar is clicked:
+    addPart("calendar")
+when palFont is clicked:
+    addPart("fontpicker")
+when palColor is clicked:
+    addPart("colorpicker")
+when palTri is clicked:
+    addPart("tristate")
+when palImage is clicked:
+    addPart("image")
+when palListView is clicked:
+    addPart("listview")
+when palCode is clicked:
+    addPart("codeeditor")
+when palMarkdown is clicked:
+    addPart("markdownviewer")
+when palWeb is clicked:
+    addPart("webview")
+when palTree is clicked:
+    addPart("tree")
 
 when board is clicked:
     boardClicked()
