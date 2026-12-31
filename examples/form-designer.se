@@ -1,0 +1,543 @@
+# form-designer.se — a form designer for SEPL, written in SEPL itself,
+# the way Freeform was written in Liberty BASIC.
+#
+# Pick controls from the palette, arrange them into rows, then press
+# "Generate SEPL code": the designer writes the window, the layouts, the
+# controls and event-handler outlines as a ready-to-run .se program.
+# The form being designed lives in formdesigner.db, so it is still
+# there the next time you run the designer.
+#
+# Run with: python sepl.py examples/form-designer.se
+
+# ---------------------------------------------------------------- state
+
+db = open the database "formdesigner.db"
+
+create a table called controls in db:
+    add an integer column called recId as the primary key
+    add an integer column called recRow
+    add an integer column called recPos
+    add a text column called recName
+    add a text column called recType
+    add a text column called recText
+    add a text column called recItems
+
+create a table called props in db:
+    add an integer column called pid as the primary key
+    add a text column called ptitle
+    add an integer column called pwidth
+    add an integer column called pheight
+    add a boolean column called pcenter
+
+pp = find all records in props in db
+if pp.isEmpty == true:
+    add a new record to props in db with ptitle = "My window", pwidth = 640, pheight = 480, pcenter = true
+    pp = find all records in props in db
+formTitle = pp.first.ptitle
+formWide = pp.first.pwidth
+formHigh = pp.first.pheight
+formCenter = pp.first.pcenter
+
+nl = newline()
+selId = 0
+# cross-task variables (assignments inside tasks stay local unless
+# the name already exists here at the top level)
+n = 0
+done = false
+candidate = ""
+code = ""
+rowVar = ""
+itemsCode = ""
+parts = []
+p2 = ""
+myRow = 0
+myPos = 0
+otherId = 0
+maxRow = 0
+maxPos = 0
+allRecs = []
+rowNum = 1
+nextPos = 1
+candidateName = ""
+dtext = ""
+rowText = ""
+# ---------------------------------------------------------------- window
+
+create a window called mainWindow
+set its title to "SEPL Form Designer"
+set its size to 880 by 640
+center the window mainWindow
+
+create a vertical layout called mainCol on mainWindow
+
+# ---- 1. window properties
+
+add a heading saying "1. The window" to mainCol
+create a horizontal layout called propsRow on mainCol
+add a label called lblTitle to propsRow
+set lblTitle caption to "Title:"
+add a text box called winTitleBox to propsRow
+add a label called lblWide to propsRow
+set lblWide caption to "Width:"
+add a text box called winWideBox to propsRow
+add a label called lblHigh to propsRow
+set lblHigh caption to "Height:"
+add a text box called winHighBox to propsRow
+add a checkbox called centerBox saying "center on screen" to propsRow
+add a button called applyBtn to propsRow
+set applyBtn caption to "Apply"
+
+# ---- 2. palette
+
+add a heading saying "2. Palette - new controls go in the row box" to mainCol
+create a horizontal layout called palRowA on mainCol
+add a button called palLabel to palRowA
+set palLabel caption to "Label"
+add a button called palHeading to palRowA
+set palHeading caption to "Heading"
+add a button called palTextbox to palRowA
+set palTextbox caption to "Text box"
+add a button called palArea to palRowA
+set palArea caption to "Text area"
+add a button called palButton to palRowA
+set palButton caption to "Button"
+add a button called palCheck to palRowA
+set palCheck caption to "Checkbox"
+add a button called palRadio to palRowA
+set palRadio caption to "Radio"
+
+create a horizontal layout called palRowB on mainCol
+add a button called palDrop to palRowB
+set palDrop caption to "Dropdown"
+add a button called palList to palRowB
+set palList caption to "List"
+add a button called palSlider to palRowB
+set palSlider caption to "Slider"
+add a button called palSpin to palRowB
+set palSpin caption to "Spinner"
+add a button called palProg to palRowB
+set palProg caption to "Progress"
+add a button called palDate to palRowB
+set palDate caption to "Date picker"
+add a button called palSep to palRowB
+set palSep caption to "Separator"
+
+create a horizontal layout called palRowC on mainCol
+add a label called lblRow to palRowC
+set lblRow caption to "Row number for new controls:"
+add a text box called rowBox to palRowC
+
+# ---- 3. the controls drawn so far
+
+add a heading saying "3. The form so far — click a row to edit it" to mainCol
+add a list view called ctlTable to mainCol
+add a column saying "Id" to ctlTable
+add a column saying "Row" to ctlTable
+add a column saying "Pos" to ctlTable
+add a column saying "Name" to ctlTable with width 140
+add a column saying "Type" to ctlTable with width 110
+add a column saying "Text" to ctlTable with width 220
+
+# ---- 4. editing the selected control
+
+add a heading saying "4. Edit the selected control" to mainCol
+create a horizontal layout called editRow on mainCol
+add a label called lblName to editRow
+set lblName caption to "Name:"
+add a text box called nameEdit to editRow
+add a label called lblText to editRow
+set lblText caption to "Text:"
+add a text box called textEdit to editRow
+add a label called lblItems to editRow
+set lblItems caption to "Items (comma separated):"
+add a text box called itemsEdit to editRow
+
+create a horizontal layout called editRow2 on mainCol
+add a label called lblEdRow to editRow2
+set lblEdRow caption to "Row:"
+add a text box called editRowBox to editRow2
+add a label called lblEdPos to editRow2
+set lblEdPos caption to "Pos:"
+add a text box called editPosBox to editRow2
+add a button called updateBtn to editRow2
+set updateBtn caption to "Update"
+add a button called deleteBtn to editRow2
+set deleteBtn caption to "Delete"
+add a button called upBtn to editRow2
+set upBtn caption to "Move up"
+add a button called downBtn to editRow2
+set downBtn caption to "Move down"
+
+# ---- 5. actions
+
+create a horizontal layout called actionRow on mainCol
+add a button called generateBtn to actionRow
+set generateBtn caption to "Generate SEPL code"
+add a button called newBtn to actionRow
+set newBtn caption to "New form"
+add a button called quitBtn to actionRow
+set quitBtn caption to "Quit"
+
+add a label called infoLabel to mainCol
+set infoLabel caption to "Ready."
+
+# the code preview window, filled in by Generate and shown then
+create a window called codeWin
+set its title to "Generated SEPL code"
+set its size to 720 by 560
+center the window codeWin
+create a vertical layout called codeCol on codeWin
+create a horizontal layout called codeBtnRow on codeCol
+add a label called lblOut to codeBtnRow
+set lblOut caption to "Save as:"
+add a text box called outFileBox to codeBtnRow
+set outFileBox text to "myform.se"
+add a button called saveCodeBtn to codeBtnRow
+set saveCodeBtn caption to "Save file"
+add a button called copyCodeBtn to codeBtnRow
+set copyCodeBtn caption to "Copy to clipboard"
+add a button called closeCodeBtn to codeBtnRow
+set closeCodeBtn caption to "Close"
+add a code editor called codeEdit to codeCol
+
+# ---------------------------------------------------------------- tasks
+
+define a task called refreshTable:
+    repeat while item count in ctlTable > 0:
+        remove row 1 from ctlTable
+    allRecs = find all records in controls in db
+    for each rec in allRecs:
+        add a row with [rec.recId, rec.recRow, rec.recPos, recName, rec.recType, rec.recText] to ctlTable
+
+define a task called nextName:
+    receive t
+    n = 1
+    candidate = t + n
+    done = false
+    repeat while not done:
+        taken = find all records in controls in db where recName == candidate
+        if taken.isEmpty == true:
+            done = true
+        otherwise:
+            n = n + 1
+            candidate = t + n
+
+define a task called addControl:
+    receive t
+    rowText = text in rowBox
+    if rowText == "":
+        rowNum = 1
+        set rowBox text to "1"
+    otherwise:
+        rowNum = convert rowText to number
+    nextName(t)
+    candidateName = candidate
+    allRecs = find all records in controls in db
+    nextPos = 1
+    for each rec in allRecs:
+        if rec.recRow == rowNum:
+            if rec.recPos >= nextPos:
+                nextPos = rec.recPos + 1
+    dtext = ""
+    if t == "label":
+        dtext = "Label"
+    otherwise if t == "heading":
+        dtext = "Heading"
+    otherwise if t == "button":
+        dtext = "Click me"
+    otherwise if t == "checkbox":
+        dtext = "Option"
+    otherwise if t == "radio":
+        dtext = "Option"
+    add a new record to controls in db with recRow = rowNum, recPos = nextPos, recName = candidateName, recType = t, recText = dtext, recItems = ""
+    refreshTable()
+    set ctlTable value to item count in ctlTable
+    set infoLabel caption to "Added " + candidateName + " to row " + rowNum
+
+define a task called loadSelection:
+    n = selected number in ctlTable
+    if n > 0:
+        recs = find all records in controls in db
+        if n <= number of records in recs:
+            rec = item n in recs
+            selId = rec.recId
+            set nameEdit text to rec.recName
+            set textEdit text to rec.recText
+            set itemsEdit text to rec.recItems
+            set editRowBox text to rec.recRow
+            set editPosBox text to rec.recPos
+            set infoLabel caption to "Selected " + rec.recName
+
+define a task called updateSelected:
+    if selId == 0:
+        say "Select a control in the table first."
+    otherwise:
+        update controls in db:
+            set recName = text in nameEdit where recId == selId
+        update controls in db:
+            set recText = text in textEdit where recId == selId
+        update controls in db:
+            set recItems = text in itemsEdit where recId == selId
+        update controls in db:
+            set recRow = convert text in editRowBox to number where recId == selId
+        update controls in db:
+            set recPos = convert text in editPosBox to number where recId == selId
+        refreshTable()
+        set infoLabel caption to "Updated."
+
+define a task called deleteSelected:
+    if selId == 0:
+        say "Select a control to delete first."
+    otherwise:
+        delete records from controls in db where recId == selId
+        selId = 0
+        refreshTable()
+        set infoLabel caption to "Deleted."
+
+define a task called moveUp:
+    if selId == 0:
+        say "Select a control first."
+    otherwise:
+        allRecs = find all records in controls in db
+        for each rec in allRecs:
+            if rec.recId == selId:
+                myRow = rec.recRow
+                myPos = rec.recPos
+        if myPos <= 1:
+            set infoLabel caption to "Already first in its row."
+        otherwise:
+            for each rec in allRecs:
+                if rec.recRow == myRow:
+                    if rec.recPos == myPos - 1:
+                        otherId = rec.recId
+            update controls in db:
+                set recPos = myPos - 1 where recId == selId
+            update controls in db:
+                set recPos = myPos where recId == otherId
+            refreshTable()
+            set infoLabel caption to "Moved up."
+
+define a task called moveDown:
+    if selId == 0:
+        say "Select a control first."
+    otherwise:
+        allRecs = find all records in controls in db
+        for each rec in allRecs:
+            if rec.recId == selId:
+                myRow = rec.recRow
+                myPos = rec.recPos
+        maxPos = 0
+        for each rec in allRecs:
+            if rec.recRow == myRow:
+                if rec.recPos > maxPos:
+                    maxPos = rec.recPos
+        if myPos >= maxPos:
+            set infoLabel caption to "Already last in its row."
+        otherwise:
+            for each rec in allRecs:
+                if rec.recRow == myRow:
+                    if rec.recPos == myPos + 1:
+                        otherId = rec.recId
+            update controls in db:
+                set recPos = myPos + 1 where recId == selId
+            update controls in db:
+                set recPos = myPos where recId == otherId
+            refreshTable()
+            set infoLabel caption to "Moved down."
+
+define a task called emitControl:
+    receive rec
+    t = rec.recType
+    nm = rec.recName
+    ctext = replace(rec.recText, "\"", "'")
+    if t == "label":
+        code = code + "add a label called " + nm + " to " + rowVar + nl
+        if ctext != "":
+            code = code + "set " + nm + " caption to \"" + ctext + "\"" + nl
+    otherwise if t == "heading":
+        code = code + "add a heading saying \"" + ctext + "\" to " + rowVar + nl
+    otherwise if t == "textbox":
+        code = code + "add a text box called " + nm + " to " + rowVar + nl
+        if ctext != "":
+            code = code + "set " + nm + " text to \"" + ctext + "\"" + nl
+    otherwise if t == "textarea":
+        code = code + "add a text area called " + nm + " to " + rowVar + nl
+    otherwise if t == "button":
+        code = code + "add a button called " + nm + " to " + rowVar + nl
+        if ctext != "":
+            code = code + "set " + nm + " caption to \"" + ctext + "\"" + nl
+    otherwise if t == "checkbox":
+        code = code + "add a checkbox called " + nm + " saying \"" + ctext + "\" to " + rowVar + nl
+    otherwise if t == "radio":
+        code = code + "add a radio button called " + nm + " saying \"" + ctext + "\" to " + rowVar + nl
+    otherwise if t == "dropdown":
+        code = code + "add a dropdown called " + nm + " to " + rowVar + nl
+    otherwise if t == "list":
+        code = code + "add a list called " + nm + " to " + rowVar + nl
+    otherwise if t == "slider":
+        code = code + "add a slider called " + nm + " to " + rowVar + nl
+    otherwise if t == "spinner":
+        code = code + "add a spinner called " + nm + " to " + rowVar + nl
+    otherwise if t == "progress":
+        code = code + "add a progress bar called " + nm + " to " + rowVar + nl
+    otherwise if t == "datepicker":
+        code = code + "add a date picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "separator":
+        code = code + "add a separator to " + rowVar + nl
+    if t == "dropdown" or t == "list":
+        if rec.recItems != "":
+            parts = split(rec.recItems, ",")
+            itemsCode = ""
+            for each p in parts:
+                p2 = trim(replace(p, "\"", "'"))
+                if itemsCode == "":
+                    itemsCode = "\"" + p2 + "\""
+                otherwise:
+                    itemsCode = itemsCode + ", \"" + p2 + "\""
+            code = code + "set " + nm + " items to [" + itemsCode + "]" + nl
+
+define a task called generateCode:
+    formTitle2 = replace(formTitle, "\"", "'")
+    code = "# " + formTitle2 + " - designed with the SEPL form designer"
+    code = code + nl + "# Run with: python sepl.py " + text in outFileBox
+    code = code + nl + nl + "create a window called mainWindow"
+    code = code + nl + "set its title to \"" + formTitle2 + "\""
+    code = code + nl + "set its size to " + formWide + " by " + formHigh
+    if formCenter:
+        code = code + nl + "center the window mainWindow"
+    code = code + nl + nl + "create a vertical layout called mainCol on mainWindow"
+    allRecs = find all records in controls in db
+    maxRow = 0
+    maxPos = 0
+    for each rec in allRecs:
+        if rec.recRow > maxRow:
+            maxRow = rec.recRow
+        if rec.recPos > maxPos:
+            maxPos = rec.recPos
+    rowNo = 1
+    repeat while rowNo <= maxRow:
+        rowVar = "row" + rowNo
+        code = code + nl + nl + "create a horizontal layout called " + rowVar + " on mainCol" + nl
+        p = 1
+        repeat while p <= maxPos:
+            for each rec in allRecs:
+                if rec.recRow == rowNo:
+                    if rec.recPos == p:
+                        emitControl(rec)
+            p = p + 1
+        rowNo = rowNo + 1
+    for each rec in allRecs:
+        if rec.recType == "button":
+            code = code + nl + nl + "when " + rec.recName + " is clicked:"
+            code = code + nl + "    # your code goes here"
+            code = code + nl + "    say \"" + rec.recName + " clicked\""
+        otherwise:
+            if rec.recType != "label":
+                if rec.recType != "heading":
+                    if rec.recType != "textbox":
+                        if rec.recType != "textarea":
+                            if rec.recType != "separator":
+                                if rec.recType != "progress":
+                                    code = code + nl + nl + "when " + rec.recName + " is changed:"
+                                    code = code + nl + "    # your code goes here"
+                                    code = code + nl + "    say \"" + rec.recName + " changed\""
+    code = code + nl + nl + "show the mainWindow" + nl + "run the event loop" + nl
+    set codeEdit text to code
+    show the codeWin
+    set infoLabel caption to "Code generated."
+
+define a task called newForm:
+    delete records from controls in db where recId > 0
+    selId = 0
+    refreshTable()
+    set infoLabel caption to "New form started."
+
+define a task called saveCode:
+    write text in codeEdit to the file text in outFileBox
+    set infoLabel caption to "Saved to " + text in outFileBox
+
+define a task called fillPropBoxes:
+    set winTitleBox text to formTitle
+    set winWideBox text to formWide
+    set winHighBox text to formHigh
+    set centerBox value to formCenter
+
+# ---------------------------------------------------------------- events
+
+when applyBtn is clicked:
+    update all records in props in db:
+        set ptitle = text in winTitleBox
+    update all records in props in db:
+        set pwidth = convert text in winWideBox to number
+    update all records in props in db:
+        set pheight = convert text in winHighBox to number
+    update all records in props in db:
+        set pcenter = value in centerBox
+    pp2 = find all records in props in db
+    formTitle = pp2.first.ptitle
+    formWide = pp2.first.pwidth
+    formHigh = pp2.first.pheight
+    formCenter = pp2.first.pcenter
+    set infoLabel caption to "Window properties applied."
+
+when ctlTable is changed:
+    loadSelection()
+
+when palLabel is clicked:
+    addControl("label")
+when palHeading is clicked:
+    addControl("heading")
+when palTextbox is clicked:
+    addControl("textbox")
+when palArea is clicked:
+    addControl("textarea")
+when palButton is clicked:
+    addControl("button")
+when palCheck is clicked:
+    addControl("checkbox")
+when palRadio is clicked:
+    addControl("radio")
+when palDrop is clicked:
+    addControl("dropdown")
+when palList is clicked:
+    addControl("list")
+when palSlider is clicked:
+    addControl("slider")
+when palSpin is clicked:
+    addControl("spinner")
+when palProg is clicked:
+    addControl("progress")
+when palDate is clicked:
+    addControl("datepicker")
+when palSep is clicked:
+    addControl("separator")
+
+when updateBtn is clicked:
+    updateSelected()
+when deleteBtn is clicked:
+    deleteSelected()
+when upBtn is clicked:
+    moveUp()
+when downBtn is clicked:
+    moveDown()
+when generateBtn is clicked:
+    generateCode()
+when newBtn is clicked:
+    newForm()
+when quitBtn is clicked:
+    close the database db
+    close the window mainWindow
+when saveCodeBtn is clicked:
+    saveCode()
+when copyCodeBtn is clicked:
+    copy text in codeEdit to the clipboard
+    set infoLabel caption to "Code copied to the clipboard."
+when closeCodeBtn is clicked:
+    close the window codeWin
+
+# ---------------------------------------------------------------- start
+
+fillPropBoxes()
+refreshTable()
+show the mainWindow
+run the event loop
