@@ -8932,7 +8932,13 @@ def _canvas_tracked_handler(widget, handler, focus=False):
     def wrapper(event):
         try:
             pos = event.GetPosition()
-            widget._sepl_mouse = (pos.x, pos.y)
+            if type(event).__name__ == "ContextMenuEvent":
+                if pos.x == -1 and pos.y == -1:
+                    pos = None
+                else:
+                    pos = widget.ScreenToClient(pos)
+            if pos is not None:
+                widget._sepl_mouse = (pos.x, pos.y)
         except Exception:
             pass
         try:

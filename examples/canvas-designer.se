@@ -40,6 +40,7 @@ nl = newline()
 selId = 0
 isDragging = false
 isResizing = false
+isResizingPart = false
 grabDx = 0
 grabDy = 0
 formPath = ""
@@ -137,7 +138,7 @@ set palDate caption to "Date picker"
 add a button called palSep to palCol
 set palSep caption to "Separator"
 add a label called hintLabel to palCol
-set hintLabel caption to "Drag to move\nCorner = resize\nDbl-click = edit\nArrows nudge, Del\nCorner grip = resize window"
+set hintLabel caption to "Drag to move\nHandle = resize\nDbl-click = edit\nRight-click = edit\nArrows nudge, Del\nCorner grip = resize window"
 
 add a canvas called board to outer
 
@@ -266,6 +267,7 @@ define a task called renderBoard:
         for each rec in allRecs2:
             if rec.recId == selId:
                 draw a rectangle on board at rec.recX - 3 rec.recY - 3 with size rec.recW + 6 rec.recH + 6 color "#0078d7"
+                draw a rectangle on board at rec.recX + rec.recW - 4 rec.recY + rec.recH - 4 with size 9 9 filled color "#000000"
     gripX = 20 + formWide - 11
     gripY = 20 + formHigh - 11
     draw a rectangle on board at gripX gripY with size 11 11 filled color "#d0d0d0"
@@ -422,56 +424,97 @@ define a task called boardClicked:
     if gripHit == true:
         isResizing = true
         isDragging = false
+        isResizingPart = false
         set statusBar text to "Resizing the window - drag and release"
     otherwise:
-        allRecs = find all records in parts in db
-        candId = 0
-        for each rec in allRecs:
-            if mx >= rec.recX:
-                if mx <= rec.recX + rec.recW:
-                    if my >= rec.recY:
-                        if my <= rec.recY + rec.recH:
-                            candId = rec.recId
-        if candId > 0:
-            selId = candId
+        handleHit = false
+        if selId > 0:
             taken = find all records in parts in db where recId == selId
-            grabDx = mx - taken.first.recX
-            grabDy = my - taken.first.recY
-            isDragging = true
+            if count(taken) > 0:
+                cur = taken.first
+                if mx >= cur.recX + cur.recW - 6:
+                    if mx <= cur.recX + cur.recW + 6:
+                        if my >= cur.recY + cur.recH - 6:
+                            if my <= cur.recY + cur.recH + 6:
+                                handleHit = true
+        if handleHit == true:
+            isResizingPart = true
+            isDragging = false
             isResizing = false
-            showStatus()
+            set statusBar text to "Resizing " + cur.recName + " - drag and release"
         otherwise:
-            selId = 0
-            showStatus()
+            allRecs = find all records in parts in db
+            candId = 0
+            for each rec in allRecs:
+                if mx >= rec.recX:
+                    if mx <= rec.recX + rec.recW:
+                        if my >= rec.recY:
+                            if my <= rec.recY + rec.recH:
+                                candId = rec.recId
+            if candId > 0:
+                selId = candId
+                taken = find all records in parts in db where recId == selId
+                grabDx = mx - taken.first.recX
+                grabDy = my - taken.first.recY
+                isDragging = true
+                isResizing = false
+                isResizingPart = false
+                showStatus()
+            otherwise:
+                selId = 0
+                showStatus()
     renderBoard()
 
 define a task called boardDragged:
-    if isResizing == true:
+    if isResizingPart == true:
         mpos2 = the canvas mouse in board
         mx = item 1 in mpos2
         my = item 2 in mpos2
-        formWide = mx - 20 - ((mx - 20) % 24)
-        formHigh = my - 20 - ((my - 20) % 24)
-        if formWide < 120:
-            formWide = 120
-        if formHigh < 80:
-            formHigh = 80
-        renderBoard()
+        taken = find all records in parts in db where recId == selId
+        if count(taken) > 0:
+            cur = taken.first
+            newW = mx - cur.recX
+            newH = my - cur.recY
+            newW = newW - (newW % 5)
+            newH = newH - (newH % 5)
+            if newW < 8:
+                newW = 8
+            if newH < 8:
+                newH = 8
+            update parts in db:
+                set recW = newW where recId == selId
+            update parts in db:
+                set recH = newH where recId == selId
+            markDirty()
+            showStatus()
+            renderBoard()
     otherwise:
-        if isDragging == true:
-            if selId > 0:
-                mpos2 = the canvas mouse in board
-                mx = item 1 in mpos2
-                my = item 2 in mpos2
-                newX = mx - grabDx
-                newY = my - grabDy
-                update parts in db:
-                    set recX = newX where recId == selId
-                update parts in db:
-                    set recY = newY where recId == selId
-                markDirty()
-                showStatus()
-                renderBoard()
+        if isResizing == true:
+            mpos2 = the canvas mouse in board
+            mx = item 1 in mpos2
+            my = item 2 in mpos2
+            formWide = mx - 20 - ((mx - 20) % 24)
+            formHigh = my - 20 - ((my - 20) % 24)
+            if formWide < 120:
+                formWide = 120
+            if formHigh < 80:
+                formHigh = 80
+            renderBoard()
+        otherwise:
+            if isDragging == true:
+                if selId > 0:
+                    mpos2 = the canvas mouse in board
+                    mx = item 1 in mpos2
+                    my = item 2 in mpos2
+                    newX = mx - grabDx
+                    newY = my - grabDy
+                    update parts in db:
+                        set recX = newX where recId == selId
+                    update parts in db:
+                        set recY = newY where recId == selId
+                    markDirty()
+                    showStatus()
+                    renderBoard()
 
 define a task called boardReleased:
     if isResizing == true:
@@ -480,8 +523,11 @@ define a task called boardReleased:
         update props in db:
             set phigh = formHigh where pid == pp.first.pid
         set statusBar text to "Window is now " + tostring(formWide) + " by " + tostring(formHigh)
+    if isResizingPart == true:
+        showStatus()
     isDragging = false
     isResizing = false
+    isResizingPart = false
 
 define a task called toggleGrid:
     if gridOn == true:
@@ -614,6 +660,29 @@ define a task called boardKey:
             nudge(step, 0)
         otherwise if k == 317:
             nudge(0, step)
+
+define a task called boardRightClicked:
+    mpos = the canvas mouse in board
+    mx = item 1 in mpos
+    my = item 2 in mpos
+    allRecs = find all records in parts in db
+    candId = 0
+    for each rec in allRecs:
+        if mx >= rec.recX:
+            if mx <= rec.recX + rec.recW:
+                if my >= rec.recY:
+                    if my <= rec.recY + rec.recH:
+                        candId = rec.recId
+    if candId > 0:
+        selId = candId
+        isDragging = false
+        isResizing = false
+        isResizingPart = false
+        showStatus()
+        renderBoard()
+        openProps()
+    otherwise:
+        set statusBar text to "Right-click a control to edit it"
 
 define a task called openProps:
     if selId > 0:
@@ -1046,6 +1115,9 @@ when board is released:
 
 when board is doubleclicked:
     openProps()
+
+when board is rightclicked:
+    boardRightClicked()
 
 when board is keypressed:
     boardKey()
