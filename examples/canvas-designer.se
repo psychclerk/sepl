@@ -683,8 +683,11 @@ define a task called generateCode:
         set infoLabel caption to "Code generated"
 
 define a task called saveCode:
-    write text in codeEdit to the file text in outFileBox
-    set infoLabel caption to "Saved to " + text in outFileBox
+    if text in outFileBox == "":
+        say "Type a file name before saving."
+    otherwise:
+        write text in codeEdit to the file text in outFileBox
+        set infoLabel caption to "Saved to " + text in outFileBox
 
 define a task called fillPropBoxes:
     set formTitleBox text to formTitle
