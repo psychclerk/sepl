@@ -3598,6 +3598,19 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadControlValue(line, cname)
+        if (tok.type == "KEYWORD" and tok.value == "the"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "canvas"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "mouse"
+                and self.peek(3).type in ("KEYWORD", "IDENT")
+                and str(self.peek(3).value).lower() == "in"):
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+            cname = self.expect_name().value
+            return ReadCanvasMouse(line, cname)
         if (tok.type in ("IDENT", "KEYWORD")
                 and str(tok.value).lower() == "canvas"
                 and str(self.peek(1).value).lower() == "mouse"
