@@ -1,40 +1,27 @@
 # canvas-designer.se — a Freeform-style form designer written in SEPL.
 #
 # Pick a control on the left, drag it on the form, resize by its corner
-# handle, double-click to edit it, then generate a ready-to-run SEPL
-# program. The form lives in canvasforms.db, so it is still there the
-# next time you run the designer.
+# handle, double-click or right-click to edit it, then generate a
+# ready-to-run SEPL program. The form is kept in memory (no database);
+# use File > Save to store it in a .seform file.
 #
 # Run with: python sepl.py examples/canvas-designer.se
 
 # ---------------------------------------------------------------- state
 
-db = open the database "canvasforms.db"
+partsList = []
+propsRec = {}
+nextId = 0
+found = []
+newRec = {}
 
-create a table called parts in db:
-    add an integer column called recId as the primary key
-    add a text column called recName
-    add a text column called recType
-    add a text column called recText
-    add a text column called recItems
-    add an integer column called recX
-    add an integer column called recY
-    add an integer column called recW
-    add an integer column called recH
-
-create a table called props in db:
-    add an integer column called pid as the primary key
-    add a text column called ptitle
-    add an integer column called pwide
-    add an integer column called phigh
-
-pp = find all records in props in db
-if pp.isEmpty == true:
-    add a new record to props in db with ptitle = "My window", pwide = 520, phigh = 380
-    pp = find all records in props in db
-formTitle = pp.first.ptitle
-formWide = pp.first.pwide
-formHigh = pp.first.phigh
+set "pid" in propsRec to 1
+set "ptitle" in propsRec to "My window"
+set "pwide" in propsRec to 520
+set "phigh" in propsRec to 380
+formTitle = propsRec.ptitle
+formWide = propsRec.pwide
+formHigh = propsRec.phigh
 
 nl = newline()
 selId = 0
@@ -229,7 +216,6 @@ add a menu item saying "&Produce SEPL code" with shortcut "Ctrl+G" to fileMenu:
     generateCode()
 add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
-    close the database db
     close the window mainWindow
 
 add a menu called formMenu saying "&Form" on mainWindow
@@ -260,7 +246,7 @@ define a task called renderBoard:
         gy = gy + 24
     draw a rectangle on board at 20 20 with size formWide 26 filled color "#305496"
     draw text formTitle on board at 32 30 color "#ffffff"
-    allRecs2 = find all records in parts in db
+    allRecs2 = partsList
     for each rec in allRecs2:
         drawPart(rec)
     if selId > 0:
@@ -331,14 +317,50 @@ define a task called drawPart:
     otherwise if rec.recType == "separator":
         draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
 
+define a task called findId:
+    receive wanted
+    found = []
+    for each rec in partsList:
+        if rec.recId == wanted:
+            add rec to found
+
+define a task called findName:
+    receive wanted
+    found = []
+    for each rec in partsList:
+        if rec.recName == wanted:
+            add rec to found
+
+define a task called storePart:
+    receive rName
+    receive rType
+    receive rText
+    receive rItems
+    receive rX
+    receive rY
+    receive rW
+    receive rH
+    nextId = nextId + 1
+    newRec = {}
+    set "recId" in newRec to nextId
+    set "recName" in newRec to rName
+    set "recType" in newRec to rType
+    set "recText" in newRec to rText
+    set "recItems" in newRec to rItems
+    set "recX" in newRec to rX
+    set "recY" in newRec to rY
+    set "recW" in newRec to rW
+    set "recH" in newRec to rH
+    add newRec to partsList
+
 define a task called autoName:
     receive t
     n = 1
     candidate = t + n
     done = false
     repeat while done == false:
-        taken = find all records in parts in db where recName == candidate
-        if taken.isEmpty == true:
+        findName(candidate)
+        if found.isEmpty == true:
             done = true
         otherwise:
             n = n + 1
@@ -402,11 +424,10 @@ define a task called addPart:
     autoName(t)
     defSize(t)
     newCount = newCount + 1
-    existingParts = find all records in parts in db
-    dropSlot = length(existingParts) % 6
-    add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + dropSlot * 24, recY = 60 + dropSlot * 20, recW = defW, recH = defH
-    taken = find all records in parts in db where recName == candidate
-    selId = taken.first.recId
+    dropSlot = length(partsList) % 6
+    storePart(candidate, t, defText, "", 40 + dropSlot * 24, 60 + dropSlot * 20, defW, defH)
+    findName(candidate)
+    selId = found.first.recId
     markDirty()
     renderBoard()
     set statusBar text to "Added " + candidate + " - drag to move it"
@@ -429,9 +450,9 @@ define a task called boardClicked:
     otherwise:
         handleHit = false
         if selId > 0:
-            taken = find all records in parts in db where recId == selId
-            if count(taken) > 0:
-                cur = taken.first
+            findId(selId)
+            if count(found) > 0:
+                cur = found.first
                 if mx >= cur.recX + cur.recW - 6:
                     if mx <= cur.recX + cur.recW + 6:
                         if my >= cur.recY + cur.recH - 6:
@@ -443,9 +464,8 @@ define a task called boardClicked:
             isResizing = false
             set statusBar text to "Resizing " + cur.recName + " - drag and release"
         otherwise:
-            allRecs = find all records in parts in db
             candId = 0
-            for each rec in allRecs:
+            for each rec in partsList:
                 if mx >= rec.recX:
                     if mx <= rec.recX + rec.recW:
                         if my >= rec.recY:
@@ -453,9 +473,9 @@ define a task called boardClicked:
                                 candId = rec.recId
             if candId > 0:
                 selId = candId
-                taken = find all records in parts in db where recId == selId
-                grabDx = mx - taken.first.recX
-                grabDy = my - taken.first.recY
+                findId(selId)
+                grabDx = mx - found.first.recX
+                grabDy = my - found.first.recY
                 isDragging = true
                 isResizing = false
                 isResizingPart = false
@@ -470,9 +490,9 @@ define a task called boardDragged:
         mpos2 = the canvas mouse in board
         mx = item 1 in mpos2
         my = item 2 in mpos2
-        taken = find all records in parts in db where recId == selId
-        if count(taken) > 0:
-            cur = taken.first
+        findId(selId)
+        if count(found) > 0:
+            cur = found.first
             newW = mx - cur.recX
             newH = my - cur.recY
             newW = newW - (newW % 5)
@@ -481,10 +501,8 @@ define a task called boardDragged:
                 newW = 8
             if newH < 8:
                 newH = 8
-            update parts in db:
-                set recW = newW where recId == selId
-            update parts in db:
-                set recH = newH where recId == selId
+            set "recW" in cur to newW
+            set "recH" in cur to newH
             markDirty()
             showStatus()
             renderBoard()
@@ -508,20 +526,19 @@ define a task called boardDragged:
                     my = item 2 in mpos2
                     newX = mx - grabDx
                     newY = my - grabDy
-                    update parts in db:
-                        set recX = newX where recId == selId
-                    update parts in db:
-                        set recY = newY where recId == selId
+                    findId(selId)
+                    if count(found) > 0:
+                        cur = found.first
+                        set "recX" in cur to newX
+                        set "recY" in cur to newY
                     markDirty()
                     showStatus()
                     renderBoard()
 
 define a task called boardReleased:
     if isResizing == true:
-        update props in db:
-            set pwide = formWide where pid == pp.first.pid
-        update props in db:
-            set phigh = formHigh where pid == pp.first.pid
+        set "pwide" in propsRec to formWide
+        set "phigh" in propsRec to formHigh
         set statusBar text to "Window is now " + tostring(formWide) + " by " + tostring(formHigh)
     if isResizingPart == true:
         showStatus()
@@ -540,19 +557,17 @@ define a task called toggleGrid:
         set statusBar text to "grid: on" in field 2
 
 define a task called doNew:
-    delete records from parts in db where recId > 0
+    partsList = []
+    nextId = 0
     selId = 0
     formPath = ""
     formDirty = false
     formTitle = "My window"
     formWide = 520
     formHigh = 380
-    update props in db:
-        set ptitle = formTitle where pid == pp.first.pid
-    update props in db:
-        set pwide = formWide where pid == pp.first.pid
-    update props in db:
-        set phigh = formHigh where pid == pp.first.pid
+    set "ptitle" in propsRec to formTitle
+    set "pwide" in propsRec to formWide
+    set "phigh" in propsRec to formHigh
     updateTitle()
     renderBoard()
     showStatus()
@@ -601,9 +616,9 @@ define a task called labelFor:
 
 define a task called showStatus:
     if selId > 0:
-        taken = find all records in parts in db where recId == selId
-        if count(taken) > 0:
-            cur = taken.first
+        findId(selId)
+        if count(found) > 0:
+            cur = found.first
             labelFor(cur.recType)
             set statusBar text to dispName + " '" + cur.recName + "'  at " + tostring(cur.recX) + ", " + tostring(cur.recY) + "  size " + tostring(cur.recW) + " x " + tostring(cur.recH)
     otherwise:
@@ -611,7 +626,11 @@ define a task called showStatus:
 
 define a task called deleteSelected:
     if selId > 0:
-        delete records from parts in db where recId == selId
+        keepList = []
+        for each rec in partsList:
+            if rec.recId != selId:
+                add rec to keepList
+        partsList = keepList
         selId = 0
         markDirty()
         showStatus()
@@ -620,19 +639,17 @@ define a task called deleteSelected:
 define a task called nudge:
     receive ndx
     receive ndy
-    taken = find all records in parts in db where recId == selId
-    if count(taken) > 0:
-        cur = taken.first
+    findId(selId)
+    if count(found) > 0:
+        cur = found.first
         newX = cur.recX + ndx
         newY = cur.recY + ndy
         if newX < 21:
             newX = 21
         if newY < 47:
             newY = 47
-        update parts in db:
-            set recX = newX where recId == selId
-        update parts in db:
-            set recY = newY where recId == selId
+        set "recX" in cur to newX
+        set "recY" in cur to newY
         markDirty()
         showStatus()
         renderBoard()
@@ -665,9 +682,8 @@ define a task called boardRightClicked:
     mpos = the canvas mouse in board
     mx = item 1 in mpos
     my = item 2 in mpos
-    allRecs = find all records in parts in db
     candId = 0
-    for each rec in allRecs:
+    for each rec in partsList:
         if mx >= rec.recX:
             if mx <= rec.recX + rec.recW:
                 if my >= rec.recY:
@@ -686,10 +702,10 @@ define a task called boardRightClicked:
 
 define a task called openProps:
     if selId > 0:
-        taken = find all records in parts in db where recId == selId
-        if count(taken) > 0:
+        findId(selId)
+        if count(found) > 0:
             propsOpenId = selId
-            cur = taken.first
+            cur = found.first
             set pName text to cur.recName
             set pText text to cur.recText
             set pX text to tostring(cur.recX)
@@ -701,9 +717,9 @@ define a task called openProps:
 
 define a task called applyProps:
     if propsOpenId > 0:
-        taken = find all records in parts in db where recId == propsOpenId
-        if count(taken) > 0:
-            cur = taken.first
+        findId(propsOpenId)
+        if count(found) > 0:
+            cur = found.first
             newName = trim(text in pName)
             if newName == "":
                 newName = cur.recName
@@ -711,12 +727,12 @@ define a task called applyProps:
             n = 1
             done = false
             repeat while done == false:
-                check = find all records in parts in db where recName == newName
+                findName(newName)
                 clash = false
-                if count(check) > 1:
+                if count(found) > 1:
                     clash = true
-                if count(check) == 1:
-                    if check.first.recId != propsOpenId:
+                if count(found) == 1:
+                    if found.first.recId != propsOpenId:
                         clash = true
                 if clash == false:
                     done = true
@@ -743,20 +759,13 @@ define a task called applyProps:
                 newW = 8
             if newH < 8:
                 newH = 8
-            update parts in db:
-                set recName = newName where recId == propsOpenId
-            update parts in db:
-                set recText = text in pText where recId == propsOpenId
-            update parts in db:
-                set recItems = replace(trim(text in pItems), ", ", ",") where recId == propsOpenId
-            update parts in db:
-                set recX = newX where recId == propsOpenId
-            update parts in db:
-                set recY = newY where recId == propsOpenId
-            update parts in db:
-                set recW = newW where recId == propsOpenId
-            update parts in db:
-                set recH = newH where recId == propsOpenId
+            set "recName" in cur to newName
+            set "recText" in cur to text in pText
+            set "recItems" in cur to replace(trim(text in pItems), ", ", ",")
+            set "recX" in cur to newX
+            set "recY" in cur to newY
+            set "recW" in cur to newW
+            set "recH" in cur to newH
             selId = propsOpenId
             markDirty()
             hide the window propsWin
@@ -786,12 +795,9 @@ define a task called applyFormProps:
         formWide = 200
     if formHigh < 150:
         formHigh = 150
-    update props in db:
-        set ptitle = formTitle where pid == pp.first.pid
-    update props in db:
-        set pwide = formWide where pid == pp.first.pid
-    update props in db:
-        set phigh = formHigh where pid == pp.first.pid
+    set "ptitle" in propsRec to formTitle
+    set "pwide" in propsRec to formWide
+    set "phigh" in propsRec to formHigh
     markDirty()
     hide the window formWin
     renderBoard()
@@ -801,8 +807,7 @@ define a task called cancelFormProps:
 
 define a task called formToText:
     formText = "SEPLFORM 1" + nl + "window title=\"" + replace(formTitle, "\"", "'") + "\" size=" + tostring(formWide) + "x" + tostring(formHigh) + " center=yes"
-    allRecs3 = find all records in parts in db
-    for each rec in allRecs3:
+    for each rec in partsList:
         formText = formText + nl + "control type=" + rec.recType + " name=" + rec.recName + " text=\"" + replace(rec.recText, "\"", "'") + "\" x=" + tostring(rec.recX) + " y=" + tostring(rec.recY) + " w=" + tostring(rec.recW) + " h=" + tostring(rec.recH)
         if rec.recItems != "":
             formText = formText + " items=\"" + replace(rec.recItems, ",", "|") + "\""
@@ -830,7 +835,8 @@ define a task called saveFormAs:
 
 define a task called loadFormText:
     receive raw
-    delete records from parts in db where recId > 0
+    partsList = []
+    nextId = 0
     allLines = lines(raw)
     for each ln in allLines:
         t = trim(ln)
@@ -846,12 +852,9 @@ define a task called loadFormText:
                     sz = leftOf(sz, " ")
                 formWide = tointeger(leftOf(sz, "x"))
                 formHigh = tointeger(rightOf(sz, "x"))
-            update props in db:
-                set ptitle = formTitle where pid == pp.first.pid
-            update props in db:
-                set pwide = formWide where pid == pp.first.pid
-            update props in db:
-                set phigh = formHigh where pid == pp.first.pid
+            set "ptitle" in propsRec to formTitle
+            set "pwide" in propsRec to formWide
+            set "phigh" in propsRec to formHigh
         otherwise if startsWith(t, "control "):
             ptext = ""
             t2 = t
@@ -888,7 +891,7 @@ define a task called loadFormText:
                     pw = tointeger(rightOf(wd, "w="))
                 if startsWith(wd, "h="):
                     ph = tointeger(rightOf(wd, "h="))
-            add a new record to parts in db with recName = pname, recType = ptype, recText = ptext, recItems = pitems, recX = px, recY = py, recW = pw, recH = ph
+            storePart(pname, ptype, ptext, pitems, px, py, pw, ph)
 
 define a task called openForm:
     p = the file to open
@@ -965,7 +968,7 @@ define a task called emitPart:
             code = code + "set " + nm + " items to [" + itemsCode + "]" + nl
 
 define a task called generateCode:
-    allRecs = find all records in parts in db
+    allRecs = partsList
     total = number of records in allRecs
     if total == 0:
         say "Add some controls to the canvas first."
@@ -1029,8 +1032,8 @@ define a task called generateCode:
                         minIx = j2
                     j2 = j2 + 1
                 emitId = item minIx in rowIds
-                taken = find all records in parts in db where recId == emitId
-                emitPart(taken.first)
+                findId(emitId)
+                emitPart(found.first)
                 placedText = placedText + emitId + "|"
                 placedCount = placedCount + 1
                 newIds = []

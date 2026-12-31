@@ -2402,5 +2402,6 @@ Run it with `python sepl.py examples/form-designer.se`.
 
 `examples/canvas-designer.se` goes further: a Freeform-style designer written
 entirely in SEPL, using the canvas widget — draw on a canvas, click to
-select, drag to move, then generate the SEPL program (rows bucketed from
-free canvas positions). It stores the form in `canvasforms.db`.
+select, drag to move, resize by the corner handle, right-click to edit,
+then generate the SEPL program (rows bucketed from free canvas positions).
+The form is kept in memory; File > Save writes it to a `.seform` file.
