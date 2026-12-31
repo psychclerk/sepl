@@ -998,6 +998,12 @@ class ReadCanvasMouse(Node):
 
 
 @dataclass
+class ReadCanvasKey(Node):
+    target: str
+    what: str = "key"  # key / shift
+
+
+@dataclass
 class DrawOn(Node):
     target: str
     kind: str  # rectangle / circle / line / text
@@ -3611,6 +3617,32 @@ class Parser:
             self.advance()
             cname = self.expect_name().value
             return ReadCanvasMouse(line, cname)
+        key_what = ""
+        if (tok.type == "KEYWORD" and tok.value == "the"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() == "canvas"
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() in ("key", "shift")
+                and self.peek(3).type in ("KEYWORD", "IDENT")
+                and str(self.peek(3).value).lower() == "in"):
+            key_what = str(self.peek(2).value).lower()
+            self.advance()
+            self.advance()
+            self.advance()
+            self.advance()
+        elif (tok.type in ("IDENT", "KEYWORD")
+                and str(tok.value).lower() == "canvas"
+                and self.peek(1).type in ("KEYWORD", "IDENT")
+                and str(self.peek(1).value).lower() in ("key", "shift")
+                and self.peek(2).type in ("KEYWORD", "IDENT")
+                and str(self.peek(2).value).lower() == "in"):
+            key_what = str(self.peek(1).value).lower()
+            self.advance()
+            self.advance()
+            self.advance()
+        if key_what:
+            cname = self.expect_name().value
+            return ReadCanvasKey(line, cname, key_what)
         if (tok.type in ("IDENT", "KEYWORD")
                 and str(tok.value).lower() == "canvas"
                 and str(self.peek(1).value).lower() == "mouse"
@@ -5241,6 +5273,7 @@ class Interpreter:
                 def _track_canvas_key(ev, p=w):
                     try:
                         p._sepl_key = int(ev.GetKeyCode())
+                        p._sepl_shift = bool(ev.ShiftDown())
                     except Exception:
                         pass
                 w.Bind(wx.EVT_KEY_DOWN, _track_canvas_key)
@@ -5336,6 +5369,14 @@ class Interpreter:
                 lay = self.layouts.get(node.control) or self.layouts.get(cname)
                 if lay is not None:
                     widget = lay["container"]
+            if widget is None and node.prop == "title":
+                try:
+                    win = self._find_window(cname)
+                except Exception:
+                    win = None
+                if win is not None:
+                    win.SetTitle(str(self.eval(node.value, env)))
+                    return
             if widget is None:
                 raise SEPLRuntimeError(f"Control '{node.control}' not found", node.line)
             self._check_widget_window_alive(widget, node.control, node.line)
@@ -6994,6 +7035,9 @@ class Interpreter:
                         except Exception:
                             pass
                     widget.Bind(generic[event_word], resize_handler)
+                elif wtype == "canvas":
+                    widget.Bind(generic[event_word],
+                                _canvas_tracked_handler(widget, handler))
                 else:
                     widget.Bind(generic[event_word], handler)
             elif event_word in ("activated", "deactivated"):
@@ -7707,6 +7751,18 @@ class Interpreter:
                     f"Control {node.target!r} not found", node.line)
             pos = getattr(widget, "_sepl_mouse", (0, 0))
             return self._new_list([int(pos[0]), int(pos[1])])
+
+        if isinstance(node, ReadCanvasKey):
+            cname = self._resolve_widget_name(node.target, env)
+            widget = self.widgets.get(cname)
+            if widget is None:
+                raise SEPLRuntimeError(
+                    f"Control {node.target!r} not found", node.line)
+            if node.what == "shift":
+                return bool(getattr(widget, "_sepl_shift", False))
+            key = int(getattr(widget, "_sepl_key", 0))
+            widget._sepl_key = 0
+            return key
 
         if isinstance(node, ReadItemCount):
             cname = self._resolve_widget_name(node.target, env)
@@ -8877,6 +8933,11 @@ def _canvas_tracked_handler(widget, handler, focus=False):
         try:
             pos = event.GetPosition()
             widget._sepl_mouse = (pos.x, pos.y)
+        except Exception:
+            pass
+        try:
+            widget._sepl_key = int(event.GetKeyCode())
+            widget._sepl_shift = bool(event.ShiftDown())
         except Exception:
             pass
         if focus:

@@ -42,6 +42,11 @@ isDragging = false
 isResizing = false
 grabDx = 0
 grabDy = 0
+formPath = ""
+formDirty = false
+formText = ""
+propsOpenId = 0
+dispName = ""
 mx = 0
 my = 0
 newCount = 0
@@ -143,12 +148,83 @@ center the window codeWin
 create a vertical layout called codeCol on codeWin
 add a code editor called codeEdit to codeCol
 
+# control properties window (shown on double-click, like the wx designer)
+create a window called propsWin
+set its title to "Control properties"
+set its size to 360 by 340
+center the window propsWin
+create a vertical layout called propsCol on propsWin
+create a horizontal layout called pRow1 on propsCol
+add a label called pNameLab to pRow1
+set pNameLab caption to "Name"
+add a text box called pName to pRow1
+create a horizontal layout called pRow2 on propsCol
+add a label called pTextLab to pRow2
+set pTextLab caption to "Text/caption"
+add a text box called pText to pRow2
+create a horizontal layout called pRow3 on propsCol
+add a label called pXLab to pRow3
+set pXLab caption to "X"
+add a text box called pX to pRow3
+create a horizontal layout called pRow4 on propsCol
+add a label called pYLab to pRow4
+set pYLab caption to "Y"
+add a text box called pY to pRow4
+create a horizontal layout called pRow5 on propsCol
+add a label called pWLab to pRow5
+set pWLab caption to "Width"
+add a text box called pW to pRow5
+create a horizontal layout called pRow6 on propsCol
+add a label called pHLab to pRow6
+set pHLab caption to "Height"
+add a text box called pH to pRow6
+create a horizontal layout called pRow7 on propsCol
+add a label called pItemsLab to pRow7
+set pItemsLab caption to "Items (comma separated)"
+add a text box called pItems to pRow7
+create a horizontal layout called pBtns on propsCol
+add a button called pOkay to pBtns
+set pOkay caption to "OK"
+add a button called pCancel to pBtns
+set pCancel caption to "Cancel"
+
+# form properties window (Form menu, like the wx designer)
+create a window called formWin
+set its title to "Form properties"
+set its size to 320 by 220
+center the window formWin
+create a vertical layout called formCol on formWin
+create a horizontal layout called fRow1 on formCol
+add a label called fTitleLab to fRow1
+set fTitleLab caption to "Title"
+add a text box called fTitle to fRow1
+create a horizontal layout called fRow2 on formCol
+add a label called fWLab to fRow2
+set fWLab caption to "Width"
+add a text box called fW to fRow2
+create a horizontal layout called fRow3 on formCol
+add a label called fHLab to fRow3
+set fHLab caption to "Height"
+add a text box called fH to fRow3
+create a horizontal layout called fBtns on formCol
+add a button called fOkay to fBtns
+set fOkay caption to "OK"
+add a button called fCancel to fBtns
+set fCancel caption to "Cancel"
+
 # ---------------------------------------------------------------- menus
 
 add a menu called fileMenu saying "&File" on mainWindow
 add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
     doNew()
-add a menu item saying "&Produce SEPL code" to fileMenu:
+add a menu item saying "&Open..." with shortcut "Ctrl+O" to fileMenu:
+    openForm()
+add a menu item saying "&Save" with shortcut "Ctrl+S" to fileMenu:
+    saveForm()
+add a menu item saying "Save &As..." to fileMenu:
+    saveFormAs()
+add a menu separator to fileMenu
+add a menu item saying "&Produce SEPL code" with shortcut "Ctrl+G" to fileMenu:
     generateCode()
 add a menu separator to fileMenu
 add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
@@ -156,6 +232,8 @@ add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
     close the window mainWindow
 
 add a menu called formMenu saying "&Form" on mainWindow
+add a menu item saying "&Form properties" to formMenu:
+    openFormProps()
 add a menu item saying "&Grid on/off" to formMenu:
     toggleGrid()
 
@@ -327,6 +405,7 @@ define a task called addPart:
     add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + dropSlot * 24, recY = 60 + dropSlot * 20, recW = defW, recH = defH
     taken = find all records in parts in db where recName == candidate
     selId = taken.first.recId
+    markDirty()
     renderBoard()
     set statusBar text to "Added " + candidate + " - drag to move it"
 
@@ -360,10 +439,10 @@ define a task called boardClicked:
             grabDy = my - taken.first.recY
             isDragging = true
             isResizing = false
-            set statusBar text to "Selected " + taken.first.recName
+            showStatus()
         otherwise:
             selId = 0
-            set statusBar text to "Ready - pick a control on the left"
+            showStatus()
     renderBoard()
 
 define a task called boardDragged:
@@ -390,6 +469,8 @@ define a task called boardDragged:
                     set recX = newX where recId == selId
                 update parts in db:
                     set recY = newY where recId == selId
+                markDirty()
+                showStatus()
                 renderBoard()
 
 define a task called boardReleased:
@@ -415,8 +496,342 @@ define a task called toggleGrid:
 define a task called doNew:
     delete records from parts in db where recId > 0
     selId = 0
+    formPath = ""
+    formDirty = false
+    formTitle = "My window"
+    formWide = 520
+    formHigh = 380
+    update props in db:
+        set ptitle = formTitle where pid == pp.first.pid
+    update props in db:
+        set pwide = formWide where pid == pp.first.pid
+    update props in db:
+        set phigh = formHigh where pid == pp.first.pid
+    updateTitle()
     renderBoard()
-    set statusBar text to "New form"
+    showStatus()
+
+define a task called markDirty:
+    formDirty = true
+
+define a task called updateTitle:
+    if formPath == "":
+        set mainWindow title to "SEPL Form Designer - untitled.seform"
+    otherwise:
+        set mainWindow title to "SEPL Form Designer - " + baseName(formPath)
+
+define a task called labelFor:
+    receive t
+    if t == "label":
+        dispName = "Label"
+    otherwise if t == "heading":
+        dispName = "Heading"
+    otherwise if t == "textbox":
+        dispName = "Text box"
+    otherwise if t == "textarea":
+        dispName = "Text area"
+    otherwise if t == "button":
+        dispName = "Button"
+    otherwise if t == "checkbox":
+        dispName = "Checkbox"
+    otherwise if t == "radio":
+        dispName = "Radio button"
+    otherwise if t == "dropdown":
+        dispName = "Dropdown"
+    otherwise if t == "list":
+        dispName = "List"
+    otherwise if t == "slider":
+        dispName = "Slider"
+    otherwise if t == "spinner":
+        dispName = "Spinner"
+    otherwise if t == "progress":
+        dispName = "Progress bar"
+    otherwise if t == "datepicker":
+        dispName = "Date picker"
+    otherwise if t == "separator":
+        dispName = "Separator"
+    otherwise:
+        dispName = t
+
+define a task called showStatus:
+    if selId > 0:
+        taken = find all records in parts in db where recId == selId
+        if count(taken) > 0:
+            cur = taken.first
+            labelFor(cur.recType)
+            set statusBar text to dispName + " '" + cur.recName + "'  at " + tostring(cur.recX) + ", " + tostring(cur.recY) + "  size " + tostring(cur.recW) + " x " + tostring(cur.recH)
+    otherwise:
+        set statusBar text to "Ready - pick a control on the left"
+
+define a task called deleteSelected:
+    if selId > 0:
+        delete records from parts in db where recId == selId
+        selId = 0
+        markDirty()
+        showStatus()
+        renderBoard()
+
+define a task called nudge:
+    receive ndx
+    receive ndy
+    taken = find all records in parts in db where recId == selId
+    if count(taken) > 0:
+        cur = taken.first
+        newX = cur.recX + ndx
+        newY = cur.recY + ndy
+        if newX < 21:
+            newX = 21
+        if newY < 47:
+            newY = 47
+        update parts in db:
+            set recX = newX where recId == selId
+        update parts in db:
+            set recY = newY where recId == selId
+        markDirty()
+        showStatus()
+        renderBoard()
+
+define a task called boardKey:
+    k = the canvas key in board
+    shiftDown = the canvas shift in board
+    if selId > 0:
+        step = 5
+        if shiftDown == true:
+            step = 1
+        if k == 127:
+            deleteSelected()
+        otherwise if k == 8:
+            deleteSelected()
+        otherwise if k == 27:
+            selId = 0
+            showStatus()
+            renderBoard()
+        otherwise if k == 314:
+            nudge(0 - step, 0)
+        otherwise if k == 315:
+            nudge(0, 0 - step)
+        otherwise if k == 316:
+            nudge(step, 0)
+        otherwise if k == 317:
+            nudge(0, step)
+
+define a task called openProps:
+    if selId > 0:
+        taken = find all records in parts in db where recId == selId
+        if count(taken) > 0:
+            propsOpenId = selId
+            cur = taken.first
+            set pName text to cur.recName
+            set pText text to cur.recText
+            set pX text to tostring(cur.recX)
+            set pY text to tostring(cur.recY)
+            set pW text to tostring(cur.recW)
+            set pH text to tostring(cur.recH)
+            set pItems text to replace(cur.recItems, ",", ", ")
+            show the propsWin
+
+define a task called applyProps:
+    if propsOpenId > 0:
+        taken = find all records in parts in db where recId == propsOpenId
+        if count(taken) > 0:
+            cur = taken.first
+            newName = trim(text in pName)
+            if newName == "":
+                newName = cur.recName
+            base = newName
+            n = 1
+            done = false
+            repeat while done == false:
+                check = find all records in parts in db where recName == newName
+                clash = false
+                if count(check) > 1:
+                    clash = true
+                if count(check) == 1:
+                    if check.first.recId != propsOpenId:
+                        clash = true
+                if clash == false:
+                    done = true
+                otherwise:
+                    newName = base + tostring(n)
+                    n = n + 1
+            newX = cur.recX
+            newY = cur.recY
+            newW = cur.recW
+            newH = cur.recH
+            xt = trim(text in pX)
+            if xt != "":
+                newX = tointeger(xt)
+            yt = trim(text in pY)
+            if yt != "":
+                newY = tointeger(yt)
+            wt = trim(text in pW)
+            if wt != "":
+                newW = tointeger(wt)
+            ht = trim(text in pH)
+            if ht != "":
+                newH = tointeger(ht)
+            if newW < 8:
+                newW = 8
+            if newH < 8:
+                newH = 8
+            update parts in db:
+                set recName = newName where recId == propsOpenId
+            update parts in db:
+                set recText = text in pText where recId == propsOpenId
+            update parts in db:
+                set recItems = replace(trim(text in pItems), ", ", ",") where recId == propsOpenId
+            update parts in db:
+                set recX = newX where recId == propsOpenId
+            update parts in db:
+                set recY = newY where recId == propsOpenId
+            update parts in db:
+                set recW = newW where recId == propsOpenId
+            update parts in db:
+                set recH = newH where recId == propsOpenId
+            selId = propsOpenId
+            markDirty()
+            hide the window propsWin
+            showStatus()
+            renderBoard()
+
+define a task called cancelProps:
+    hide the window propsWin
+
+define a task called openFormProps:
+    set fTitle text to formTitle
+    set fW text to tostring(formWide)
+    set fH text to tostring(formHigh)
+    show the formWin
+
+define a task called applyFormProps:
+    tt = trim(text in fTitle)
+    if tt != "":
+        formTitle = tt
+    wt = trim(text in fW)
+    if wt != "":
+        formWide = tointeger(wt)
+    ht = trim(text in fH)
+    if ht != "":
+        formHigh = tointeger(ht)
+    if formWide < 200:
+        formWide = 200
+    if formHigh < 150:
+        formHigh = 150
+    update props in db:
+        set ptitle = formTitle where pid == pp.first.pid
+    update props in db:
+        set pwide = formWide where pid == pp.first.pid
+    update props in db:
+        set phigh = formHigh where pid == pp.first.pid
+    markDirty()
+    hide the window formWin
+    renderBoard()
+
+define a task called cancelFormProps:
+    hide the window formWin
+
+define a task called formToText:
+    formText = "SEPLFORM 1" + nl + "window title=\"" + replace(formTitle, "\"", "'") + "\" size=" + tostring(formWide) + "x" + tostring(formHigh) + " center=yes"
+    allRecs3 = find all records in parts in db
+    for each rec in allRecs3:
+        formText = formText + nl + "control type=" + rec.recType + " name=" + rec.recName + " text=\"" + replace(rec.recText, "\"", "'") + "\" x=" + tostring(rec.recX) + " y=" + tostring(rec.recY) + " w=" + tostring(rec.recW) + " h=" + tostring(rec.recH)
+        if rec.recItems != "":
+            formText = formText + " items=\"" + replace(rec.recItems, ",", "|") + "\""
+
+define a task called saveForm:
+    if formPath == "":
+        saveFormAs()
+    otherwise:
+        formToText()
+        writeFile(formPath, formText)
+        formDirty = false
+        set statusBar text to "Saved to " + formPath
+
+define a task called saveFormAs:
+    p = the file to save
+    if p != "":
+        if endsWith(p, ".seform") == false:
+            p = p + ".seform"
+        formPath = p
+        formToText()
+        writeFile(formPath, formText)
+        formDirty = false
+        updateTitle()
+        set statusBar text to "Saved to " + formPath
+
+define a task called loadFormText:
+    receive raw
+    delete records from parts in db where recId > 0
+    allLines = lines(raw)
+    for each ln in allLines:
+        t = trim(ln)
+        if startsWith(t, "window "):
+            q1 = position(t, "\"")
+            q2 = position(t, "\"", q1 + 1)
+            if q1 > 0:
+                if q2 > q1:
+                    formTitle = substring(t, q1 + 1, q2 - q1 - 1)
+            if contains(t, "size="):
+                sz = rightOf(t, "size=")
+                if contains(sz, " "):
+                    sz = leftOf(sz, " ")
+                formWide = tointeger(leftOf(sz, "x"))
+                formHigh = tointeger(rightOf(sz, "x"))
+            update props in db:
+                set ptitle = formTitle where pid == pp.first.pid
+            update props in db:
+                set pwide = formWide where pid == pp.first.pid
+            update props in db:
+                set phigh = formHigh where pid == pp.first.pid
+        otherwise if startsWith(t, "control "):
+            ptext = ""
+            t2 = t
+            if contains(t2, "text=\""):
+                q1 = position(t2, "text=\"") + 5
+                q2 = position(t2, "\"", q1)
+                if q2 > q1:
+                    ptext = substring(t2, q1, q2 - q1)
+                    t2 = leftOf(t2, "text=\"") + "text=  " + substring(t2, q2 + 1, length(t2) - q2)
+            pitems = ""
+            if contains(t2, "items=\""):
+                q1 = position(t2, "items=\"") + 6
+                q2 = position(t2, "\"", q1)
+                if q2 > q1:
+                    pitems = replace(substring(t2, q1, q2 - q1), "|", ",")
+                    t2 = leftOf(t2, "items=\"") + "items=  " + substring(t2, q2 + 1, length(t2) - q2)
+            ptype = "label"
+            pname = "control1"
+            px = 20
+            py = 20
+            pw = 100
+            ph = 26
+            words = split(trim(t2), " ")
+            for each wd in words:
+                if startsWith(wd, "type="):
+                    ptype = rightOf(wd, "type=")
+                if startsWith(wd, "name="):
+                    pname = rightOf(wd, "name=")
+                if startsWith(wd, "x="):
+                    px = tointeger(rightOf(wd, "x="))
+                if startsWith(wd, "y="):
+                    py = tointeger(rightOf(wd, "y="))
+                if startsWith(wd, "w="):
+                    pw = tointeger(rightOf(wd, "w="))
+                if startsWith(wd, "h="):
+                    ph = tointeger(rightOf(wd, "h="))
+            add a new record to parts in db with recName = pname, recType = ptype, recText = ptext, recItems = pitems, recX = px, recY = py, recW = pw, recH = ph
+
+define a task called openForm:
+    p = the file to open
+    if p != "":
+        raw = readFile(p)
+        loadFormText(raw)
+        formPath = p
+        formDirty = false
+        selId = 0
+        updateTitle()
+        renderBoard()
+        showStatus()
 
 define a task called emitPart:
     receive rec
@@ -629,8 +1044,27 @@ when board is dragged:
 when board is released:
     boardReleased()
 
+when board is doubleclicked:
+    openProps()
+
+when board is keypressed:
+    boardKey()
+
+when pOkay is clicked:
+    applyProps()
+
+when pCancel is clicked:
+    cancelProps()
+
+when fOkay is clicked:
+    applyFormProps()
+
+when fCancel is clicked:
+    cancelFormProps()
+
 # ---------------------------------------------------------------- start
 
+updateTitle()
 renderBoard()
 show the mainWindow
 run the event loop for mainWindow
