@@ -5211,8 +5211,19 @@ class Interpreter:
                     except Exception:
                         pass
                 w.Bind(wx.EVT_MOTION, _track_canvas_mouse)
-                w.Bind(wx.EVT_LEFT_DOWN, _track_canvas_mouse)
+                def _track_canvas_down(ev, p=w):
+                    _track_canvas_mouse(ev, p)
+                    p.SetFocus()
+
+                w.Bind(wx.EVT_LEFT_DOWN, _track_canvas_down)
                 w.Bind(wx.EVT_LEFT_UP, _track_canvas_mouse)
+
+                def _track_canvas_key(ev, p=w):
+                    try:
+                        p._sepl_key = int(ev.GetKeyCode())
+                    except Exception:
+                        pass
+                w.Bind(wx.EVT_KEY_DOWN, _track_canvas_key)
                 sizer.Add(w, 1, expand, 4)
                 self.widgets[new_name] = w
                 self.widget_types[new_name] = "canvas"
