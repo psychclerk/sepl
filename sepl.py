@@ -9112,12 +9112,23 @@ def _main():
                   "must be installed.", file=sys.stderr)
             sys.exit(1)
         sys.exit(sepl_ide.run(ide_args))
+    if "--designer" in argv:
+        d_args = [a for a in argv if a != "--designer"]
+        try:
+            import sepl_form_designer
+        except ImportError as exc:
+            print(f"Cannot start the form designer: {exc}", file=sys.stderr)
+            print("sepl_form_designer.py must sit next to sepl.py and "
+                  "wxPython must be installed.", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(sepl_form_designer.run(d_args))
     use_jit = "--jit" in argv
     debug = "--debug" in argv
     args = [a for a in argv if a not in ("--jit", "--debug")]
     if len(args) < 1:
         print("Usage: python sepl.py [--jit] [--debug] <program.se>")
         print("       python sepl.py --ide [file.se]")
+        print("       python sepl.py --designer [form.seform]")
         sys.exit(1)
     path = args[0]
     if sys.platform == "win32":

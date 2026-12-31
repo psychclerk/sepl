@@ -2359,3 +2359,38 @@ N, the clipboard, the dialog result) is under **Reads**. Opening an
 existing program keeps statements it doesn't know as raw steps, so
 importing and saving never loses code — every example program in
 `examples/` round-trips through the IDE and parses again.
+
+---
+
+## 21. The form designer (Freeform-style visual layout)
+
+Lay out a window by drawing it, then let SEPL write the code:
+
+```
+python sepl.py --designer
+python sepl.py --designer myform.seform
+```
+
+(or `python sepl_form_designer.py`).
+
+- A **palette** on the left adds controls to the canvas: labels, headings,
+  text boxes, text areas, buttons, checkboxes, radio buttons, dropdowns,
+  lists, sliders, spinners, progress bars, date pickers and separators.
+- **Drag** controls where you want them (snapped to a 5-pixel grid), grab
+  the corner handle to **resize**, and **double-click** a control to edit
+  its name, caption, position, size and (for dropdowns and lists) its
+  items. Arrow keys nudge, `Del` removes, `Esc` deselects.
+- **Form > Form properties** sets the window title, size and whether it
+  centers on screen.
+- **File > Produce SEPL code** (Ctrl+G) converts the drawing into
+  idiomatic SEPL source: the window with title and size, a vertical
+  layout, one horizontal row layout per visual line of controls, every
+  control's `add`/`set` statements, and a `when <name> is clicked` or
+  `is changed` outline for every interactive control. The code opens in
+  a window with **Copy** and **Save as .se** buttons — paste it into
+  your program and fill in the handlers.
+- **File > Save / Open** store the drawing as a `.seform` file so you
+  can keep designing later.
+
+The generated code is ordinary SEPL: run it with
+`python sepl.py myform.se`, and it works with the JIT and the IDE too.
