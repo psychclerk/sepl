@@ -1,9 +1,9 @@
 # canvas-designer.se — a Freeform-style form designer written in SEPL.
 #
-# Draw on the canvas: pick controls from the palette, click to select,
-# drag to move, edit in the bar below, then generate a ready-to-run
-# SEPL program. The form lives in canvasforms.db, so it is still there
-# the next time you run the designer.
+# Pick a control on the left, drag it on the form, resize by its corner
+# handle, double-click to edit it, then generate a ready-to-run SEPL
+# program. The form lives in canvasforms.db, so it is still there the
+# next time you run the designer.
 #
 # Run with: python sepl.py examples/canvas-designer.se
 
@@ -43,8 +43,6 @@ grabDx = 0
 grabDy = 0
 mx = 0
 my = 0
-newX = 0
-newY = 0
 newCount = 0
 dx = 0
 dy = 0
@@ -52,6 +50,7 @@ dw = 0
 dh = 0
 dt = ""
 diff = 0
+gridOn = true
 
 # cross-task variables (assignments inside tasks stay local unless the
 # name already exists here at the top level)
@@ -95,120 +94,74 @@ rowY2 = 0
 # ---------------------------------------------------------------- window
 
 create a window called mainWindow
-set its title to "SEPL Canvas Designer"
-set its size to 1020 by 700
+set its title to "SEPL Form Designer"
+set its size to 1020 by 640
 center the window mainWindow
 
-create a vertical layout called mainCol on mainWindow
+create a horizontal layout called outer on mainWindow
 
-add a heading saying "SEPL Canvas Designer - draw, drag, generate" to mainCol
-
-create a horizontal layout called palA on mainCol
-add a button called palLabel to palA
+create a vertical layout called palCol on outer
+add a button called palLabel to palCol
 set palLabel caption to "Label"
-add a button called palHeadingBtn to palA
-set palHeadingBtn caption to "Heading"
-add a button called palTextboxBtn to palA
-set palTextboxBtn caption to "Text box"
-add a button called palAreaBtn to palA
-set palAreaBtn caption to "Text area"
-add a button called palButtonBtn to palA
-set palButtonBtn caption to "Button"
-add a button called palCheckBtn to palA
-set palCheckBtn caption to "Checkbox"
-add a button called palRadioBtn to palA
-set palRadioBtn caption to "Radio"
+add a button called palHeading to palCol
+set palHeading caption to "Heading"
+add a button called palTextbox to palCol
+set palTextbox caption to "Text box"
+add a button called palArea to palCol
+set palArea caption to "Text area"
+add a button called palButton to palCol
+set palButton caption to "Button"
+add a button called palCheck to palCol
+set palCheck caption to "Checkbox"
+add a button called palRadio to palCol
+set palRadio caption to "Radio button"
+add a button called palDrop to palCol
+set palDrop caption to "Dropdown"
+add a button called palList to palCol
+set palList caption to "List"
+add a button called palSlider to palCol
+set palSlider caption to "Slider"
+add a button called palSpin to palCol
+set palSpin caption to "Spinner"
+add a button called palProgress to palCol
+set palProgress caption to "Progress bar"
+add a button called palDate to palCol
+set palDate caption to "Date picker"
+add a button called palSep to palCol
+set palSep caption to "Separator"
+add a label called hintLabel to palCol
+set hintLabel caption to "Drag to move\nCorner = resize\nDbl-click = edit\nArrows nudge, Del"
 
-create a horizontal layout called palB on mainCol
-add a button called palDropBtn to palB
-set palDropBtn caption to "Dropdown"
-add a button called palLstBtn to palB
-set palLstBtn caption to "List"
-add a button called palSliderBtn to palB
-set palSliderBtn caption to "Slider"
-add a button called palSpinBtn to palB
-set palSpinBtn caption to "Spinner"
-add a button called palProgBtn to palB
-set palProgBtn caption to "Progress"
-add a button called palDateBtn to palB
-set palDateBtn caption to "Date picker"
-add a button called palSepBtn to palB
-set palSepBtn caption to "Separator"
-
-create a horizontal layout called palC on mainCol
-add a button called palTimeBtn to palC
-set palTimeBtn caption to "Time picker"
-add a button called palCalBtn to palC
-set palCalBtn caption to "Calendar"
-add a button called palFontBtn to palC
-set palFontBtn caption to "Font picker"
-add a button called palColorBtn to palC
-set palColorBtn caption to "Color picker"
-add a button called palTriBtn to palC
-set palTriBtn caption to "3-state"
-add a button called palImgBtn to palC
-set palImgBtn caption to "Image"
-
-
-add a label called boardHint to mainCol
-set boardHint caption to "The form: click a control to select it, drag to move it."
-
-add a canvas called board to mainCol
-
-create a horizontal layout called editRow on mainCol
-add a label called lblName to editRow
-set lblName caption to "Name:"
-add a text box called nameEdit to editRow
-add a label called lblText to editRow
-set lblText caption to "Text:"
-add a text box called textEdit to editRow
-add a label called lblItems to editRow
-set lblItems caption to "Items:"
-add a text box called itemsEdit to editRow
-add a button called updateBtn to editRow
-set updateBtn caption to "Update"
-add a button called deleteBtn to editRow
-set deleteBtn caption to "Delete"
-
-create a horizontal layout called actRow on mainCol
-add a label called lblFT to actRow
-set lblFT caption to "Form title:"
-add a text box called formTitleBox to actRow
-add a label called lblFW to actRow
-set lblFW caption to "W:"
-add a text box called formWideBox to actRow
-add a label called lblFH to actRow
-set lblFH caption to "H:"
-add a text box called formHighBox to actRow
-add a button called propsBtn to actRow
-set propsBtn caption to "Apply"
-add a button called newBtn to actRow
-set newBtn caption to "New form"
-add a button called genBtn to actRow
-set genBtn caption to "Generate SEPL code"
-add a button called quitBtn to actRow
-set quitBtn caption to "Quit"
-
-add a label called infoLabel to mainCol
-set infoLabel caption to "Ready"
+add a canvas called board to outer
 
 create a window called codeWin
 set its title to "Generated SEPL code"
 set its size to 720 by 560
 center the window codeWin
 create a vertical layout called codeCol on codeWin
-create a horizontal layout called codeBtns on codeCol
-add a label called lblOut to codeBtns
-set lblOut caption to "Save as:"
-add a text box called outFileBox to codeBtns
-set outFileBox text to "myform.se"
-add a button called saveCodeBtn to codeBtns
-set saveCodeBtn caption to "Save file"
-add a button called copyCodeBtn to codeBtns
-set copyCodeBtn caption to "Copy to clipboard"
-add a button called closeCodeBtn to codeBtns
-set closeCodeBtn caption to "Close"
 add a code editor called codeEdit to codeCol
+
+# ---------------------------------------------------------------- menus
+
+add a menu called fileMenu saying "&File" on mainWindow
+add a menu item saying "&New" with shortcut "Ctrl+N" to fileMenu:
+    doNew()
+add a menu item saying "&Produce SEPL code" to fileMenu:
+    generateCode()
+add a menu separator to fileMenu
+add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
+    close the database db
+    close the window mainWindow
+
+add a menu called formMenu saying "&Form" on mainWindow
+add a menu item saying "&Grid on/off" to formMenu:
+    toggleGrid()
+
+# ---------------------------------------------------------------- statusbar
+
+add a statusbar called statusBar on mainWindow with 2 fields
+set statusBar text to "Ready - pick a control on the left"
+set statusBar text to "grid: on" in field 2
 
 # ---------------------------------------------------------------- tasks
 
@@ -216,6 +169,14 @@ define a task called renderBoard:
     clear the canvas board
     draw a rectangle on board at 20 20 with size formWide formHigh filled color "#ffffff"
     draw a rectangle on board at 20 20 with size formWide formHigh color "#808080"
+    gx = 20
+    repeat while gx < 20 + formWide:
+        draw a line on board from gx 20 to gx 20 + formHigh color "#e2e2e2"
+        gx = gx + 24
+    gy = 20
+    repeat while gy < 20 + formHigh:
+        draw a line on board from 20 gy to 20 + formWide gy color "#e2e2e2"
+        gy = gy + 24
     draw a rectangle on board at 20 20 with size formWide 26 filled color "#305496"
     draw text formTitle on board at 32 30 color "#ffffff"
     allRecs2 = find all records in parts in db
@@ -225,10 +186,6 @@ define a task called renderBoard:
         for each rec in allRecs2:
             if rec.recId == selId:
                 draw a rectangle on board at rec.recX - 3 rec.recY - 3 with size rec.recW + 6 rec.recH + 6 color "#0078d7"
-                draw a rectangle on board at rec.recX - 5 rec.recY - 5 with size 7 7 filled color "#0078d7"
-                draw a rectangle on board at rec.recX + rec.recW - 3 rec.recY - 5 with size 7 7 filled color "#0078d7"
-                draw a rectangle on board at rec.recX - 5 rec.recY + rec.recH - 3 with size 7 7 filled color "#0078d7"
-                draw a rectangle on board at rec.recX + rec.recW - 3 rec.recY + rec.recH - 3 with size 7 7 filled color "#0078d7"
 
 define a task called drawPart:
     receive rec
@@ -285,33 +242,6 @@ define a task called drawPart:
         draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
     otherwise if rec.recType == "separator":
         draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
-    otherwise if rec.recType == "timepicker":
-        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
-        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
-        draw text dt on board at dx + 6 dy + 6 color "#1e1e1e"
-    otherwise if rec.recType == "calendar":
-        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
-        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
-        draw a line on board from dx + 2 dy + 24 to dx + dw - 2 dy + 24 color "#d8d8d8"
-        draw a line on board from dx + 2 dy + 48 to dx + dw - 2 dy + 48 color "#d8d8d8"
-        draw a line on board from dx + 2 dy + 72 to dx + dw - 2 dy + 72 color "#d8d8d8"
-    otherwise if rec.recType == "fontpicker":
-        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
-        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
-        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
-        draw text dt on board at dx + 6 dy + 6 color "#1e1e1e"
-    otherwise if rec.recType == "colorpicker":
-        draw a rectangle on board at dx dy with size dw - 20 dh filled color dt
-        draw a rectangle on board at dx + dw - 18 dy + 1 with size 17 dh - 2 filled color "#d0d0d0"
-        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
-    otherwise if rec.recType == "tristate":
-        draw a rectangle on board at dx + 2 dy + 4 with size 14 14 filled color "#ffffff"
-        draw a rectangle on board at dx + 2 dy + 4 with size 14 14 color "#6e6e6e"
-        draw text dt on board at dx + 22 dy + 3 color "#1e1e1e"
-    otherwise if rec.recType == "image":
-        draw a rectangle on board at dx dy with size dw dh filled color "#e8e8f4"
-        draw a line on board from dx + 2 dy + 2 to dx + dw - 2 dy + dh - 2 color "#9e9e9e"
-        draw a line on board from dx + dw - 2 dy + 2 to dx + 2 dy + dh - 2 color "#9e9e9e"
 
 define a task called autoName:
     receive t
@@ -378,27 +308,6 @@ define a task called defSize:
     otherwise if t == "separator":
         defW = 200
         defH = 8
-    otherwise if t == "timepicker":
-        defW = 120
-        defH = 26
-    otherwise if t == "calendar":
-        defW = 220
-        defH = 180
-    otherwise if t == "fontpicker":
-        defW = 120
-        defH = 26
-    otherwise if t == "colorpicker":
-        defW = 120
-        defH = 26
-    otherwise if t == "tristate":
-        defW = 120
-        defH = 24
-        defText = "Option"
-    otherwise if t == "image":
-        defW = 120
-        defH = 90
-        defW = 120
-        defH = 90
 
 define a task called addPart:
     receive t
@@ -408,20 +317,8 @@ define a task called addPart:
     add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + newCount * 17, recY = 60 + newCount * 13, recW = defW, recH = defH
     taken = find all records in parts in db where recName == candidate
     selId = taken.first.recId
-    loadEditBoxes()
     renderBoard()
-    set infoLabel caption to "Added " + candidate
-
-define a task called loadEditBoxes:
-    taken = find all records in parts in db where recId == selId
-    if taken.isEmpty == false:
-        set nameEdit text to taken.first.recName
-        set textEdit text to taken.first.recText
-        set itemsEdit text to taken.first.recItems
-    otherwise:
-        set nameEdit text to ""
-        set textEdit text to ""
-        set itemsEdit text to ""
+    set statusBar text to "Added " + candidate + " - drag to move it"
 
 define a task called boardClicked:
     mpos = the canvas mouse in board
@@ -441,12 +338,10 @@ define a task called boardClicked:
         grabDx = mx - taken.first.recX
         grabDy = my - taken.first.recY
         isDragging = true
-        loadEditBoxes()
-        set infoLabel caption to "Selected " + taken.first.recName
+        set statusBar text to "Selected " + taken.first.recName
     otherwise:
         selId = 0
-        loadEditBoxes()
-        set infoLabel caption to "Deselected"
+        set statusBar text to "Ready - pick a control on the left"
     renderBoard()
 
 define a task called boardDragged:
@@ -466,49 +361,21 @@ define a task called boardDragged:
 define a task called boardReleased:
     isDragging = false
 
-define a task called doUpdate:
-    if selId == 0:
-        say "Select a control on the canvas first."
+define a task called toggleGrid:
+    if gridOn == true:
+        gridOn = false
     otherwise:
-        update parts in db:
-            set recName = text in nameEdit where recId == selId
-        update parts in db:
-            set recText = text in textEdit where recId == selId
-        update parts in db:
-            set recItems = text in itemsEdit where recId == selId
-        renderBoard()
-        set infoLabel caption to "Updated"
-
-define a task called doDelete:
-    if selId == 0:
-        say "Select a control to delete first"
-    otherwise:
-        delete records from parts in db where recId == selId
-        selId = 0
-        loadEditBoxes()
-        renderBoard()
-        set infoLabel caption to "Deleted"
-
-define a task called doProps:
-    update all records in props in db:
-        set ptitle = text in formTitleBox
-    update all records in props in db:
-        set pwide = convert text in formWideBox to number
-    update all records in props in db:
-        set phigh = convert text in formHighBox to number
-    pp2 = find all records in props in db
-    formTitle = pp2.first.ptitle
-    formWide = pp2.first.pwide
-    formHigh = pp2.first.phigh
+        gridOn = true
     renderBoard()
-    set infoLabel caption to "Form properties applied"
+    set statusBar text to "grid: off" in field 2
+    if gridOn == true:
+        set statusBar text to "grid: on" in field 2
 
 define a task called doNew:
     delete records from parts in db where recId > 0
     selId = 0
-    loadEditBoxes()
     renderBoard()
-    set infoLabel caption to "New form"
+    set statusBar text to "New form"
 
 define a task called emitPart:
     receive rec
@@ -680,21 +547,37 @@ define a task called generateCode:
         code = code + nl + nl + "show the mainWindow" + nl + "run the event loop" + nl
         set codeEdit text to code
         show the codeWin
-        set infoLabel caption to "Code generated"
-
-define a task called saveCode:
-    if text in outFileBox == "":
-        say "Type a file name before saving."
-    otherwise:
-        write text in codeEdit to the file text in outFileBox
-        set infoLabel caption to "Saved to " + text in outFileBox
-
-define a task called fillPropBoxes:
-    set formTitleBox text to formTitle
-    set formWideBox text to formWide
-    set formHighBox text to formHigh
 
 # ---------------------------------------------------------------- events
+
+when palLabel is clicked:
+    addPart("label")
+when palHeading is clicked:
+    addPart("heading")
+when palTextbox is clicked:
+    addPart("textbox")
+when palArea is clicked:
+    addPart("textarea")
+when palButton is clicked:
+    addPart("button")
+when palCheck is clicked:
+    addPart("checkbox")
+when palRadio is clicked:
+    addPart("radio")
+when palDrop is clicked:
+    addPart("dropdown")
+when palList is clicked:
+    addPart("list")
+when palSlider is clicked:
+    addPart("slider")
+when palSpin is clicked:
+    addPart("spinner")
+when palProgress is clicked:
+    addPart("progress")
+when palDate is clicked:
+    addPart("datepicker")
+when palSep is clicked:
+    addPart("separator")
 
 when board is clicked:
     boardClicked()
@@ -703,74 +586,10 @@ when board is dragged:
     boardDragged()
 
 when board is released:
-    isDragging = false
-
-when palLabel is clicked:
-    addPart("label")
-when palHeadingBtn is clicked:
-    addPart("heading")
-when palTextboxBtn is clicked:
-    addPart("textbox")
-when palAreaBtn is clicked:
-    addPart("textarea")
-when palButtonBtn is clicked:
-    addPart("button")
-when palCheckBtn is clicked:
-    addPart("checkbox")
-when palRadioBtn is clicked:
-    addPart("radio")
-when palDropBtn is clicked:
-    addPart("dropdown")
-when palLstBtn is clicked:
-    addPart("list")
-when palSliderBtn is clicked:
-    addPart("slider")
-when palSpinBtn is clicked:
-    addPart("spinner")
-when palProgBtn is clicked:
-    addPart("progress")
-when palDateBtn is clicked:
-    addPart("datepicker")
-when palSepBtn is clicked:
-    addPart("separator")
-when palTimeBtn is clicked:
-    addPart("timepicker")
-when palCalBtn is clicked:
-    addPart("calendar")
-when palFontBtn is clicked:
-    addPart("fontpicker")
-when palColorBtn is clicked:
-    addPart("colorpicker")
-when palTriBtn is clicked:
-    addPart("tristate")
-when palImgBtn is clicked:
-    addPart("image")
-
-when updateBtn is clicked:
-    doUpdate()
-when deleteBtn is clicked:
-    doDelete()
-when propsBtn is clicked:
-    doProps()
-when newBtn is clicked:
-    doNew()
-when genBtn is clicked:
-    generateCode()
-when saveCodeBtn is clicked:
-    saveCode()
-when copyCodeBtn is clicked:
-    copy text in codeEdit to the clipboard
-    set infoLabel caption to "Code copied to the clipboard"
-when closeCodeBtn is clicked:
-    close the window codeWin
-
-when quitBtn is clicked:
-    close the database db
-    close the window mainWindow
+    boardReleased()
 
 # ---------------------------------------------------------------- start
 
-fillPropBoxes()
 renderBoard()
 show the mainWindow
 run the event loop
