@@ -3936,6 +3936,7 @@ class Interpreter:
         self._close_vetoed = False
         self._close_was_vetoed = False
         self._closed_windows = []
+        self._sepl_force_close = False
         self._suppress_tab_events = False
 
     def _source_lines_for(self, path: Optional[str]) -> Optional[List[str]]:
@@ -4177,7 +4178,9 @@ class Interpreter:
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
+            self._sepl_force_close = True
             win.Close()
+            self._sepl_force_close = False
             close_vetoed = bool(getattr(self, "_close_was_vetoed", False))
             self._close_was_vetoed = False
             try:
@@ -4440,12 +4443,42 @@ class Interpreter:
                         pass
 
             frame.Bind(wx.EVT_CHAR_HOOK, _tab_navigate)
+
+            def _on_user_close(event, frame=frame, interp=self):
+                if getattr(interp, "_sepl_force_close", False):
+                    interp._sepl_force_close = False
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+                    return
+                in_loop = False
+                try:
+                    state = _SEPL_EVLOOP_STATE
+                    in_loop = frame in state["loops"] or (
+                        getattr(interp, "_evloop_window", None) is frame)
+                except Exception:
+                    in_loop = False
+                if in_loop:
+                    try:
+                        event.Skip()
+                    except Exception:
+                        pass
+                    return
+                try:
+                    frame.Hide()
+                    event.Veto()
+                except Exception:
+                    pass
+            frame.Bind(wx.EVT_CLOSE, _on_user_close)
         elif isinstance(node, CloseWindow):
             if node.name not in self.windows:
                 raise SEPLRuntimeError(f"Window '{node.name}' not found", node.line)
             win = self.windows[node.name]
+            self._sepl_force_close = True
             if self._window_alive(win):
                 self.windows[node.name].Close()
+            self._sepl_force_close = False
             del self.windows[node.name]
             if self.current_window_name == node.name:
                 self.current_window_name = None
