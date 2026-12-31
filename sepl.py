@@ -5215,10 +5215,15 @@ class Interpreter:
                 w = wx.Panel(container, size=(400, 300),
                              style=wx.FULL_REPAINT_ON_RESIZE)
                 w.SetBackgroundColour(wx.Colour(255, 255, 255))
+                try:
+                    w.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+                except Exception:
+                    pass
                 w._sepl_ops = []
                 w._sepl_mouse = (0, 0)
                 w.Bind(wx.EVT_PAINT,
-                       lambda evt, p=w: _paint_canvas(p))
+                       lambda evt, p=w: _paint_canvas(p, evt))
+                w.Bind(wx.EVT_ERASE_BACKGROUND, lambda evt: None)
                 def _track_canvas_mouse(ev, p=w):
                     try:
                         pos = ev.GetPosition()
@@ -8861,13 +8866,27 @@ def _wx_colour(spec):
     return wx.Colour(30, 30, 30)
 
 
-def _paint_canvas(panel):
-    """Repaint a canvas control from its stored draw operations."""
+def _paint_canvas(panel, event=None):
+    """Repaint a canvas control from its stored draw operations.
+
+    Uses the same painting method as the wx designer: a wx.PaintDC over the
+    panel's own background colour, cleared before replaying the draw ops.
+    """
+    dc = None
     try:
-        dc = wx.AutoBufferedPaintDC(panel)
+        dc = wx.PaintDC(panel)
     except Exception:
-        return
-    dc.SetBackground(wx.Brush(wx.Colour(255, 255, 255)))
+        try:
+            dc = wx.AutoBufferedPaintDC(panel)
+        except Exception:
+            return
+    try:
+        dc.SetBackground(wx.Brush(panel.GetBackgroundColour()))
+    except Exception:
+        try:
+            dc.SetBackground(wx.Brush(wx.Colour(255, 255, 255)))
+        except Exception:
+            return
     dc.Clear()
     for op in getattr(panel, "_sepl_ops", []):
         try:
