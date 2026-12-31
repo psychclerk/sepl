@@ -2394,3 +2394,8 @@ python sepl.py --designer myform.seform
 
 The generated code is ordinary SEPL: run it with
 `python sepl.py myform.se`, and it works with the JIT and the IDE too.
+
+The designer is also dogfooded: `examples/form-designer.se` is a form
+designer written in SEPL itself — palette buttons, a control table backed
+by a small database, a row editor, and its own SEPL code generator.
+Run it with `python sepl.py examples/form-designer.se`.
