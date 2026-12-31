@@ -135,6 +135,21 @@ set palDateBtn caption to "Date picker"
 add a button called palSepBtn to palB
 set palSepBtn caption to "Separator"
 
+create a horizontal layout called palC on mainCol
+add a button called palTimeBtn to palC
+set palTimeBtn caption to "Time picker"
+add a button called palCalBtn to palC
+set palCalBtn caption to "Calendar"
+add a button called palFontBtn to palC
+set palFontBtn caption to "Font picker"
+add a button called palColorBtn to palC
+set palColorBtn caption to "Color picker"
+add a button called palTriBtn to palC
+set palTriBtn caption to "3-state"
+add a button called palImgBtn to palC
+set palImgBtn caption to "Image"
+
+
 add a label called boardHint to mainCol
 set boardHint caption to "The form: click a control to select it, drag to move it."
 
@@ -270,6 +285,33 @@ define a task called drawPart:
         draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
     otherwise if rec.recType == "separator":
         draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
+    otherwise if rec.recType == "timepicker":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw text dt on board at dx + 6 dy + 6 color "#1e1e1e"
+    otherwise if rec.recType == "calendar":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw a line on board from dx + 2 dy + 24 to dx + dw - 2 dy + 24 color "#d8d8d8"
+        draw a line on board from dx + 2 dy + 48 to dx + dw - 2 dy + 48 color "#d8d8d8"
+        draw a line on board from dx + 2 dy + 72 to dx + dw - 2 dy + 72 color "#d8d8d8"
+    otherwise if rec.recType == "fontpicker":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw text dt on board at dx + 6 dy + 6 color "#1e1e1e"
+    otherwise if rec.recType == "colorpicker":
+        draw a rectangle on board at dx dy with size dw - 20 dh filled color dt
+        draw a rectangle on board at dx + dw - 18 dy + 1 with size 17 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "tristate":
+        draw a rectangle on board at dx + 2 dy + 4 with size 14 14 filled color "#ffffff"
+        draw a rectangle on board at dx + 2 dy + 4 with size 14 14 color "#6e6e6e"
+        draw text dt on board at dx + 22 dy + 3 color "#1e1e1e"
+    otherwise if rec.recType == "image":
+        draw a rectangle on board at dx dy with size dw dh filled color "#e8e8f4"
+        draw a line on board from dx + 2 dy + 2 to dx + dw - 2 dy + dh - 2 color "#9e9e9e"
+        draw a line on board from dx + dw - 2 dy + 2 to dx + 2 dy + dh - 2 color "#9e9e9e"
 
 define a task called autoName:
     receive t
@@ -336,6 +378,27 @@ define a task called defSize:
     otherwise if t == "separator":
         defW = 200
         defH = 8
+    otherwise if t == "timepicker":
+        defW = 120
+        defH = 26
+    otherwise if t == "calendar":
+        defW = 220
+        defH = 180
+    otherwise if t == "fontpicker":
+        defW = 120
+        defH = 26
+    otherwise if t == "colorpicker":
+        defW = 120
+        defH = 26
+    otherwise if t == "tristate":
+        defW = 120
+        defH = 24
+        defText = "Option"
+    otherwise if t == "image":
+        defW = 120
+        defH = 90
+        defW = 120
+        defH = 90
 
 define a task called addPart:
     receive t
@@ -480,8 +543,21 @@ define a task called emitPart:
     otherwise if t == "progress":
         code = code + "add a progress bar called " + nm + " to " + rowVar + nl
     otherwise if t == "datepicker":
-        code = "a" + code
         code = code + "add a date picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "timepicker":
+        code = code + "add a time picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "calendar":
+        code = code + "add a calendar called " + nm + " to " + rowVar + nl
+    otherwise if t == "fontpicker":
+        code = code + "add a font picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "colorpicker":
+        code = code + "add a color picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "tristate":
+        code = code + "add a three state checkbox called " + nm + " to " + rowVar + nl
+    otherwise if t == "image":
+        code = code + "add an image called " + nm + " to " + rowVar + nl
+        if dt2 != "":
+            code = code + "set " + nm + " image to \"" + dt2 + "\"" + nl
     otherwise if t == "separator":
         code = code + "add a separator to " + rowVar + nl
     if t == "dropdown" or t == "list":
@@ -654,6 +730,18 @@ when palDateBtn is clicked:
     addPart("datepicker")
 when palSepBtn is clicked:
     addPart("separator")
+when palTimeBtn is clicked:
+    addPart("timepicker")
+when palCalBtn is clicked:
+    addPart("calendar")
+when palFontBtn is clicked:
+    addPart("fontpicker")
+when palColorBtn is clicked:
+    addPart("colorpicker")
+when palTriBtn is clicked:
+    addPart("tristate")
+when palImgBtn is clicked:
+    addPart("image")
 
 when updateBtn is clicked:
     doUpdate()
