@@ -3895,6 +3895,7 @@ class Interpreter:
         self.databases: Dict[str, sqlite3.Connection] = {}
         self.last_database: Optional[str] = None
         self.current_window_name: Optional[str] = None
+        self._last_shown_window: Optional[str] = None
         self._evloop_window = None
         self._task_stack: List[str] = []
         self.source_path: Optional[str] = None
@@ -4490,6 +4491,7 @@ class Interpreter:
             wname = self._resolve_widget_name(node.name, env)
             if wname in self.windows and self._window_alive(self.windows[wname]):
                 win = self.windows[wname]
+                self._last_shown_window = wname
                 if node.modal:
                     if not isinstance(win, wx.Dialog):
                         raise SEPLRuntimeError(
@@ -5820,7 +5822,8 @@ class Interpreter:
                 self._relayout_top(container)
         elif isinstance(node, RunEventLoop):
             app = self._ensure_app(node.line)
-            win_name = node.name or (self._current_window_name() or "mainWindow")
+            win_name = (node.name or getattr(self, "_last_shown_window", None)
+                        or (self._current_window_name() or "mainWindow"))
             win = self._find_window(win_name)
             win.Show(True)
             state_owner = _SEPL_EVLOOP_STATE["owner"]
@@ -8864,7 +8867,11 @@ def _paint_canvas(panel):
         dc = wx.AutoBufferedPaintDC(panel)
     except Exception:
         return
-    dc.SetBackground(wx.Brush(panel.GetBackgroundColour()))
+    bg = panel.GetBackgroundColour()
+    if bg is None or not bg.IsOk() or (bg.red == 0 and bg.green == 0
+                                       and bg.blue == 0):
+        bg = wx.Colour(255, 255, 255)
+    dc.SetBackground(wx.Brush(bg))
     dc.Clear()
     for op in getattr(panel, "_sepl_ops", []):
         try:
