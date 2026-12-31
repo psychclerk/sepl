@@ -6801,21 +6801,24 @@ class Interpreter:
             elif wtype == "checkbox":
                 widget.Bind(wx.EVT_CHECKBOX, handler)
             elif wtype == "canvas":
-                widget.Bind(wx.EVT_LEFT_DOWN, handler)
+                widget.Bind(wx.EVT_LEFT_DOWN,
+                            _canvas_tracked_handler(widget, handler, True))
             else:
                 raise SEPLRuntimeError(
                     f"'{name}' does not support clicked events",
                     line)
         elif event_word == "dragged":
             if wtype == "canvas":
-                widget.Bind(wx.EVT_MOTION, handler)
+                widget.Bind(wx.EVT_MOTION,
+                            _canvas_tracked_handler(widget, handler))
             else:
                 raise SEPLRuntimeError(
                     f"'{name}' does not support dragged events",
                     line)
         elif event_word == "released":
             if wtype == "canvas":
-                widget.Bind(wx.EVT_LEFT_UP, handler)
+                widget.Bind(wx.EVT_LEFT_UP,
+                            _canvas_tracked_handler(widget, handler))
             else:
                 raise SEPLRuntimeError(
                     f"'{name}' does not support released events",
@@ -8864,6 +8867,25 @@ def _wx_colour(spec):
     except Exception:
         pass
     return wx.Colour(30, 30, 30)
+
+
+def _canvas_tracked_handler(widget, handler, focus=False):
+    """Wrap a canvas event handler so the canvas keeps tracking the mouse
+    position even after a SEPL 'when <canvas> clicked/dragged/released'
+    binding replaces the built-in tracker bindings."""
+    def wrapper(event):
+        try:
+            pos = event.GetPosition()
+            widget._sepl_mouse = (pos.x, pos.y)
+        except Exception:
+            pass
+        if focus:
+            try:
+                widget.SetFocus()
+            except Exception:
+                pass
+        handler(event)
+    return wrapper
 
 
 def _paint_canvas(panel, event=None):
