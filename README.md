@@ -2399,3 +2399,8 @@ The designer is also dogfooded: `examples/form-designer.se` is a form
 designer written in SEPL itself — palette buttons, a control table backed
 by a small database, a row editor, and its own SEPL code generator.
 Run it with `python sepl.py examples/form-designer.se`.
+
+`examples/canvas-designer.se` goes further: a Freeform-style designer written
+entirely in SEPL, using the canvas widget — draw on a canvas, click to
+select, drag to move, then generate the SEPL program (rows bucketed from
+free canvas positions). It stores the form in `canvasforms.db`.

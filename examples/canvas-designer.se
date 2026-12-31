@@ -1,0 +1,684 @@
+# canvas-designer.se — a Freeform-style form designer written in SEPL.
+#
+# Draw on the canvas: pick controls from the palette, click to select,
+# drag to move, edit in the bar below, then generate a ready-to-run
+# SEPL program. The form lives in canvasforms.db, so it is still there
+# the next time you run the designer.
+#
+# Run with: python sepl.py examples/canvas-designer.se
+
+# ---------------------------------------------------------------- state
+
+db = open the database "canvasforms.db"
+
+create a table called parts in db:
+    add an integer column called recId as the primary key
+    add a text column called recName
+    add a text column called recType
+    add a text column called recText
+    add a text column called recItems
+    add an integer column called recX
+    add an integer column called recY
+    add an integer column called recW
+    add an integer column called recH
+
+create a table called props in db:
+    add an integer column called pid as the primary key
+    add a text column called ptitle
+    add an integer column called pwide
+    add an integer column called phigh
+
+pp = find all records in props in db
+if pp.isEmpty == true:
+    add a new record to props in db with ptitle = "My window", pwide = 520, phigh = 380
+    pp = find all records in props in db
+formTitle = pp.first.ptitle
+formWide = pp.first.pwide
+formHigh = pp.first.phigh
+
+nl = newline()
+selId = 0
+isDragging = false
+grabDx = 0
+grabDy = 0
+mx = 0
+my = 0
+newX = 0
+newY = 0
+newCount = 0
+dx = 0
+dy = 0
+dw = 0
+dh = 0
+dt = ""
+diff = 0
+
+# cross-task variables (assignments inside tasks stay local unless the
+# name already exists here at the top level)
+candidate = ""
+done = false
+n = 0
+taken = []
+defW = 100
+defH = 26
+defText = ""
+candId = 0
+allRecs = []
+idsList = []
+xsList = []
+ysList = []
+placedText = "|"
+placedCount = 0
+total = 0
+minY = 0
+rowY = 0
+rowN = 1
+rowIds = []
+rowXs = []
+rowCount = 0
+minIx = 0
+minXv = 0
+emitId = 0
+i2 = 1
+j2 = 1
+marker = ""
+idI = 0
+nextRow = 1
+code = ""
+rowVar = ""
+itemsCode = ""
+itemParts = []
+p2 = ""
+formTitle2 = ""
+rowY2 = 0
+
+# ---------------------------------------------------------------- window
+
+create a window called mainWindow
+set its title to "SEPL Canvas Designer"
+set its size to 1020 by 700
+center the window mainWindow
+
+create a vertical layout called mainCol on mainWindow
+
+add a heading saying "SEPL Canvas Designer - draw, drag, generate" to mainCol
+
+create a horizontal layout called palA on mainCol
+add a button called palLabel to palA
+set palLabel caption to "Label"
+add a button called palHeadingBtn to palA
+set palHeadingBtn caption to "Heading"
+add a button called palTextboxBtn to palA
+set palTextboxBtn caption to "Text box"
+add a button called palAreaBtn to palA
+set palAreaBtn caption to "Text area"
+add a button called palButtonBtn to palA
+set palButtonBtn caption to "Button"
+add a button called palCheckBtn to palA
+set palCheckBtn caption to "Checkbox"
+add a button called palRadioBtn to palA
+set palRadioBtn caption to "Radio"
+
+create a horizontal layout called palB on mainCol
+add a button called palDropBtn to palB
+set palDropBtn caption to "Dropdown"
+add a button called palLstBtn to palB
+set palLstBtn caption to "List"
+add a button called palSliderBtn to palB
+set palSliderBtn caption to "Slider"
+add a button called palSpinBtn to palB
+set palSpinBtn caption to "Spinner"
+add a button called palProgBtn to palB
+set palProgBtn caption to "Progress"
+add a button called palDateBtn to palB
+set palDateBtn caption to "Date picker"
+add a button called palSepBtn to palB
+set palSepBtn caption to "Separator"
+
+add a label called boardHint to mainCol
+set boardHint caption to "The form: click a control to select it, drag to move it."
+
+add a canvas called board to mainCol
+
+create a horizontal layout called editRow on mainCol
+add a label called lblName to editRow
+set lblName caption to "Name:"
+add a text box called nameEdit to editRow
+add a label called lblText to editRow
+set lblText caption to "Text:"
+add a text box called textEdit to editRow
+add a label called lblItems to editRow
+set lblItems caption to "Items:"
+add a text box called itemsEdit to editRow
+add a button called updateBtn to editRow
+set updateBtn caption to "Update"
+add a button called deleteBtn to editRow
+set deleteBtn caption to "Delete"
+
+create a horizontal layout called actRow on mainCol
+add a label called lblFT to actRow
+set lblFT caption to "Form title:"
+add a text box called formTitleBox to actRow
+add a label called lblFW to actRow
+set lblFW caption to "W:"
+add a text box called formWideBox to actRow
+add a label called lblFH to actRow
+set lblFH caption to "H:"
+add a text box called formHighBox to actRow
+add a button called propsBtn to actRow
+set propsBtn caption to "Apply"
+add a button called newBtn to actRow
+set newBtn caption to "New form"
+add a button called genBtn to actRow
+set genBtn caption to "Generate SEPL code"
+add a button called quitBtn to actRow
+set quitBtn caption to "Quit"
+
+add a label called infoLabel to mainCol
+set infoLabel caption to "Ready"
+
+create a window called codeWin
+set its title to "Generated SEPL code"
+set its size to 720 by 560
+center the window codeWin
+create a vertical layout called codeCol on codeWin
+create a horizontal layout called codeBtns on codeCol
+add a label called lblOut to codeBtns
+set lblOut caption to "Save as:"
+add a text box called outFileBox to codeBtns
+set outFileBox text to "myform.se"
+add a button called saveCodeBtn to codeBtns
+set saveCodeBtn caption to "Save file"
+add a button called copyCodeBtn to codeBtns
+set copyCodeBtn caption to "Copy to clipboard"
+add a button called closeCodeBtn to codeBtns
+set closeCodeBtn caption to "Close"
+add a code editor called codeEdit to codeCol
+
+# ---------------------------------------------------------------- tasks
+
+define a task called renderBoard:
+    clear the canvas board
+    draw a rectangle on board at 20 20 with size formWide formHigh filled color "#ffffff"
+    draw a rectangle on board at 20 20 with size formWide formHigh color "#808080"
+    draw a rectangle on board at 20 20 with size formWide 26 filled color "#305496"
+    draw text formTitle on board at 32 30 color "#ffffff"
+    allRecs2 = find all records in parts in db
+    for each rec in allRecs2:
+        drawPart(rec)
+    if selId > 0:
+        for each rec in allRecs2:
+            if rec.recId == selId:
+                draw a rectangle on board at rec.recX - 3 rec.recY - 3 with size rec.recW + 6 rec.recH + 6 color "#0078d7"
+                draw a rectangle on board at rec.recX - 5 rec.recY - 5 with size 7 7 filled color "#0078d7"
+                draw a rectangle on board at rec.recX + rec.recW - 3 rec.recY - 5 with size 7 7 filled color "#0078d7"
+                draw a rectangle on board at rec.recX - 5 rec.recY + rec.recH - 3 with size 7 7 filled color "#0078d7"
+                draw a rectangle on board at rec.recX + rec.recW - 3 rec.recY + rec.recH - 3 with size 7 7 filled color "#0078d7"
+
+define a task called drawPart:
+    receive rec
+    dx = rec.recX
+    dy = rec.recY
+    dw = rec.recW
+    dh = rec.recH
+    dt = replace(rec.recText, "\"", "'")
+    if rec.recType == "textbox" or rec.recType == "textarea":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        if rec.recType == "textarea":
+            draw a line on board from dx + 4 dy + 16 to dx + dw - 4 dy + 16 color "#d8d8d8"
+            draw a line on board from dx + 4 dy + 32 to dx + dw - 4 dy + 32 color "#d8d8d8"
+    otherwise if rec.recType == "button":
+        draw a rectangle on board at dx dy with size dw dh filled color "#e4e4e4"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw text dt on board at dx + 10 dy + dh / 2 - 8 color "#1e1e1e"
+    otherwise if rec.recType == "label":
+        draw text dt on board at dx dy + 5 color "#1e1e1e"
+    otherwise if rec.recType == "heading":
+        draw text dt on board at dx dy color "#1e1e1e"
+    otherwise if rec.recType == "checkbox":
+        draw a rectangle on board at dx dy + 4 with size 14 14 filled color "#ffffff"
+        draw a rectangle on board at dx dy + 4 with size 14 14 color "#6e6e6e"
+        draw text dt on board at dx + 22 dy + 3 color "#1e1e1e"
+    otherwise if rec.recType == "radio":
+        draw a circle on board at dx + 8 dy + 12 with size 8 color "#6e6e6e"
+        draw text dt on board at dx + 22 dy + 3 color "#1e1e1e"
+    otherwise if rec.recType == "dropdown":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "list":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+        draw a line on board from dx + 2 dy + 18 to dx + dw - 2 dy + 18 color "#d8d8d8"
+        draw a line on board from dx + 2 dy + 36 to dx + dw - 2 dy + 36 color "#d8d8d8"
+        draw a line on board from dx + 2 dy + 54 to dx + dw - 2 dy + 54 color "#d8d8d8"
+    otherwise if rec.recType == "slider":
+        draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
+        draw a circle on board at dx + dw / 3 dy + dh / 2 with size 7 filled color "#c8c8c8"
+    otherwise if rec.recType == "spinner":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy with size 16 dh filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "progress":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + 2 dy + 2 with size dw / 2 dh - 4 filled color "#4670b4"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "datepicker":
+        draw a rectangle on board at dx dy with size dw dh filled color "#ffffff"
+        draw a rectangle on board at dx + dw - 16 dy + 1 with size 15 dh - 2 filled color "#d0d0d0"
+        draw a rectangle on board at dx dy with size dw dh color "#6e6e6e"
+    otherwise if rec.recType == "separator":
+        draw a line on board from dx dy + dh / 2 to dx + dw dy + dh / 2 color "#9e9e9e"
+
+define a task called autoName:
+    receive t
+    n = 1
+    candidate = t + n
+    done = false
+    repeat while done == false:
+        taken = find all records in parts in db where recName == candidate
+        if taken.isEmpty == true:
+            done = true
+        otherwise:
+            n = n + 1
+            candidate = t + n
+
+define a task called defSize:
+    defW = 100
+    defH = 26
+    defText = ""
+    if t == "label":
+        defW = 90
+        defH = 22
+        defText = "Label"
+    otherwise if t == "heading":
+        defW = 170
+        defH = 28
+        defText = "Heading"
+    otherwise if t == "textbox":
+        defW = 140
+        defH = 26
+    otherwise if t == "textarea":
+        defW = 200
+        defH = 80
+    otherwise if t == "button":
+        defW = 90
+        defH = 30
+        defText = "Click me"
+    otherwise if t == "checkbox":
+        defW = 120
+        defH = 24
+        defText = "Option"
+    otherwise if t == "radio":
+        defW = 120
+        defH = 24
+        defText = "Option"
+    otherwise if t == "dropdown":
+        defW = 130
+        defH = 26
+    otherwise if t == "list":
+        defW = 150
+        defH = 110
+    otherwise if t == "slider":
+        defW = 150
+        defH = 28
+    otherwise if t == "spinner":
+        defW = 90
+        defH = 26
+    otherwise if t == "progress":
+        defW = 160
+        defH = 22
+    otherwise if t == "datepicker":
+        defW = 120
+        defH = 26
+    otherwise if t == "separator":
+        defW = 200
+        defH = 8
+
+define a task called addPart:
+    receive t
+    autoName(t)
+    defSize(t)
+    newCount = newCount + 1
+    add a new record to parts in db with recName = candidate, recType = t, recText = defText, recItems = "", recX = 40 + newCount * 17, recY = 60 + newCount * 13, recW = defW, recH = defH
+    taken = find all records in parts in db where recName == candidate
+    selId = taken.first.recId
+    loadEditBoxes()
+    renderBoard()
+    set infoLabel caption to "Added " + candidate
+
+define a task called loadEditBoxes:
+    taken = find all records in parts in db where recId == selId
+    if taken.isEmpty == false:
+        set nameEdit text to taken.first.recName
+        set textEdit text to taken.first.recText
+        set itemsEdit text to taken.first.recItems
+    otherwise:
+        set nameEdit text to ""
+        set textEdit text to ""
+        set itemsEdit text to ""
+
+define a task called boardClicked:
+    mpos = the canvas mouse in board
+    mx = item 1 in mpos
+    my = item 2 in mpos
+    allRecs = find all records in parts in db
+    candId = 0
+    for each rec in allRecs:
+        if mx >= rec.recX:
+            if mx <= rec.recX + rec.recW:
+                if my >= rec.recY:
+                    if my <= rec.recY + rec.recH:
+                        candId = rec.recId
+    if candId > 0:
+        selId = candId
+        taken = find all records in parts in db where recId == selId
+        grabDx = mx - taken.first.recX
+        grabDy = my - taken.first.recY
+        isDragging = true
+        loadEditBoxes()
+        set infoLabel caption to "Selected " + taken.first.recName
+    otherwise:
+        selId = 0
+        loadEditBoxes()
+        set infoLabel caption to "Deselected"
+    renderBoard()
+
+define a task called boardDragged:
+    if isDragging == true:
+        if selId > 0:
+            mpos2 = the canvas mouse in board
+            mx = item 1 in mpos2
+            my = item 2 in mpos2
+            newX = mx - grabDx
+            newY = my - grabDy
+            update parts in db:
+                set recX = newX where recId == selId
+            update parts in db:
+                set recY = newY where recId == selId
+            renderBoard()
+
+define a task called boardReleased:
+    isDragging = false
+
+define a task called doUpdate:
+    if selId == 0:
+        say "Select a control on the canvas first."
+    otherwise:
+        update parts in db:
+            set recName = text in nameEdit where recId == selId
+        update parts in db:
+            set recText = text in textEdit where recId == selId
+        update parts in db:
+            set recItems = text in itemsEdit where recId == selId
+        renderBoard()
+        set infoLabel caption to "Updated"
+
+define a task called doDelete:
+    if selId == 0:
+        say "Select a control to delete first"
+    otherwise:
+        delete records from parts in db where recId == selId
+        selId = 0
+        loadEditBoxes()
+        renderBoard()
+        set infoLabel caption to "Deleted"
+
+define a task called doProps:
+    update all records in props in db:
+        set ptitle = text in formTitleBox
+    update all records in props in db:
+        set pwide = convert text in formWideBox to number
+    update all records in props in db:
+        set phigh = convert text in formHighBox to number
+    pp2 = find all records in props in db
+    formTitle = pp2.first.ptitle
+    formWide = pp2.first.pwide
+    formHigh = pp2.first.phigh
+    renderBoard()
+    set infoLabel caption to "Form properties applied"
+
+define a task called doNew:
+    delete records from parts in db where recId > 0
+    selId = 0
+    loadEditBoxes()
+    renderBoard()
+    set infoLabel caption to "New form"
+
+define a task called emitPart:
+    receive rec
+    t = rec.recType
+    nm = rec.recName
+    dt2 = replace(rec.recText, "\"", "'")
+    if t == "label":
+        code = code + "add a label called " + nm + " to " + rowVar + nl
+        if dt2 != "":
+            code = code + "set " + nm + " caption to \"" + dt2 + "\"" + nl
+    otherwise if t == "heading":
+        code = code + "add a heading saying \"" + dt2 + "\" to " + rowVar + nl
+    otherwise if t == "textbox":
+        code = code + "add a text box called " + nm + " to " + rowVar + nl
+    otherwise if t == "textarea":
+        code = code + "add a text area called " + nm + " to " + rowVar + nl
+    otherwise if t == "button":
+        code = code + "add a button called " + nm + " to " + rowVar + nl
+        code = code + "set " + nm + " caption to \"" + dt2 + "\"" + nl
+    otherwise if t == "checkbox":
+        code = code + "add a checkbox called " + nm + " saying \"" + dt2 + "\" to " + rowVar + nl
+    otherwise if t == "radio":
+        code = code + "add a radio button called " + nm + " saying \"" + dt2 + "\" to " + rowVar + nl
+    otherwise if t == "dropdown":
+        code = code + "add a dropdown called " + nm + " to " + rowVar + nl
+    otherwise if t == "list":
+        code = code + "add a list called " + nm + " to " + rowVar + nl
+    otherwise if t == "slider":
+        code = code + "add a slider called " + nm + " to " + rowVar + nl
+    otherwise if t == "spinner":
+        code = code + "add a spinner called " + nm + " to " + rowVar + nl
+    otherwise if t == "progress":
+        code = code + "add a progress bar called " + nm + " to " + rowVar + nl
+    otherwise if t == "datepicker":
+        code = "a" + code
+        code = code + "add a date picker called " + nm + " to " + rowVar + nl
+    otherwise if t == "separator":
+        code = code + "add a separator to " + rowVar + nl
+    if t == "dropdown" or t == "list":
+        if rec.recItems != "":
+            itemParts = split(rec.recItems, ",")
+            itemsCode = ""
+            for each p in itemParts:
+                p2 = trim(replace(p, "\"", "'"))
+                if itemsCode == "":
+                    itemsCode = "\"" + p2 + "\""
+                otherwise:
+                    itemsCode = itemsCode + ", \"" + p2 + "\""
+            code = code + "set " + nm + " items to [" + itemsCode + "]" + nl
+
+define a task called generateCode:
+    allRecs = find all records in parts in db
+    total = number of records in allRecs
+    if total == 0:
+        say "Add some controls to the canvas first."
+    otherwise:
+        formTitle2 = replace(formTitle, "\"", "'")
+        code = "# " + formTitle2 + " - designed with the SEPL canvas designer" + nl
+        code = code + "# Run with: python sepl.py myform.se" + nl + nl
+        code = code + "create a window called mainWindow" + nl
+        code = code + "set its title to \"" + formTitle2 + "\"" + nl
+        code = code + "set its size to " + formWide + " by " + formHigh + nl
+        code = code + nl + "create a vertical layout called mainCol on mainWindow" + nl
+        idsList = []
+        xsList = []
+        ysList = []
+        for each rec in allRecs:
+            idsList = idsList + [rec.recId]
+            xsList = xsList + [rec.recX]
+            ysList = ysList + [rec.recY]
+        placedText = "|"
+        placedCount = 0
+        rowN = 1
+        repeat while placedCount < total:
+            minY = 999999
+            i2 = 1
+            repeat while i2 <= total:
+                idI = item i2 in idsList
+                marker = "|" + idI + "|"
+                if placedText contains marker:
+                    i2 = i2 + 1
+                otherwise:
+                    if item i2 in ysList < minY:
+                        minY = item i2 in ysList
+                    i2 = i2 + 1
+            rowY = minY
+            rowIds = []
+            rowXs = []
+            i2 = 1
+            repeat while i2 <= total:
+                idI = item i2 in idsList
+                marker = "|" + idI + "|"
+                if placedText contains marker:
+                    i2 = i2 + 1
+                otherwise:
+                    diff = item i2 in ysList - rowY
+                    if diff < 0:
+                        diff = 0 - diff
+                    if diff <= 24:
+                        rowIds = rowIds + [idI]
+                        rowXs = rowXs + [item i2 in xsList]
+                    i2 = i2 + 1
+            rowVar = "row" + rowN
+            code = code + nl + "create a horizontal layout called " + rowVar + " on mainCol" + nl
+            rowCount = length(rowIds)
+            repeat while rowCount > 0:
+                minIx = 1
+                minXv = item 1 in rowXs
+                j2 = 2
+                repeat while j2 <= rowCount:
+                    if item j2 in rowXs < minXv:
+                        minXv = item j2 in rowXs
+                        minIx = j2
+                    j2 = j2 + 1
+                emitId = item minIx in rowIds
+                taken = find all records in parts in db where recId == emitId
+                emitPart(taken.first)
+                placedText = placedText + emitId + "|"
+                placedCount = placedCount + 1
+                newIds = []
+                newXs = []
+                j2 = 1
+                repeat while j2 <= rowCount:
+                    if j2 != minIx:
+                        newIds = newIds + [item j2 in rowIds]
+                        newXs = newXs + [item j2 in rowXs]
+                    j2 = j2 + 1
+                rowIds = newIds
+                rowXs = newXs
+                rowCount = length(rowIds)
+            rowN = rowN + 1
+        code = code + nl
+        for each rec in allRecs:
+            if rec.recType == "button":
+                code = code + nl + "when " + rec.recName + " is clicked:"
+                code = code + nl + "    # your code goes here"
+                code = code + nl + "    say \"" + rec.recName + " clicked\""
+            otherwise:
+                diff = 0
+                if rec.recType == "label":
+                    diff = 1
+                if rec.recType == "heading":
+                    diff = 1
+                if rec.recType == "textbox":
+                    diff = 1
+                if rec.recType == "textarea":
+                    diff = 1
+                if rec.recType == "separator":
+                    diff = 1
+                if rec.recType == "progress":
+                    diff = 1
+                if diff == 0:
+                    code = code + nl + nl + "when " + rec.recName + " is changed:"
+                    code = code + nl + "    # your code goes here"
+                    code = code + nl + "    say \"" + rec.recName + " changed\""
+        code = code + nl + nl + "show the mainWindow" + nl + "run the event loop" + nl
+        set codeEdit text to code
+        show the codeWin
+        set infoLabel caption to "Code generated"
+
+define a task called saveCode:
+    write text in codeEdit to the file text in outFileBox
+    set infoLabel caption to "Saved to " + text in outFileBox
+
+define a task called fillPropBoxes:
+    set formTitleBox text to formTitle
+    set formWideBox text to formWide
+    set formHighBox text to formHigh
+
+# ---------------------------------------------------------------- events
+
+when board is clicked:
+    boardClicked()
+
+when board is dragged:
+    boardDragged()
+
+when board is released:
+    isDragging = false
+
+when palLabel is clicked:
+    addPart("label")
+when palHeadingBtn is clicked:
+    addPart("heading")
+when palTextboxBtn is clicked:
+    addPart("textbox")
+when palAreaBtn is clicked:
+    addPart("textarea")
+when palButtonBtn is clicked:
+    addPart("button")
+when palCheckBtn is clicked:
+    addPart("checkbox")
+when palRadioBtn is clicked:
+    addPart("radio")
+when palDropBtn is clicked:
+    addPart("dropdown")
+when palLstBtn is clicked:
+    addPart("list")
+when palSliderBtn is clicked:
+    addPart("slider")
+when palSpinBtn is clicked:
+    addPart("spinner")
+when palProgBtn is clicked:
+    addPart("progress")
+when palDateBtn is clicked:
+    addPart("datepicker")
+when palSepBtn is clicked:
+    addPart("separator")
+
+when updateBtn is clicked:
+    doUpdate()
+when deleteBtn is clicked:
+    doDelete()
+when propsBtn is clicked:
+    doProps()
+when newBtn is clicked:
+    doNew()
+when genBtn is clicked:
+    generateCode()
+when saveCodeBtn is clicked:
+    saveCode()
+when copyCodeBtn is clicked:
+    copy text in codeEdit to the clipboard
+    set infoLabel caption to "Code copied to the clipboard"
+when closeCodeBtn is clicked:
+    close the window codeWin
+
+when quitBtn is clicked:
+    close the database db
+    close the window mainWindow
+
+# ---------------------------------------------------------------- start
+
+fillPropBoxes()
+renderBoard()
+show the mainWindow
+run the event loop
