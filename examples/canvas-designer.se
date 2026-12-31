@@ -14,6 +14,13 @@ propsRec = {}
 nextId = 0
 found = []
 newRec = {}
+menuList = []
+mCurrentMenu = ""
+mNames = []
+mItems = []
+menuVar = ""
+mName2 = ""
+item2 = ""
 
 set "pid" in propsRec to 1
 set "ptitle" in propsRec to "My window"
@@ -222,6 +229,35 @@ set fOkay caption to "OK"
 add a button called fCancel to fBtns
 set fCancel caption to "Cancel"
 
+# menu maker (Form menu, like Freeform's menu editor)
+create a window called menuWin
+set its title to "Menu maker"
+set its size to 500 by 430
+center the window menuWin
+create a vertical layout called menuCol on menuWin
+create a horizontal layout called mRow1 on menuCol
+add a label called mMenuLab to mRow1
+set mMenuLab caption to "Menu title"
+add a text box called mMenuName to mRow1
+add a button called mAddMenu to mRow1
+set mAddMenu caption to "Add menu"
+create a horizontal layout called mRow2 on menuCol
+add a label called mItemLab to mRow2
+set mItemLab caption to "Item text"
+add a text box called mItemName to mRow2
+add a button called mAddItem to mRow2
+set mAddItem caption to "Add item"
+create a horizontal layout called mRow3 on menuCol
+add a list called mListMenus to mRow3
+add a list called mListItems to mRow3
+create a horizontal layout called mRow4 on menuCol
+add a button called mDelMenu to mRow4
+set mDelMenu caption to "Delete menu"
+add a button called mDelItem to mRow4
+set mDelItem caption to "Delete item"
+add a button called mCloseMenuMaker to mRow4
+set mCloseMenuMaker caption to "Close"
+
 # ---------------------------------------------------------------- menus
 
 add a menu called fileMenu saying "&File" on mainWindow
@@ -243,6 +279,9 @@ add a menu item saying "E&xit" with shortcut "Ctrl+Q" to fileMenu:
 add a menu called formMenu saying "&Form" on mainWindow
 add a menu item saying "&Form properties" to formMenu:
     openFormProps()
+add a menu item saying "&Menu maker" with shortcut "Ctrl+M" to formMenu:
+    refreshMenus()
+    show the menuWin
 add a menu item saying "&Grid on/off" to formMenu:
     toggleGrid()
 
@@ -680,6 +719,8 @@ define a task called toggleGrid:
 
 define a task called doNew:
     partsList = []
+    menuList = []
+    mCurrentMenu = ""
     nextId = 0
     selId = 0
     formPath = ""
@@ -696,6 +737,75 @@ define a task called doNew:
 
 define a task called markDirty:
     formDirty = true
+
+define a task called refreshMenus:
+    mNames = []
+    for each m in menuList:
+        add m.mName to mNames
+    set mListMenus items to mNames
+    mItems = []
+    for each m in menuList:
+        if m.mName == mCurrentMenu:
+            for each itemIt in m.mItems:
+                add itemIt to mItems
+    set mListItems items to mItems
+
+define a task called addMenu:
+    mName2 = trim(text in mMenuName)
+    if mName2 != "":
+        already = false
+        for each m in menuList:
+            if m.mName == mName2:
+                already = true
+        if already == false:
+            newMenu = {}
+            set "mName" in newMenu to mName2
+            set "mItems" in newMenu to []
+            add newMenu to menuList
+            mCurrentMenu = mName2
+            markDirty()
+        refreshMenus()
+        set mMenuName text to ""
+
+define a task called addMenuItem:
+    item2 = trim(text in mItemName)
+    if item2 != "":
+        if mCurrentMenu != "":
+            for each m in menuList:
+                if m.mName == mCurrentMenu:
+                    targetItems = m.mItems
+                    add item2 to targetItems
+            markDirty()
+        refreshMenus()
+        set mItemName text to ""
+
+define a task called delMenu:
+    if mCurrentMenu != "":
+        keepMenus = []
+        for each m in menuList:
+            if m.mName != mCurrentMenu:
+                add m to keepMenus
+        menuList = keepMenus
+        mCurrentMenu = ""
+        markDirty()
+        refreshMenus()
+
+define a task called delItem:
+    if mCurrentMenu != "":
+        item2 = trim(text in mListItems)
+        if item2 != "":
+            for each m in menuList:
+                if m.mName == mCurrentMenu:
+                    keepItems = []
+                    for each itemIt in m.mItems:
+                        if itemIt != item2:
+                            add itemIt to keepItems
+                    set "mItems" in m to keepItems
+            markDirty()
+            refreshMenus()
+
+define a task called closeMenuMaker:
+    hide the window menuWin
 
 define a task called updateTitle:
     if formPath == "":
@@ -955,6 +1065,8 @@ define a task called formToText:
         formText = formText + nl + "control type=" + rec.recType + " name=" + rec.recName + " text=\"" + replace(rec.recText, "\"", "'") + "\" x=" + tostring(rec.recX) + " y=" + tostring(rec.recY) + " w=" + tostring(rec.recW) + " h=" + tostring(rec.recH)
         if rec.recItems != "":
             formText = formText + " items=\"" + replace(rec.recItems, ",", "|") + "\""
+    for each m in menuList:
+        formText = formText + nl + "menu name=" + m.mName + " items=\"" + join(m.mItems, "|") + "\""
 
 define a task called saveForm:
     if formPath == "":
@@ -981,6 +1093,8 @@ define a task called loadFormText:
     receive raw
     partsList = []
     nextId = 0
+    menuList = []
+    mCurrentMenu = ""
     allLines = lines(raw)
     for each ln in allLines:
         t = trim(ln)
@@ -1003,14 +1117,14 @@ define a task called loadFormText:
             ptext = ""
             t2 = t
             if contains(t2, "text=\""):
-                q1 = position(t2, "text=\"") + 5
+                q1 = position(t2, "text=\"") + 6
                 q2 = position(t2, "\"", q1)
                 if q2 > q1:
                     ptext = substring(t2, q1, q2 - q1)
                     t2 = leftOf(t2, "text=\"") + "text=  " + substring(t2, q2 + 1, length(t2) - q2)
             pitems = ""
             if contains(t2, "items=\""):
-                q1 = position(t2, "items=\"") + 6
+                q1 = position(t2, "items=\"") + 7
                 q2 = position(t2, "\"", q1)
                 if q2 > q1:
                     pitems = replace(substring(t2, q1, q2 - q1), "|", ",")
@@ -1036,6 +1150,27 @@ define a task called loadFormText:
                 if startsWith(wd, "h="):
                     ph = tointeger(rightOf(wd, "h="))
             storePart(pname, ptype, ptext, pitems, px, py, pw, ph)
+        otherwise if startsWith(t, "menu "):
+            menuName2 = ""
+            menuItems2 = []
+            if contains(t, "name="):
+                seg = rightOf(t, "name=")
+                if contains(seg, " "):
+                    seg = leftOf(seg, " ")
+                menuName2 = seg
+            if contains(t, "items=\""):
+                q1 = position(t, "items=\"") + 7
+                q2 = position(t, "\"", q1)
+                if q2 > q1:
+                    seg = substring(t, q1, q2 - q1)
+                    if seg != "":
+                        for each itemIt in split(seg, "|"):
+                            add itemIt to menuItems2
+            if menuName2 != "":
+                newMenu = {}
+                set "mName" in newMenu to menuName2
+                set "mItems" in newMenu to menuItems2
+                add newMenu to menuList
 
 define a task called openForm:
     p = the file to open
@@ -1133,6 +1268,14 @@ define a task called generateCode:
         code = code + "create a window called mainWindow" + nl
         code = code + "set its title to \"" + formTitle2 + "\"" + nl
         code = code + "set its size to " + formWide + " by " + formHigh + nl
+        for each m in menuList:
+            menuVar = replace(replace(m.mName, "&", ""), " ", "") + "Menu"
+            mName2 = replace(m.mName, "\"", "'")
+            code = code + "add a menu called " + menuVar + " saying \"" + mName2 + "\" on mainWindow" + nl
+            for each itemIt in m.mItems:
+                item2 = replace(itemIt, "\"", "'")
+                code = code + "add a menu item saying \"" + item2 + "\" to " + menuVar + ":" + nl
+                code = code + "    say \"" + item2 + " chosen\"" + nl
         code = code + nl + "create a vertical layout called mainCol on mainWindow" + nl
         idsList = []
         xsList = []
@@ -1312,6 +1455,25 @@ when fOkay is clicked:
 
 when fCancel is clicked:
     cancelFormProps()
+
+when mAddMenu is clicked:
+    addMenu()
+
+when mAddItem is clicked:
+    addMenuItem()
+
+when mListMenus is changed:
+    mCurrentMenu = text in mListMenus
+    refreshMenus()
+
+when mDelMenu is clicked:
+    delMenu()
+
+when mDelItem is clicked:
+    delItem()
+
+when mCloseMenuMaker is clicked:
+    closeMenuMaker()
 
 # ---------------------------------------------------------------- start
 
