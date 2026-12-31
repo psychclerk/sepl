@@ -8867,11 +8867,7 @@ def _paint_canvas(panel):
         dc = wx.AutoBufferedPaintDC(panel)
     except Exception:
         return
-    bg = panel.GetBackgroundColour()
-    if bg is None or not bg.IsOk() or (bg.red == 0 and bg.green == 0
-                                       and bg.blue == 0):
-        bg = wx.Colour(255, 255, 255)
-    dc.SetBackground(wx.Brush(bg))
+    dc.SetBackground(wx.Brush(wx.Colour(255, 255, 255)))
     dc.Clear()
     for op in getattr(panel, "_sepl_ops", []):
         try:
