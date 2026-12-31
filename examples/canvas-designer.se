@@ -285,6 +285,7 @@ define a task called autoName:
             candidate = t + n
 
 define a task called defSize:
+    receive t
     defW = 100
     defH = 26
     defText = ""
